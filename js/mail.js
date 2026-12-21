@@ -182,7 +182,19 @@ function listHtml() {
       : MAIL.filter !== 'all' ? ['inbox', 'Nothing here', 'No conversations match this filter.'] : MAIL.folder === 'inbox' ? ['check2', 'You’re all caught up', 'New mail shows up here as soon as it syncs.'] : ['inbox', `${FOLDER_NAME[MAIL.folder] || 'This folder'} is empty`, ''];
     return `<div class="mlist-empty">${R.emptyHtml(msg[0], msg[1], msg[2])}</div>`;
   }
-  return MAIL.threads.map(rowHtml).join('');
+  let last = '';
+  return MAIL.threads.map((t, i) => { const g = groupOf(t.last.received_at); const h = g !== last ? `<div class="mgroup" role="presentation">${g}</div>` : ''; last = g; return h + rowHtml(t, i); }).join('');
+}
+// Today / Yesterday / This week / This month / the month name / the year
+function groupOf(iso) {
+  const d = new Date(iso), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 864e5);
+  if (diff <= 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff < 7) return 'This week';
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return 'This month';
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleString([], { month: 'long' });
+  return String(d.getFullYear());
 }
 function paint(listOnly) {
   const c = $('#content'); if (!c || R.route.name !== 'mail') return;
@@ -220,7 +232,7 @@ R.refreshList = fetchList;
 
 // ---------- The reading pane ----------
 const BODY = new Map();   // message id -> {html, text, attachments} | Promise
-function emptyReader() { return `<div class="reader-empty">${R.emptyHtml('mail', 'No conversation selected', 'Choose one from the list. Use j and k to move, Enter to open.')}</div>`; }
+function emptyReader() { return `<div class="reader-empty"><div class="rq"><span class="ring">${ic('mail', 'sm')}</span><span>Select a conversation to read · <kbd>j</kbd> <kbd>k</kbd> to move</span></div></div>`; }
 async function openThread(key, opts = {}) {
   const t = MAIL.threads.find((x) => x.key === key);
   const [accountId, threadKey] = key.split('|');
@@ -242,6 +254,7 @@ async function openThread(key, opts = {}) {
 function paintReader() {
   const box = $('#content .reader'); if (!box) return;
   const o = MAIL.open;
+  box.classList.toggle('is-empty', !o);
   if (!o) { box.innerHTML = paneOn() ? emptyReader() : ''; return; }
   const a = acctOf(o.account_id) || { color: 'var(--ink3)', email: '' };
   const msgs = o.msgs;
@@ -256,8 +269,8 @@ function paintReader() {
       <h2 class="rd-subj">${esc(subj)}</h2>
       <div class="rd-tags"><span class="tag acct"><span class="cls-dot" style="--c:${a.color}"></span>${esc(a.label || a.email)}</span><span class="tag">${esc(FOLDER_NAME[folder] || folder)}</span>${labels.map((l) => `<span class="tag">${ic('label', 'xs')}${esc(l.name)}</span>`).join('')}</div>
       <div class="rd-msgs">${msgs ? msgs.map((m) => msgHtml(m, o)).join('') : msgSkeleton()}</div>
-      ${msgs ? `<div class="rd-reply"><button class="btn" data-m="reply" disabled title="Sending arrives in phase 3">${ic('reply', 'sm')}Reply</button><button class="btn" data-m="reply-all" disabled title="Sending arrives in phase 3">${ic('replyAll', 'sm')}Reply all</button><button class="btn" data-m="forward" disabled title="Sending arrives in phase 3">${ic('forward', 'sm')}Forward</button></div>` : ''}
-    </div></div>`;
+    </div></div>
+${msgs ? `<div class="rd-foot"><button class="btn" data-m="reply" disabled title="Sending arrives in phase 3">${ic('reply', 'sm')}Reply</button><button class="btn" data-m="reply-all" disabled title="Sending arrives in phase 3">${ic('replyAll', 'sm')}Reply all</button><button class="btn" data-m="forward" disabled title="Sending arrives in phase 3">${ic('forward', 'sm')}Forward</button><span class="note">Sending turns on in phase 3</span></div>` : ''}`;
   if (msgs) msgs.filter((m) => o.expanded.has(m.id)).forEach((m) => loadBody(m));
 }
 function refreshBar() {
@@ -573,4 +586,30 @@ async function openById(id) {
   if (t) return openThread(t.key, { noUrl: true });
   try { const m = await R.D.message(id); if (m) openThread(m.account_id + '|' + m.thread_key, { noUrl: true, id }); } catch (e) {}
 }
+
+// ---------- Compose (Daylight's event-editor dialog). Sending stays off until phase 3 and Joey's approval. ----------
+R.compose = function compose() {
+  const accts = S.accounts.filter((a) => a.status === 'active');
+  const from = accts.map((a) => `<option value="${a.id}">${esc(a.display_name ? a.display_name + ' <' + a.email + '>' : a.email)}</option>`).join('') || '<option value="">Connect an account first</option>';
+  const tool = (icon, label) => `<button type="button" class="icon-btn" data-fmt="${icon}" title="${label}" aria-label="${label}">${ic(icon, 'sm')}</button>`;
+  R.openDialog({
+    title: 'New message', cls: 'compose',
+    body: `<div class="cmp">
+      <div class="cmp-row"><label for="cmp-from">From</label><div class="cmp-from"><span class="cls-dot" id="cmp-dot" style="--c:${accts[0] ? accts[0].color : 'var(--ink3)'}"></span><select id="cmp-from">${from}</select></div><span></span></div>
+      <div class="cmp-row"><label for="cmp-to">To</label><input id="cmp-to" type="text" autocomplete="off" spellcheck="false" data-sel="no"><button type="button" class="cc-t" data-cc>Cc Bcc</button></div>
+      <div class="cmp-row" data-ccrow hidden><label for="cmp-cc">Cc</label><input id="cmp-cc" type="text" autocomplete="off" spellcheck="false"><span></span></div>
+      <div class="cmp-row" data-ccrow hidden><label for="cmp-bcc">Bcc</label><input id="cmp-bcc" type="text" autocomplete="off" spellcheck="false"><span></span></div>
+      <div class="cmp-row"><label for="cmp-subj">Subject</label><input id="cmp-subj" type="text" autocomplete="off"><span></span></div>
+      <div class="cmp-tools">${tool('bold', 'Bold')}${tool('italic', 'Italic')}${tool('link', 'Link')}<span class="sep"></span>${tool('ulist', 'Bulleted list')}${tool('olist', 'Numbered list')}${tool('quote', 'Quote')}<span class="sep"></span><button type="button" class="btn sm ghost" disabled title="Attaching from Shelf arrives in phase 3">${ic('clip', 'sm')}Attach from Shelf</button></div>
+      <div class="cmp-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-ph="Write your message"></div>
+    </div>`,
+    foot: `<div class="cmp-foot"><span class="note">Sending turns on in phase 3, after you approve the first real send.</span><button class="btn ghost" data-cancel>Discard</button><button class="btn primary" disabled title="Sending arrives in phase 3">${ic('send', 'sm')}Send</button></div>`,
+    onMount: (d) => {
+      d.querySelector('[data-cc]').onclick = (e) => { d.querySelectorAll('[data-ccrow]').forEach((r) => r.hidden = false); e.currentTarget.hidden = true; d.querySelector('#cmp-cc').focus(); };
+      const sel = d.querySelector('#cmp-from'); sel.onchange = () => { const a = accts.find((x) => x.id === sel.value); d.querySelector('#cmp-dot').style.setProperty('--c', a ? a.color : 'var(--ink3)'); };
+      const cmd = { bold: 'bold', italic: 'italic', ulist: 'insertUnorderedList', olist: 'insertOrderedList' };
+      d.querySelectorAll('[data-fmt]').forEach((b) => b.onmousedown = (e) => { e.preventDefault(); const k = b.dataset.fmt; if (cmd[k]) document.execCommand(cmd[k]); else if (k === 'quote') document.execCommand('formatBlock', false, 'blockquote'); else if (k === 'link') { const u = prompt('Link address'); if (u) document.execCommand('createLink', false, u); } });
+    },
+  });
+};
 })();

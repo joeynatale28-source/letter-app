@@ -82,9 +82,8 @@ function renderToolbar(title, actions = '', opts = {}) {
   const qv = opts.q != null ? opts.q : (R.MAIL ? R.MAIL.q : '');
   tb.innerHTML = `<button class="icon-btn menu-btn" data-act="side" aria-label="Open navigation">${ic('menu')}</button>
     <h1 class="tb-title">${esc(title || '')}</h1>
-    <span class="spacer"></span>
     <label class="search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="Search mail" autocomplete="off" aria-label="Search mail" value="${esc(qv)}"><button type="button" class="search-x" data-search-x aria-label="Clear search" title="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label>
-    ${actions}`;
+    <div class="tb-acts">${actions}</div>`;
   const qi = $('#tb-q'), qx = tb.querySelector('[data-search-x]'), kb = tb.querySelector('kbd');
   let t = 0;
   const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => R.search && R.search(v), now ? 0 : 260); };
@@ -152,6 +151,11 @@ function renderSide() {
     </div>`;
 }
 R.renderSide = renderSide;
+// Fade the bottom of the sidebar list only when more rows are hidden below.
+function sideFade() { const el = $('#side .side-scroll'); if (el) el.classList.toggle('more', el.scrollHeight - el.scrollTop - el.clientHeight > 4); }
+document.addEventListener('scroll', (e) => { if (e.target && e.target.classList && e.target.classList.contains('side-scroll')) sideFade(); }, true);
+addEventListener('resize', sideFade);
+new MutationObserver(sideFade).observe($('#side'), { childList: true });
 
 // ---------- Global actions ----------
 const ACT = {
