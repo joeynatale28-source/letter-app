@@ -1,0 +1,177 @@
+// Gmail (Google OAuth + Gmail API) and Outlook (Microsoft identity platform + Microsoft Graph).
+import { env, fetchJson, ProviderError, REDIRECT_URI, parseAddrs, decodeEntities, clip, fromB64url, type Addr } from './util.ts'
+
+// ---------- Scopes ----------
+// Gmail: modify = read, label, archive, trash, star, drafts. send = send from day one. No full mail.google.com scope:
+// Letter never deletes mail forever, so it doesn't need it. openid/email/profile identify which Google account this is.
+export const GOOGLE_SCOPES = ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/gmail.send']
+export const GOOGLE_NEEDED = ['https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/gmail.send']
+// Outlook: /common = work, school and personal Microsoft accounts.
+export const MS_SCOPES = ['openid', 'profile', 'email', 'offline_access', 'https://graph.microsoft.com/User.Read', 'https://graph.microsoft.com/Mail.ReadWrite', 'https://graph.microsoft.com/Mail.Send']
+const MS_AUTH = 'https://login.microsoftonline.com/common/oauth2/v2.0'
+const GRAPH = 'https://graph.microsoft.com/v1.0'
+const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
+
+export const decodeIdToken = (jwt?: string): any => { try { const p = String(jwt || '').split('.')[1]; return JSON.parse(new TextDecoder().decode(fromB64url(p))) } catch { return {} } }
+export type TokenSet = { access_token: string; refresh_token?: string; expires_in?: number; refresh_token_expires_in?: number; scope?: string; id_token?: string }
+
+// ---------- Authorize URLs ----------
+export function googleAuthUrl(state: string, challenge: string, loginHint?: string) {
+  const p = new URLSearchParams({
+    client_id: env('GOOGLE_CLIENT_ID'), redirect_uri: REDIRECT_URI, response_type: 'code', scope: GOOGLE_SCOPES.join(' '),
+    access_type: 'offline', prompt: 'consent select_account', include_granted_scopes: 'false', state,
+    code_challenge: challenge, code_challenge_method: 'S256',
+  })
+  if (loginHint) p.set('login_hint', loginHint)
+  return 'https://accounts.google.com/o/oauth2/v2/auth?' + p
+}
+export function msAuthUrl(state: string, challenge: string, loginHint?: string) {
+  const p = new URLSearchParams({
+    client_id: env('MICROSOFT_CLIENT_ID'), redirect_uri: REDIRECT_URI, response_type: 'code', response_mode: 'query',
+    scope: MS_SCOPES.join(' '), state, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account',
+  })
+  if (loginHint) p.set('login_hint', loginHint)
+  return MS_AUTH + '/authorize?' + p
+}
+
+// ---------- Token endpoints ----------
+async function tokenPost(url: string, form: Record<string, string>): Promise<TokenSet> {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) })
+  const text = await r.text()
+  if (!r.ok) {
+    // invalid_grant: the refresh token was revoked, expired, or the password changed. The account needs a new sign-in.
+    const auth = /invalid_grant|interaction_required|AADSTS(50173|70000|700082|50076|50079|65001|700084)/i.test(text)
+    throw new ProviderError(r.status, text, auth)
+  }
+  return JSON.parse(text)
+}
+export const googleExchange = (code: string, verifier: string) => tokenPost('https://oauth2.googleapis.com/token', {
+  grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: REDIRECT_URI, client_id: env('GOOGLE_CLIENT_ID'), client_secret: env('GOOGLE_CLIENT_SECRET'),
+})
+export const googleRefresh = (refresh: string) => tokenPost('https://oauth2.googleapis.com/token', {
+  grant_type: 'refresh_token', refresh_token: refresh, client_id: env('GOOGLE_CLIENT_ID'), client_secret: env('GOOGLE_CLIENT_SECRET'),
+})
+export const googleRevoke = (token: string) => fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }) }).catch(() => null)
+export const msExchange = (code: string, verifier: string) => tokenPost(MS_AUTH + '/token', {
+  grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: REDIRECT_URI, client_id: env('MICROSOFT_CLIENT_ID'), client_secret: env('MICROSOFT_CLIENT_SECRET'), scope: MS_SCOPES.join(' '),
+})
+export const msRefresh = (refresh: string) => tokenPost(MS_AUTH + '/token', {
+  grant_type: 'refresh_token', refresh_token: refresh, client_id: env('MICROSOFT_CLIENT_ID'), client_secret: env('MICROSOFT_CLIENT_SECRET'), scope: MS_SCOPES.join(' '),
+})
+
+// ---------- Microsoft sign-in errors, in plain words ----------
+// A school or work tenant can require an administrator to approve apps. That is not something Letter can work around,
+// so it says so and saves nothing: no half-connected account.
+export function msErrorText(code: string, desc: string) {
+  const d = String(desc || '')
+  if (/AADSTS(90094|90095|900941|900942)/.test(d) || (/AADSTS65001/.test(d) && /admin/i.test(d)))
+    return { code: 'admin_consent', message: 'This school or work account’s organization only lets an administrator approve new apps. Letter can’t connect it until an IT administrator approves Letter for your organization. Nothing was saved.' }
+  if (/AADSTS65004|access_denied/i.test(code + ' ' + d)) return { code: 'denied', message: 'Microsoft sign-in was cancelled, so nothing was connected.' }
+  if (/AADSTS50020|AADSTS700016/.test(d)) return { code: 'tenant', message: 'This Microsoft account can’t sign in to Letter’s app registration. Check that the app registration allows “Accounts in any organizational directory and personal Microsoft accounts”.' }
+  if (/AADSTS53003|AADSTS53000/.test(d)) return { code: 'policy', message: 'Your organization’s sign-in policy (Conditional Access) blocked this connection. Nothing was saved.' }
+  return { code: code || 'microsoft_error', message: 'Microsoft didn’t finish the sign-in: ' + clip(d.replace(/\s*Trace ID:[\s\S]*$/, ''), 300) }
+}
+
+// ---------- Gmail ----------
+const gget = (token: string, path: string) => fetchJson(GMAIL + path, { headers: { authorization: 'Bearer ' + token } })
+const gpost = (token: string, path: string, body: unknown) => fetchJson(GMAIL + path, { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+export const gmailProfile = (t: string) => gget(t, '/profile')
+export const gmailLabels = (t: string) => gget(t, '/labels')
+export const gmailList = (t: string, q: string, pageToken?: string) => gget(t, `/messages?maxResults=100&q=${encodeURIComponent(q)}${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`)
+const META_HEADERS = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Date', 'Message-ID', 'In-Reply-To', 'References', 'Content-Type']
+export const gmailMeta = (t: string, id: string) => gget(t, `/messages/${id}?format=metadata&${META_HEADERS.map((h) => 'metadataHeaders=' + h).join('&')}`)
+export const gmailFull = (t: string, id: string) => gget(t, `/messages/${id}?format=full`)
+export const gmailAttachment = (t: string, mid: string, aid: string) => gget(t, `/messages/${mid}/attachments/${aid}`)
+export const gmailHistory = (t: string, start: string, pageToken?: string) => gget(t, `/history?startHistoryId=${start}&maxResults=500&historyTypes=messageAdded&historyTypes=messageDeleted&historyTypes=labelAdded&historyTypes=labelRemoved${pageToken ? '&pageToken=' + pageToken : ''}`)
+export const gmailModify = (t: string, id: string, add: string[], remove: string[]) => gpost(t, `/messages/${id}/modify`, { addLabelIds: add, removeLabelIds: remove })
+export const gmailTrash = (t: string, id: string) => gpost(t, `/messages/${id}/trash`, {})
+export const gmailUntrash = (t: string, id: string) => gpost(t, `/messages/${id}/untrash`, {})
+
+const hdr = (headers: { name: string; value: string }[] = [], name: string) => (headers.find((h) => h.name.toLowerCase() === name.toLowerCase()) || {}).value || ''
+export function gmailFolder(labels: string[]) {
+  if (labels.includes('TRASH')) return 'trash'
+  if (labels.includes('SPAM')) return 'spam'
+  if (labels.includes('DRAFT')) return 'drafts'
+  if (labels.includes('INBOX')) return 'inbox'
+  if (labels.includes('SENT')) return 'sent'
+  return 'archive'
+}
+// One Gmail message (metadata format) as a mail_messages row.
+export function gmailRow(m: any) {
+  const H = m.payload?.headers || []
+  const labels: string[] = m.labelIds || []
+  const from = parseAddrs(hdr(H, 'From'))[0] || { name: '', email: '' }
+  const ctype = hdr(H, 'Content-Type').toLowerCase()
+  return {
+    provider_id: m.id, thread_key: m.threadId || m.id,
+    internet_id: clip(hdr(H, 'Message-ID'), 500) || null, in_reply_to: clip(hdr(H, 'In-Reply-To'), 500) || null, refs: clip(hdr(H, 'References'), 4000) || null,
+    folder: gmailFolder(labels),
+    labels: labels.filter((l) => /^Label_/.test(l)),
+    subject: clip(hdr(H, 'Subject'), 1000), from_name: clip(from.name, 300), from_email: clip(from.email, 320),
+    to_addrs: parseAddrs(hdr(H, 'To')).slice(0, 100), cc_addrs: parseAddrs(hdr(H, 'Cc')).slice(0, 100), reply_to: parseAddrs(hdr(H, 'Reply-To')).slice(0, 10),
+    snippet: clip(decodeEntities(m.snippet || ''), 400),
+    received_at: new Date(Number(m.internalDate) || Date.now()).toISOString(),
+    is_read: !labels.includes('UNREAD'), is_starred: labels.includes('STARRED'), is_important: labels.includes('IMPORTANT'),
+    has_attachments: ctype.startsWith('multipart/mixed'),
+    is_invite: /text\/calendar/.test(ctype),
+  }
+}
+
+// Walks a Gmail full payload: the best HTML and text bodies, attachments, inline images, calendar invites.
+type Part = { mimeType?: string; filename?: string; headers?: { name: string; value: string }[]; body?: { data?: string; attachmentId?: string; size?: number }; parts?: Part[] }
+const charsetOf = (h: Part['headers']) => (hdr(h, 'Content-Type').match(/charset="?([^";]+)"?/i) || [])[1] || 'utf-8'
+function decodePart(p: Part) {
+  if (!p.body?.data) return ''
+  const bytes = fromB64url(p.body.data)
+  try { return new TextDecoder(charsetOf(p.headers)).decode(bytes) } catch { return new TextDecoder().decode(bytes) }
+}
+export function gmailWalk(payload: Part) {
+  let html = '', text = '', ics = ''
+  const atts: any[] = []
+  const walk = (p: Part) => {
+    const mt = (p.mimeType || '').toLowerCase()
+    const disp = hdr(p.headers, 'Content-Disposition').toLowerCase()
+    const cid = hdr(p.headers, 'Content-ID').replace(/^<|>$/g, '')
+    if (p.parts?.length) return p.parts.forEach(walk)
+    if (mt === 'text/calendar' || mt === 'application/ics') {
+      if (!ics && p.body?.data) ics = decodePart(p)
+      atts.push({ id: p.body?.attachmentId || null, name: p.filename || 'invite.ics', mime: 'text/calendar', size: p.body?.size || 0, inline: false, cid: null, calendar: true, bigBody: !p.body?.data })
+      return
+    }
+    const isBody = (mt === 'text/html' || mt === 'text/plain') && !p.filename && !disp.startsWith('attachment')
+    if (isBody) {
+      // A very large body arrives as an attachment id instead of inline data; the caller fetches it.
+      if (!p.body?.data && p.body?.attachmentId) { atts.push({ id: p.body.attachmentId, name: '', mime: mt, size: p.body.size || 0, bodyPart: true }); return }
+      if (mt === 'text/html' && !html) html = decodePart(p)
+      else if (mt === 'text/plain' && !text) text = decodePart(p)
+      return
+    }
+    atts.push({ id: p.body?.attachmentId || null, name: p.filename || 'attachment', mime: mt, size: p.body?.size || 0, inline: !!cid && !disp.startsWith('attachment'), cid: cid || null, data: p.body?.data || null })
+  }
+  walk(payload)
+  return { html, text, ics, atts }
+}
+
+// ---------- Microsoft Graph ----------
+const GH = (t: string) => ({ authorization: 'Bearer ' + t, prefer: 'IdType="ImmutableId", odata.maxpagesize=50, outlook.body-content-type="html"' })
+export const graphGet = (t: string, urlOrPath: string) => fetchJson(urlOrPath.startsWith('http') ? urlOrPath : GRAPH + urlOrPath, { headers: GH(t) })
+export const graphSend = (t: string, method: string, path: string, body?: unknown) => fetchJson(GRAPH + path, { method, headers: { ...GH(t), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+export const graphMe = (t: string) => graphGet(t, '/me?$select=id,displayName,mail,userPrincipalName')
+export const OUTLOOK_FOLDERS: [string, string][] = [['inbox', 'inbox'], ['sentitems', 'sent'], ['drafts', 'drafts'], ['archive', 'archive'], ['deleteditems', 'trash'], ['junkemail', 'spam']]
+const GSELECT = 'subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,sentDateTime,isRead,isDraft,flag,hasAttachments,bodyPreview,conversationId,internetMessageId,importance,categories,parentFolderId'
+export function graphDeltaStart(folder: string, sinceIso: string) {
+  return `${GRAPH}/me/mailFolders/${folder}/messages/delta?$select=${GSELECT}&$filter=${encodeURIComponent('receivedDateTime ge ' + sinceIso)}`
+}
+const gaddr = (r: any): Addr => ({ name: clip(r?.emailAddress?.name || '', 300), email: clip(String(r?.emailAddress?.address || '').toLowerCase(), 320) })
+export function graphRow(m: any, folder: string) {
+  const from = m.from ? gaddr(m.from) : { name: '', email: '' }
+  return {
+    provider_id: m.id, thread_key: m.conversationId || m.id, internet_id: clip(m.internetMessageId, 500) || null,
+    folder, labels: (m.categories || []).map((c: string) => clip(c, 100)).slice(0, 30),
+    subject: clip(m.subject || '', 1000), from_name: from.name, from_email: from.email,
+    to_addrs: (m.toRecipients || []).map(gaddr).slice(0, 100), cc_addrs: (m.ccRecipients || []).map(gaddr).slice(0, 100), reply_to: (m.replyTo || []).map(gaddr).slice(0, 10),
+    snippet: clip(m.bodyPreview || '', 400), received_at: m.receivedDateTime || m.sentDateTime || new Date().toISOString(),
+    is_read: !!m.isRead, is_starred: m.flag?.flagStatus === 'flagged', is_important: m.importance === 'high',
+    has_attachments: !!m.hasAttachments, is_invite: /eventMessage/i.test(m['@odata.type'] || ''),
+  }
+}
