@@ -131,14 +131,13 @@ function renderSide() {
   $('#side').innerHTML = `
     <div class="side-top">
       <div class="brand-row">
-        <button class="brand-home" data-go="" aria-label="Letter: Inbox" title="Inbox"><span class="logo-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Every inbox in one place</span></span></button>
+        <button class="brand-home" data-go="" aria-label="Letter: Inbox" title="Inbox"><span class="logo-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Unified inbox</span></span></button>
         <button class="icon-btn side-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" title="Collapse sidebar">${ic('collapse', 'sm')}</button>
       </div>
       <button class="create-pill" data-act="compose" aria-label="Compose" title="Compose">${ic('pencil')}<span class="create-label">Compose</span></button>
     </div>
     <nav class="side-scroll" aria-label="Mailboxes">
-      ${FOLDERS.slice(0, 3).map(nav).join('')}
-      <div class="side-sec">${FOLDERS.slice(3).map(nav).join('')}</div>
+      <div class="side-sec"><div class="side-sec-h"><span>Mail</span></div>${FOLDERS.map(nav).join('')}</div>
       <div class="side-sec"><div class="side-sec-h"><span>Accounts</span><button class="icon-btn xs side-sec-add" data-act="add-account" aria-label="Add an account" title="Add an account">${ic('plus', 'sm')}</button></div>${accts || `<button class="side-row cls-row add-row" data-act="add-account"><span class="cls-dot add">${ic('plus', 'xs')}</span><span class="lbl">Add an account</span></button>`}</div>
       ${labels ? `<div class="side-sec"><div class="side-sec-h"><span>Labels</span></div>${labels}</div>` : ''}
     </nav>

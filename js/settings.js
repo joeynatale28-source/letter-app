@@ -70,7 +70,7 @@ async function save() {
   R.renderSide(); if (SET) draw(); if (paneChanged && R.paintMail) R.paintMail();
   toast('Settings saved'); return true;
 }
-function applyDensity() { document.body.classList.toggle('compact', S.cfg.density === 'compact'); }
+function applyDensity() { document.body.classList.toggle('comfy', S.cfg.density === 'comfortable'); document.body.classList.remove('compact'); }
 R.applyDensity = applyDensity;
 
 function acctCard(a) {
@@ -99,7 +99,7 @@ const SEC = {
   appearance: () => `<h2>Appearance</h2><p class="lede">How Letter looks. Theme changes apply right away.</p>
     <div class="set-group"><div class="set-group-title">Theme</div>
       <div class="set-row"><div class="k"><b>Theme</b><span>System follows your device’s light or dark setting</span></div>${R.seg('theme', S.cfg.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</div>
-      <div class="set-row"><div class="k"><b>Density</b><span>Row height in the mail list</span></div>${R.seg('density', DRAFT.cfg.density, [['comfortable', 'Comfortable'], ['compact', 'Compact']])}</div></div>`,
+      <div class="set-row"><div class="k"><b>Density</b><span>Compact: one line per conversation. Comfortable: photo and three lines.</span></div>${R.seg('density', DRAFT.cfg.density, [['compact', 'Compact'], ['comfortable', 'Comfortable']])}</div></div>`,
   reading: () => `<h2>Reading</h2><p class="lede">How conversations open.</p>
     <div class="set-group"><div class="set-group-title">Reading</div>
       <div class="set-row"><div class="k"><b>Reading pane</b><span>Right shows the list and the conversation side by side</span></div>${R.seg('readingPane', DRAFT.cfg.readingPane || 'right', [['right', 'Right'], ['off', 'Full page']])}</div>

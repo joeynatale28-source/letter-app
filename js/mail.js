@@ -141,9 +141,14 @@ const peopleLabel = (t) => {
 const paneOn = () => S.cfg.readingPane !== 'off';
 function title() { return MAIL.q ? 'Search' : MAIL.label ? ((S.labels.find((l) => l.id === MAIL.label) || {}).name || 'Label') : MAIL.account ? ((acctOf(MAIL.account) || {}).label || (acctOf(MAIL.account) || {}).email || 'Inbox') : FOLDER_NAME[MAIL.folder] || 'Inbox'; }
 function toolbar() {
-  const filt = R.seg('mfilter', MAIL.filter, [['all', 'All'], ['unread', 'Unread'], ['starred', 'Starred']]);
+  const filt = '';
   const busy = S.syncing;
   R.renderToolbar(title(), `${filt}<button class="icon-btn tb-sync ${busy ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" title="Check for new mail">${ic('refresh', 'sm')}</button>`, { q: MAIL.q });
+}
+function chipsHtml() {
+  const f = (v, l) => `<button class="chip ${MAIL.filter === v ? 'on' : ''}" data-m="chip-filter" data-v="${v}" aria-pressed="${MAIL.filter === v}">${l}</button>`;
+  const accts = S.accounts.length > 1 ? `<span class="chips-sep" aria-hidden="true"></span><button class="chip ${!MAIL.account ? 'on' : ''}" data-m="chip-acct" data-id="">All accounts</button>` + S.accounts.map((a) => `<button class="chip ${MAIL.account === a.id ? 'on' : ''}" data-m="chip-acct" data-id="${a.id}" title="${esc(a.email)}"><span class="d" style="--c:${a.color}"></span>${esc(a.label || a.email)}</button>`).join('') : '';
+  return f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred') + accts;
 }
 function banners() {
   const show = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && (a.status !== 'active' || R.isStale(a)));
@@ -157,21 +162,22 @@ function rowHtml(t, i) {
       <button class="icon-btn sm" data-m="${m.folder === 'archive' ? 'inbox' : 'archive'}" data-k="${esc(t.key)}" title="${m.folder === 'archive' ? 'Move to Inbox' : 'Archive'} (e)" aria-label="${m.folder === 'archive' ? 'Move to Inbox' : 'Archive'}">${ic(m.folder === 'archive' ? 'inbox' : 'archive', 'sm')}</button>
       <button class="icon-btn sm" data-m="trash" data-k="${esc(t.key)}" title="Move to Trash (#)" aria-label="Move to Trash">${ic('trash', 'sm')}</button>
       <button class="icon-btn sm" data-m="toggle-read" data-k="${esc(t.key)}" title="${t.unread ? 'Mark as read' : 'Mark as unread'}" aria-label="${t.unread ? 'Mark as read' : 'Mark as unread'}">${ic(t.unread ? 'mailOpen' : 'unread', 'sm')}</button>
-      <button class="icon-btn sm" data-m="snooze" data-k="${esc(t.key)}" title="Snooze" aria-label="Snooze">${ic('snooze', 'sm')}</button></span>`;
+      <button class="icon-btn sm" data-m="snooze" data-k="${esc(t.key)}" title="Snooze (b)" aria-label="Snooze">${ic('snooze', 'sm')}</button>
+      <button class="icon-btn sm ${t.starred ? 'on-star' : ''}" data-m="star" data-k="${esc(t.key)}" title="${t.starred ? 'Unstar' : 'Star'} (s)" aria-label="${t.starred ? 'Unstar' : 'Star'}">${ic('star', 'sm' + (t.starred ? ' filled' : ''))}</button></span>`;
   const star = `<button class="mr-star ${t.starred ? 'on' : ''}" data-m="star" data-k="${esc(t.key)}" aria-label="${t.starred ? 'Unstar' : 'Star'}" title="${t.starred ? 'Unstar' : 'Star'} (s)">${ic('star', 'sm' + (t.starred ? ' filled' : ''))}</button>`;
-  const meta = `${t.att ? `<span class="mr-ic" title="Has attachments">${ic('clip', 'xs')}</span>` : ''}${t.invite ? `<span class="mr-ic" title="Calendar invitation">${ic('cal', 'xs')}</span>` : ''}`;
+  const meta = `${t.starred ? `<span class="mr-starred" title="Starred">${ic('star', 'xs filled')}</span>` : ''}${t.att ? `<span class="mr-ic" title="Has attachments">${ic('clip', 'xs')}</span>` : ''}${t.invite ? `<span class="mr-ic" title="Calendar invitation">${ic('cal', 'xs')}</span>` : ''}`;
   const snz = m.snoozed_until && new Date(m.snoozed_until) > new Date() ? `<span class="mr-snz">${ic('snooze', 'xs')}${esc(when(m.snoozed_until))}</span>` : '';
   return `<div class="mrow ${t.unread ? 'unread' : ''} ${sel ? 'sel' : ''} ${i === MAIL.sel && MAIL.kb ? 'kb' : ''}" data-open="${esc(t.key)}" role="option" aria-selected="${sel}">
     <button class="hit" data-open="${esc(t.key)}" aria-label="${esc(peopleLabel(t))}: ${esc(subj)}"></button>
-    <span class="mr-dot" style="--c:${a.color}" title="${esc(a.email)}"></span>
-    ${star}
+    <span class="mr-dot" style="--c:${a.color}" title="${esc(a.email)}${t.unread ? ' · unread' : ''}"></span>
+    ${personAv(m.from_name, m.from_email, 's36 mr-av')}
     <span class="mr-who"><span class="ell">${esc(peopleLabel(t))}</span>${t.n > 1 ? `<span class="mr-n">${t.n}</span>` : ''}</span>
-    <span class="mr-text ell"><span class="mr-subj">${esc(subj)}</span><span class="mr-snip"> — ${esc(m.snippet)}</span></span>
+    <span class="mr-text"><span class="mr-subj">${esc(subj)}</span><span class="mr-sep"> — </span><span class="mr-snip">${esc(m.snippet)}</span></span>
     <span class="mr-meta">${meta}${snz}<span class="mr-time" title="${esc(fullWhen(m.received_at))}">${esc(when(m.received_at))}</span></span>
     ${hov}
   </div>`;
 }
-const skRows = (n) => Array.from({ length: n }, (_, i) => `<div class="mrow sk-row" aria-hidden="true"><span class="mr-dot sk"></span><span class="mr-star"></span><span class="mr-who"><span class="sk sk-line" style="width:${55 + (i * 17) % 35}%"></span></span><span class="mr-text"><span class="sk sk-line" style="width:${45 + (i * 23) % 45}%"></span></span><span class="mr-meta"><span class="sk sk-line sm" style="width:42px"></span></span></div>`).join('');
+const skRows = (n) => Array.from({ length: n }, (_, i) => `<div class="mrow sk-row" aria-hidden="true"><span class="mr-dot sk"></span><span class="mr-who"><span class="sk sk-line" style="width:${55 + (i * 17) % 35}%"></span></span><span class="mr-text"><span class="sk sk-line" style="width:${45 + (i * 23) % 45}%"></span></span><span class="mr-meta"><span class="sk sk-line sm" style="width:42px"></span></span></div>`).join('');
 function listHtml() {
   if (!S.accounts.length) return `<div class="mlist-empty">${R.emptyHtml('mail', 'Connect your first account', 'Add Gmail and Outlook accounts. Every inbox shows up here together.', `<button class="btn primary" data-m="add" data-p="gmail">${ic('mail', 'sm')}Add Gmail</button><button class="btn" data-m="add" data-p="outlook">${ic('mail', 'sm')}Add Outlook</button>`)}</div>`;
   if (MAIL.loading && !MAIL.list.length) return skRows(12);
@@ -201,11 +207,12 @@ function paint(listOnly) {
   toolbar();
   let shell = c.querySelector('.mail');
   if (!shell) {
-    c.innerHTML = `<div class="mail ${paneOn() ? 'pane' : 'nopane'}"><div class="mcol"><div class="mbanners"></div><div class="mlist" role="listbox" aria-label="Conversations"></div></div><section class="reader" aria-label="Conversation"></section></div>`;
+    c.innerHTML = `<div class="mail ${paneOn() ? 'pane' : 'nopane'}"><div class="mcol"><div class="mchips" role="toolbar" aria-label="Filter"></div><div class="mbanners"></div><div class="mlist" role="listbox" aria-label="Conversations"></div></div><section class="reader" aria-label="Conversation"></section></div>`;
     shell = c.querySelector('.mail');
   }
   shell.classList.toggle('pane', paneOn()); shell.classList.toggle('nopane', !paneOn());
   shell.classList.toggle('reading', !!MAIL.open);
+  shell.querySelector('.mchips').innerHTML = chipsHtml();
   shell.querySelector('.mbanners').innerHTML = banners();
   const list = shell.querySelector('.mlist'), keep = list.scrollTop;
   list.innerHTML = listHtml(); list.scrollTop = keep;
@@ -291,7 +298,7 @@ function barInner(o, folder, anyUnread, starred) {
       ${btn('more', 'more', 'More')}
       ${paneOn() ? btn('close', 'x', 'Close (Esc)') : ''}`;
 }
-const msgSkeleton = () => `<article class="rd-msg open" aria-hidden="true"><div class="rd-mh"><span class="av s40 sk"></span><div class="rd-who"><span class="sk sk-line" style="width:180px"></span><span class="sk sk-line sm" style="width:240px"></span></div></div><div class="rd-body"><div class="rd-body-sk">${bodySk()}</div></div></article>`;
+const msgSkeleton = () => `<article class="rd-msg open" aria-hidden="true"><div class="rd-mh"><span class="av s32 sk"></span><div class="rd-who"><span class="sk sk-line" style="width:180px"></span><span class="sk sk-line sm" style="width:240px"></span></div></div><div class="rd-body"><div class="rd-body-sk">${bodySk()}</div></div></article>`;
 const bodySk = () => [92, 86, 95, 60, 0, 88, 72].map((w) => w ? `<span class="sk sk-line" style="width:${w}%"></span>` : '<span class="sk-gap"></span>').join('');
 function addrList(list) { return (list || []).map((x) => esc(x.name ? `${x.name} <${x.email}>` : x.email)).join(', '); }
 function msgHtml(m, o) {
@@ -300,7 +307,7 @@ function msgHtml(m, o) {
   if (!open) return `<article class="rd-msg closed" data-m="expand" data-id="${m.id}" tabindex="0">${personAv(m.from_name, m.from_email, 's32')}<span class="rd-cl-who ell ${m.is_read ? '' : 'unread'}">${esc(who)}</span><span class="rd-cl-snip ell">${esc(m.snippet)}</span><span class="rd-cl-time">${esc(when(m.received_at))}</span></article>`;
   const atts = (m.attachments && m.attachments.length ? m.attachments : null);
   return `<article class="rd-msg open" data-id="${m.id}">
-    <div class="rd-mh" data-m="collapse" data-id="${m.id}">${personAv(m.from_name, m.from_email, 's40')}
+    <div class="rd-mh" data-m="collapse" data-id="${m.id}">${personAv(m.from_name, m.from_email, 's32')}
       <div class="rd-who"><div class="rd-from"><b>${esc(who)}</b>${m.from_name ? `<span class="rd-email">&lt;${esc(m.from_email)}&gt;</span>` : ''}</div>
         <div class="rd-to ell">to ${addrList(m.to_addrs) || 'undisclosed recipients'}${(m.cc_addrs || []).length ? ' · cc ' + addrList(m.cc_addrs) : ''}</div></div>
       <time class="rd-time" datetime="${esc(m.received_at)}" title="${esc(fullWhen(m.received_at))}">${esc(headWhen(m.received_at))}</time></div>
@@ -336,9 +343,25 @@ function frameDoc(res) {
   const dark = document.documentElement.dataset.theme !== 'light';
   const base = `<base target="_blank"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:">`;
   const css = `<style>html,body{margin:0;padding:0;background:transparent}body{font:14.5px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:${dark ? '#E0E0E0' : '#191817'};overflow-wrap:anywhere;word-break:break-word}a{color:${dark ? '#8FB6FF' : '#1F5FD6'}}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:2px solid ${dark ? '#3A3A3A' : '#D2CFC6'};color:${dark ? '#A0A0A0' : '#6C6A64'}}.plain{white-space:pre-wrap;font:inherit;margin:0}</style>`;
-  if (res.html) return `<!doctype html><html><head><meta charset="utf-8">${base}${css}</head><body>${res.html}</body></html>`;
+  const qcss = `<style>details.lq{margin:10px 0 0}details.lq>summary{display:inline-flex;align-items:center;justify-content:center;width:30px;height:16px;border-radius:8px;background:${dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};color:${dark ? '#9C9A97' : '#6E6C68'};font-size:11px;line-height:1;cursor:pointer;list-style:none;letter-spacing:1px}details.lq>summary::-webkit-details-marker{display:none}details.lq[open]>summary{margin-bottom:8px}</style>`;
+  if (res.html) return `<!doctype html><html><head><meta charset="utf-8">${base}${css}${qcss}</head><body>${collapseQuotes(res.html)}</body></html>`;
   const text = esc(res.text || '').replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" rel="noopener noreferrer">$1</a>');
   return `<!doctype html><html><head><meta charset="utf-8">${base}${css}</head><body><pre class="plain">${text || '<span style="opacity:.6">(This message has no text.)</span>'}</pre></body></html>`;
+}
+// Quoted history (Gmail, Outlook, Apple Mail) folds behind a small ••• toggle, like Apple Mail and Superhuman.
+function collapseQuotes(html) {
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const q = doc.querySelector('.gmail_quote, blockquote[type="cite"], #appendonsend, #divRplyFwdMsg, .yahoo_quoted, #mail-editor-reference-message-container');
+    if (!q || !q.parentNode) return html;
+    let start = q;
+    if (q.id === 'appendonsend' || q.id === 'divRplyFwdMsg') { const hr = q.previousElementSibling; if (hr && hr.tagName === 'HR') start = hr; }
+    const det = doc.createElement('details'); det.className = 'lq';
+    const sum = doc.createElement('summary'); sum.textContent = '•••'; sum.title = 'Show quoted text'; det.appendChild(sum);
+    start.parentNode.insertBefore(det, start);
+    let n = start; while (n) { const nx = n.nextSibling; det.appendChild(n); n = nx; }
+    return doc.body.innerHTML;
+  } catch (e) { return html; }
 }
 function renderBody(el, res) {
   if (el.querySelector('iframe')) return;
@@ -485,6 +508,8 @@ async function onClick(e) {
   if (b) {
     const k = b.dataset.k, act = b.dataset.m;
     e.preventDefault(); e.stopPropagation();
+    if (act === 'chip-filter') { MAIL.filter = b.dataset.v; MAIL.threads = threadsOf(MAIL.list); MAIL.sel = 0; return paint(true); }
+    if (act === 'chip-acct') return R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: b.dataset.id || null, label: null, q: MAIL.q });
     if (act === 'archive' || act === 'trash' || act === 'inbox' || act === 'spam') return modify(idsOf(k || (MAIL.open && MAIL.open.key)), { move: act });
     if (act === 'star') { const t = threadByKey(k) || {}; const on = MAIL.open && MAIL.open.key === k && MAIL.open.msgs ? MAIL.open.msgs.some((m) => m.is_starred) : t.starred; const ids = idsOf(k); return modify(on ? ids : ids.slice(-1), { starred: !on }); }
     if (act === 'toggle-read') { const t = threadByKey(k); return modify(t.ids, { read: t.unread }); }
@@ -587,29 +612,80 @@ async function openById(id) {
   try { const m = await R.D.message(id); if (m) openThread(m.account_id + '|' + m.thread_key, { noUrl: true, id }); } catch (e) {}
 }
 
-// ---------- Compose (Daylight's event-editor dialog). Sending stays off until phase 3 and Joey's approval. ----------
+// ---------- Compose: a floating document sheet (Superhuman). Sending stays off until phase 3 and Joey's approval. ----------
+// The draft is kept on this device while you write (and survives minimize and reload); server drafts arrive with sending.
+const DRAFT_KEY = 'letter.draft.v1';
+const loadDraft = () => { try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { return null; } };
+const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
+let CS = null;   // { el, scrim, dock, d (draft) }
 R.compose = function compose() {
+  if (CS && CS.dock) return restoreSheet();
+  if (CS) return;
   const accts = S.accounts.filter((a) => a.status === 'active');
-  const from = accts.map((a) => `<option value="${a.id}">${esc(a.display_name ? a.display_name + ' <' + a.email + '>' : a.email)}</option>`).join('') || '<option value="">Connect an account first</option>';
-  const tool = (icon, label) => `<button type="button" class="icon-btn" data-fmt="${icon}" title="${label}" aria-label="${label}">${ic(icon, 'sm')}</button>`;
-  R.openDialog({
-    title: 'New message', cls: 'compose',
-    body: `<div class="cmp">
-      <div class="cmp-row"><label for="cmp-from">From</label><div class="cmp-from"><span class="cls-dot" id="cmp-dot" style="--c:${accts[0] ? accts[0].color : 'var(--ink3)'}"></span><select id="cmp-from">${from}</select></div><span></span></div>
-      <div class="cmp-row"><label for="cmp-to">To</label><input id="cmp-to" type="text" autocomplete="off" spellcheck="false" data-sel="no"><button type="button" class="cc-t" data-cc>Cc Bcc</button></div>
-      <div class="cmp-row" data-ccrow hidden><label for="cmp-cc">Cc</label><input id="cmp-cc" type="text" autocomplete="off" spellcheck="false"><span></span></div>
-      <div class="cmp-row" data-ccrow hidden><label for="cmp-bcc">Bcc</label><input id="cmp-bcc" type="text" autocomplete="off" spellcheck="false"><span></span></div>
-      <div class="cmp-row"><label for="cmp-subj">Subject</label><input id="cmp-subj" type="text" autocomplete="off"><span></span></div>
-      <div class="cmp-tools">${tool('bold', 'Bold')}${tool('italic', 'Italic')}${tool('link', 'Link')}<span class="sep"></span>${tool('ulist', 'Bulleted list')}${tool('olist', 'Numbered list')}${tool('quote', 'Quote')}<span class="sep"></span><button type="button" class="btn sm ghost" disabled title="Attaching from Shelf arrives in phase 3">${ic('clip', 'sm')}Attach from Shelf</button></div>
-      <div class="cmp-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-ph="Write your message"></div>
-    </div>`,
-    foot: `<div class="cmp-foot"><span class="note">Sending turns on in phase 3, after you approve the first real send.</span><button class="btn ghost" data-cancel>Discard</button><button class="btn primary" disabled title="Sending arrives in phase 3">${ic('send', 'sm')}Send</button></div>`,
-    onMount: (d) => {
-      d.querySelector('[data-cc]').onclick = (e) => { d.querySelectorAll('[data-ccrow]').forEach((r) => r.hidden = false); e.currentTarget.hidden = true; d.querySelector('#cmp-cc').focus(); };
-      const sel = d.querySelector('#cmp-from'); sel.onchange = () => { const a = accts.find((x) => x.id === sel.value); d.querySelector('#cmp-dot').style.setProperty('--c', a ? a.color : 'var(--ink3)'); };
-      const cmd = { bold: 'bold', italic: 'italic', ulist: 'insertUnorderedList', olist: 'insertOrderedList' };
-      d.querySelectorAll('[data-fmt]').forEach((b) => b.onmousedown = (e) => { e.preventDefault(); const k = b.dataset.fmt; if (cmd[k]) document.execCommand(cmd[k]); else if (k === 'quote') document.execCommand('formatBlock', false, 'blockquote'); else if (k === 'link') { const u = prompt('Link address'); if (u) document.execCommand('createLink', false, u); } });
-    },
+  const d = loadDraft() || { from: accts[0] ? accts[0].id : '', to: [], cc: [], bcc: [], subject: '', html: '' };
+  if (!accts.some((a) => a.id === d.from)) d.from = accts[0] ? accts[0].id : '';
+  const scrim = document.createElement('div'); scrim.className = 'cs-scrim';
+  const el = document.createElement('section'); el.className = 'csheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'New message');
+  const from = accts.map((a) => `<option value="${a.id}" ${a.id === d.from ? 'selected' : ''}>${esc((a.display_name ? a.display_name + ' · ' : '') + a.email)}</option>`).join('') || '<option value="">Connect an account first</option>';
+  const tool = (icon, label, extra = '') => `<button type="button" class="icon-btn" data-fmt="${icon}" title="${label}" aria-label="${label}" ${extra}>${ic(icon, 'sm')}</button>`;
+  const rcpt = (k, label, hidden) => `<div class="cs-row" data-row="${k}" ${hidden ? 'hidden' : ''}><label for="cs-${k}">${label}</label><div class="cs-rcpt" data-list="${k}"><input id="cs-${k}" type="text" autocomplete="off" spellcheck="false" aria-label="${label}"></div>${k === 'to' ? `<button type="button" class="cs-cc" data-cc ${d.cc.length || d.bcc.length ? 'hidden' : ''}>Cc Bcc</button>` : '<span></span>'}</div>`;
+  const acct = accts.find((a) => a.id === d.from);
+  el.innerHTML = `<div class="cs-h"><b>New message</b><button class="icon-btn" data-cs="min" title="Minimize" aria-label="Minimize">${ic('minus', 'sm')}</button><button class="icon-btn" data-cs="close" title="Close (Esc). The draft stays on this device." aria-label="Close">${ic('x', 'sm')}</button></div>
+    <div class="cs-row"><label for="cs-from">From</label><div class="cs-from"><span class="cls-dot" data-dot style="--c:${acct ? acct.color : 'var(--ink3)'}"></span><select id="cs-from">${from}</select><span class="chev">${ic('chevD', 'xs')}</span></div><span></span></div>
+    ${rcpt('to', 'To')}${rcpt('cc', 'Cc', !d.cc.length && !d.bcc.length)}${rcpt('bcc', 'Bcc', !d.cc.length && !d.bcc.length)}
+    <div class="cs-row"><label for="cs-subj">Subject</label><input id="cs-subj" class="subj" type="text" autocomplete="off" value="${esc(d.subject)}"><span></span></div>
+    <div class="cs-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-ph="Write your message"></div>
+    <div class="cs-foot"><button class="cs-send" disabled title="Sending turns on in phase 3, after you approve the first real send">${ic('send', 'sm')}Send<kbd>⌘↵</kbd></button>
+      ${tool('bold', 'Bold (⌘B)')}${tool('italic', 'Italic (⌘I)')}${tool('link', 'Link')}${tool('ulist', 'Bulleted list')}${tool('olist', 'Numbered list')}${tool('quote', 'Quote')}<span class="sep"></span>
+      <button type="button" class="icon-btn" disabled title="Attach from Shelf arrives in phase 3" aria-label="Attach from Shelf">${ic('clip', 'sm')}</button>
+      <span class="spacer"></span><span class="cs-saved" aria-live="polite">${loadDraft() ? 'Draft on this device' : ''}</span>
+      <button type="button" class="icon-btn" data-cs="discard" title="Discard draft" aria-label="Discard draft">${ic('trash', 'sm')}</button></div>`;
+  document.body.append(scrim, el);
+  CS = { el, scrim, dock: null, d };
+  const body = el.querySelector('.cs-body'); body.innerHTML = d.html || '';
+  const saved = el.querySelector('.cs-saved');
+  let t = 0;
+  const save = () => {
+    saved.textContent = 'Saving…'; clearTimeout(t);
+    t = setTimeout(() => { d.subject = el.querySelector('#cs-subj').value; d.html = body.innerHTML; d.from = el.querySelector('#cs-from').value;
+      const empty = !d.to.length && !d.cc.length && !d.bcc.length && !d.subject.trim() && !body.textContent.trim();
+      try { if (empty) localStorage.removeItem(DRAFT_KEY); else localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch (e) {}
+      saved.textContent = empty ? '' : 'Draft saved on this device'; }, 500);
+  };
+  // Recipients become chips on Enter, comma, Tab or leaving the field
+  const paintList = (k) => { const box = el.querySelector(`[data-list="${k}"]`), inp = box.querySelector('input'); box.querySelectorAll('.rchip').forEach((c) => c.remove()); d[k].forEach((v, i) => { const c = document.createElement('span'); c.className = 'rchip' + (EMAIL_RE.test(v) ? '' : ' bad'); c.innerHTML = `<span>${esc(v)}</span><button type="button" aria-label="Remove ${esc(v)}" data-rm="${k}:${i}">${ic('x', 'xs')}</button>`; box.insertBefore(c, inp); }); };
+  ['to', 'cc', 'bcc'].forEach((k) => {
+    paintList(k);
+    const inp = el.querySelector('#cs-' + k);
+    const commit = () => { const parts = inp.value.split(/[,;\s]+/).map((x) => x.trim().replace(/^<|>$/g, '')).filter(Boolean); if (parts.length) { d[k].push(...parts); inp.value = ''; paintList(k); save(); } };
+    inp.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ',' || (e.key === 'Tab' && inp.value)) { e.preventDefault(); commit(); } else if (e.key === 'Backspace' && !inp.value && d[k].length) { d[k].pop(); paintList(k); save(); } };
+    inp.onblur = commit;
+    inp.onpaste = () => setTimeout(commit, 0);
   });
+  el.querySelectorAll('[data-list]').forEach((box) => box.onclick = (e) => { const rm = e.target.closest('[data-rm]'); if (rm) { const [k, i] = rm.dataset.rm.split(':'); d[k].splice(+i, 1); paintList(k); save(); } else box.querySelector('input').focus(); });
+  el.querySelector('[data-cc]') && (el.querySelector('[data-cc]').onclick = (e) => { el.querySelectorAll('[data-row="cc"], [data-row="bcc"]').forEach((r) => r.hidden = false); e.currentTarget.hidden = true; el.querySelector('#cs-cc').focus(); });
+  const sel = el.querySelector('#cs-from'); sel.onchange = () => { const a = accts.find((x) => x.id === sel.value); el.querySelector('[data-dot]').style.setProperty('--c', a ? a.color : 'var(--ink3)'); save(); };
+  el.querySelector('#cs-subj').oninput = save; body.oninput = save;
+  const cmd = { bold: 'bold', italic: 'italic', ulist: 'insertUnorderedList', olist: 'insertOrderedList' };
+  el.querySelectorAll('[data-fmt]').forEach((b) => b.onmousedown = (e) => { e.preventDefault(); body.focus(); const k = b.dataset.fmt; if (cmd[k]) document.execCommand(cmd[k]); else if (k === 'quote') document.execCommand('formatBlock', false, 'blockquote'); else if (k === 'link') { const u = prompt('Link address'); if (u && /^(https?:|mailto:)/i.test(u.trim())) document.execCommand('createLink', false, u.trim()); } save(); });
+  el.querySelector('[data-cs="min"]').onclick = minimizeSheet;
+  el.querySelector('[data-cs="close"]').onclick = closeSheet;
+  scrim.onclick = minimizeSheet;
+  el.querySelector('[data-cs="discard"]').onclick = () => { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} closeSheet(); toast('Draft discarded'); };
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSheet(); }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); toast('Sending turns on in phase 3, after you approve the first real send.'); }
+  });
+  setTimeout(() => (d.to.length ? (d.subject ? body : el.querySelector('#cs-subj')) : el.querySelector('#cs-to')).focus(), 30);
 };
+function minimizeSheet() {
+  if (!CS || CS.dock) return;
+  CS.el.hidden = true; CS.scrim.hidden = true;
+  const dock = document.createElement('div'); dock.className = 'cdock'; dock.setAttribute('role', 'button'); dock.tabIndex = 0;
+  dock.innerHTML = `<b>${esc(CS.el.querySelector('#cs-subj').value || 'New message')}</b><button class="icon-btn" data-up aria-label="Open draft" title="Open">${ic('maximize', 'sm')}</button><button class="icon-btn" data-x aria-label="Close" title="Close (the draft stays on this device)">${ic('x', 'sm')}</button>`;
+  dock.onclick = (e) => { if (e.target.closest('[data-x]')) { e.stopPropagation(); return closeSheet(); } restoreSheet(); };
+  document.body.appendChild(dock); CS.dock = dock;
+}
+function restoreSheet() { if (!CS) return; if (CS.dock) { CS.dock.remove(); CS.dock = null; } CS.el.hidden = false; CS.scrim.hidden = false; CS.el.querySelector('.cs-body').focus(); }
+function closeSheet() { if (!CS) return; CS.el.remove(); CS.scrim.remove(); if (CS.dock) CS.dock.remove(); CS = null; }
 })();

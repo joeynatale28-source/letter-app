@@ -123,6 +123,8 @@ const P = {
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
   signout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  minus: '<path d="M5 12h14"/>',
+  maximize: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   bold: '<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7z"/><path d="M7 12h7a3.5 3.5 0 0 1 0 7H7z"/>',
   italic: '<path d="M14 5h-4M14 19h-4M14 5l-4 14"/>',
   ulist: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
@@ -160,7 +162,7 @@ async function authHeaders() { const { data } = await sb.auth.getSession(); cons
 // ---------- State ----------
 const SET_KEY = 'letter.settings.v1';
 // Device-and-account preferences. Theme applies right away; the rest saves to mail_settings so every device agrees.
-const DEF = { theme: 'system', density: 'comfortable', markRead: 'open', conversation: true, images: 'show', shortcuts: true };
+const DEF = { theme: 'system', density: 'compact', markRead: 'open', conversation: true, images: 'show', shortcuts: true };
 function loadLocal() { try { return { ...DEF, ...JSON.parse(localStorage.getItem(SET_KEY) || '{}') }; } catch (e) { return { ...DEF }; } }
 const S = {
   me: { id: null, email: '', name: '', avatarUrl: null }, meta: {},
@@ -190,7 +192,8 @@ function themeOf(pref) { return pref === 'system' ? (matchMedia('(prefers-color-
 function applyTheme(pref) {
   const light = themeOf(pref || S.cfg.theme) === 'light';
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#F6F5F1' : '#121212';
+  if (document.body) document.body.classList.toggle('comfy', S.cfg.density === 'comfortable');
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
   [16, 32, 192, 180].forEach((n) => {
     const l = document.getElementById('fav-' + n); if (!l) return;
     const href = `assets/favicon-${light ? 'light' : 'dark'}-${n}.png`;
