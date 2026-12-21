@@ -22,7 +22,7 @@ R.connectAccount = async (provider, reconnectId) => {
   }
   const acct = reconnectId && S.accounts.find((a) => a.id === reconnectId);
   openDialog({ title: acct ? `Sign in again to ${acct.email}` : `Add a ${provName(provider)} account`, cls: 'connect-dlg',
-    body: `<p class="dlg-lede">Here’s exactly what happens next:</p><ol class="steps">${STEPS[provider].map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`,
+    body: `<p class="dlg-lede">Here’s exactly what happens next:</p><ol class="steps">${STEPS[provider].map((s, i) => `<li><span class="num">${i + 1}</span><div>${esc(s)}</div></li>`).join('')}</ol>`,
     foot: `<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-go-connect>${ic('ext', 'sm')}Continue to ${provider === 'gmail' ? 'Google' : 'Microsoft'}</button>`,
     onMount: (d) => {
       const b = d.querySelector('[data-go-connect]');
