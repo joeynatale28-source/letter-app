@@ -270,3 +270,44 @@ body.comfy .mr-acts { top: 14px; transform: none; }
 .reader-empty .rq .ring { border-radius: 50%; display: grid; place-items: center; }
 .av.person { display: grid; min-height: 0; border-bottom: 0; gap: 0; }
 body:not(.comfy) .mrow .av.mr-av { display: none; }
+
+/* ---------- Phase 2: selection, bulk bar, labels, search note ---------- */
+.mrow { position: relative; }
+.mrow > .mr-chk { position: absolute; z-index: 2; left: 5px; top: 50%; width: 16px; height: 16px; margin-top: -8px; display: grid; place-items: center; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--ink3); background: var(--row-solid, var(--list-bg)); color: var(--bg); opacity: 0; transition: opacity var(--fast) var(--ease); }
+.mr-chk .svg { stroke-width: 2.4; }
+.mrow:hover .mr-chk, .mail.picking .mr-chk, .mr-chk:focus-visible { opacity: 1; }
+.mrow:hover .mr-dot, .mail.picking .mr-dot { opacity: 0; }
+.mr-chk:hover { box-shadow: inset 0 0 0 1.5px var(--ink2); }
+.mr-chk.on { background: var(--ink); box-shadow: none; }
+.mrow.picked { background: var(--sel); }
+.mrow.picked { --row-solid: color-mix(in srgb, var(--ink) 7%, var(--list-bg)); }
+body.comfy .mr-chk { left: 2px; }
+
+.mchips.bulk { gap: 4px; padding: 0 12px 0 13px; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+.bk-all { flex: none; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--ink3); color: var(--bg); }
+.bk-all.on, .bk-all.some { background: var(--ink); box-shadow: none; }
+.bk-all .svg { stroke-width: 2.4; }
+.bk-n { flex: none; margin: 0 8px 0 10px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bk-acts { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.bk-x { margin-left: auto; }
+
+.mr-lab { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 18px; margin-right: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 500; line-height: 18px; color: var(--ink2); background: color-mix(in srgb, var(--c) 16%, transparent); vertical-align: 1px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mr-lab.woke { --c: var(--ink3); color: var(--ink); }
+.mr-text { display: flex; align-items: center; min-width: 0; }
+.mr-text .mr-snip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mr-text .mr-subj { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.comfy .mr-text { display: block; }
+
+.rd-tags .tag.lab { padding-right: 2px; }
+.tag-x { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 4px; color: var(--ink3); }
+.tag-x:hover { background: var(--hover); color: var(--ink); }
+.tag.add { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink2); cursor: pointer; }
+.tag.add:hover { background: var(--hover); color: var(--ink); }
+
+.snote { display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 0 8px 4px; padding: 0 12px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--line); }
+.sn-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-btn { flex: none; font-size: 12px; font-weight: 500; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.sn-btn:hover { text-decoration-color: currentColor; }
+.sn-busy, .sn-done { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.sn-busy .svg { animation: spin 1s linear infinite; }
+.mr-text .mr-sep { flex: none; padding: 0 6px; color: var(--ink3); }

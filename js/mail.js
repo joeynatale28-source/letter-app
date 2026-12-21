@@ -15,6 +15,61 @@ const LIST_COLS = 'id,account_id,thread_key,folder,labels,subject,from_name,from
 const STALE_MS = 10 * 60 * 1000; // the scheduled sync runs every 2 minutes; 10 minutes without a good sync is a problem
 const nowIso = () => new Date().toISOString();
 
+// ---------- Search operators (Gmail-style): from: to: subject: has:attachment is:unread|read|starred|snoozed
+// in:inbox|archive|sent|drafts|trash|spam|all  label:  account:  before:/after: YYYY-MM-DD  newer_than:/older_than: 7d|2w|3m|1y
+const FOLDER_ALIAS = { inbox: 'inbox', archive: 'archive', archived: 'archive', sent: 'sent', drafts: 'drafts', draft: 'drafts', trash: 'trash', bin: 'trash', spam: 'spam', junk: 'spam', all: 'all', anywhere: 'any', starred: 'starred', snoozed: 'snoozed' };
+function parseQuery(raw) {
+  const out = { text: [], from: [], to: [], subject: [], has: [], is: [], in: null, label: [], account: [], before: null, after: null, bad: [] };
+  const re = /(-?)(\w+):("([^"]*)"|\S+)|"([^"]*)"|(\S+)/g; let m;
+  const day = (v) => { const d = new Date(v.replace(/\//g, '-') + 'T00:00:00'); return isNaN(d) ? null : d; };
+  const rel = (v) => { const x = /^(\d+)([dwmy])$/.exec(v); if (!x) return null; const d = new Date(); const n = +x[1]; ({ d: () => d.setDate(d.getDate() - n), w: () => d.setDate(d.getDate() - 7 * n), m: () => d.setMonth(d.getMonth() - n), y: () => d.setFullYear(d.getFullYear() - n) })[x[2]](); return d; };
+  while ((m = re.exec(String(raw || '')))) {
+    if (m[2]) {
+      const k = m[2].toLowerCase(), v = (m[4] !== undefined ? m[4] : m[3]).trim(), vl = v.toLowerCase();
+      if (!v) continue;
+      if (k === 'from' || k === 'to' || k === 'subject' || k === 'label' || k === 'account') out[k].push(vl);
+      else if (k === 'cc') out.to.push(vl);
+      else if (k === 'has') out.has.push(vl);
+      else if (k === 'is') out.is.push(vl);
+      else if (k === 'in') { if (FOLDER_ALIAS[vl]) out.in = FOLDER_ALIAS[vl]; else out.label.push(vl); }
+      else if (k === 'before' || k === 'after') { const d = day(v); if (d) out[k] = d; else out.bad.push(m[0]); }
+      else if (k === 'newer_than' || k === 'older_than') { const d = rel(vl); if (d) out[k === 'newer_than' ? 'after' : 'before'] = d; else out.bad.push(m[0]); }
+      else out.text.push(m[0]);
+    } else out.text.push(m[5] !== undefined ? `"${m[5]}"` : m[6]);
+  }
+  out.text = out.text.join(' ').trim();
+  return out;
+}
+R.parseQuery = parseQuery;
+const ilk = (v) => '%' + v.replace(/[%_,()\\]/g, ' ').trim() + '%';
+// Accounts and labels named in the query, matched by label, email or name
+function qAccounts(pq) { return pq.account.length ? S.accounts.filter((a) => pq.account.some((x) => (a.label || '').toLowerCase().includes(x) || a.email.toLowerCase().includes(x) || provName(a.provider).toLowerCase() === x)).map((a) => a.id) : null; }
+function qLabels(pq) { return pq.label.map((x) => S.labels.filter((l) => l.name.toLowerCase() === x || l.name.toLowerCase().replace(/\s+/g, '-') === x).map((l) => l.provider_id)); }
+const addrText = (m) => [...(m.to_addrs || []), ...(m.cc_addrs || [])].map((x) => typeof x === 'string' ? x : (x.name || '') + ' ' + (x.email || x.address || '')).join(' ').toLowerCase();
+// Checks one row against the parts of a query the database can't (to:/cc: live in JSON). demo.js uses it for everything.
+R.matchesQuery = (m, pq, full) => {
+  if (pq.to.length && !pq.to.every((x) => addrText(m).includes(x))) return false;
+  if (!full) return true;
+  const hay = (m.subject + ' ' + m.from_name + ' ' + m.from_email + ' ' + m.snippet).toLowerCase();
+  if (pq.text && !pq.text.replace(/"/g, '').toLowerCase().split(/\s+/).filter((w) => w && w !== 'or').every((w) => w.startsWith('-') ? !hay.includes(w.slice(1)) : hay.includes(w))) return false;
+  if (pq.from.length && !pq.from.every((x) => (m.from_name + ' ' + m.from_email).toLowerCase().includes(x))) return false;
+  if (pq.subject.length && !pq.subject.every((x) => (m.subject || '').toLowerCase().includes(x))) return false;
+  if (pq.has.includes('attachment') && !m.has_attachments) return false;
+  if (pq.has.includes('invite') && !m.is_invite) return false;
+  if (pq.is.includes('unread') && m.is_read) return false;
+  if (pq.is.includes('read') && !m.is_read) return false;
+  if (pq.is.includes('starred') && !m.is_starred) return false;
+  if (pq.is.includes('snoozed') && !(m.snoozed_until > nowIso())) return false;
+  const ac = qAccounts(pq); if (ac && !ac.includes(m.account_id)) return false;
+  for (const ids of qLabels(pq)) if (!ids.some((id) => (m.labels || []).includes(id))) return false;
+  if (pq.before && new Date(m.received_at) >= pq.before) return false;
+  if (pq.after && new Date(m.received_at) < pq.after) return false;
+  return true;
+};
+// Where a search looks: in:folder when given, otherwise everywhere but Trash and Spam
+const searchFolder = (pq) => pq.in || (pq.is.includes('starred') ? 'starred' : pq.is.includes('snoozed') ? 'snoozed' : 'all');
+R.searchFolder = searchFolder;
+
 // ---------- Data (Supabase). js/demo.js swaps this for sample data on localhost. ----------
 const D = {
   async accounts() { return q(sb.from('mail_accounts').select('id,provider,email,display_name,label,color,position,status,status_detail,account_kind,last_sync_at,last_sync_ok_at,last_error,signature_html,created_at,sync_state').order('position').order('created_at')); },
@@ -28,16 +83,31 @@ const D = {
   async drafts() { const { count } = await sb.from('mail_messages').select('id', { count: 'exact', head: true }).eq('folder', 'drafts'); return count || 0; },
   async list(v) {
     let x = sb.from('mail_messages').select(LIST_COLS);
-    if (v.q) x = x.textSearch('search', v.q, { type: 'websearch', config: 'simple' });
+    const pq = v.q ? parseQuery(v.q) : null;
+    if (pq) {
+      if (pq.text) x = x.textSearch('search', pq.text, { type: 'websearch', config: 'simple' });
+      for (const f of pq.from) x = x.or(`from_email.ilike.${ilk(f)},from_name.ilike.${ilk(f)}`);
+      for (const f of pq.subject) x = x.ilike('subject', ilk(f));
+      if (pq.has.includes('attachment')) x = x.eq('has_attachments', true);
+      if (pq.has.includes('invite')) x = x.eq('is_invite', true);
+      if (pq.is.includes('unread')) x = x.eq('is_read', false);
+      if (pq.is.includes('read')) x = x.eq('is_read', true);
+      if (pq.is.includes('starred')) x = x.eq('is_starred', true);
+      const ac = qAccounts(pq); if (ac) x = x.in('account_id', ac.length ? ac : ['00000000-0000-0000-0000-000000000000']);
+      for (const ids of qLabels(pq)) x = x.overlaps('labels', ids.length ? ids : ['\u0000none']);
+      if (pq.before) x = x.lt('received_at', pq.before.toISOString());
+      if (pq.after) x = x.gte('received_at', pq.after.toISOString());
+    }
     if (v.account) x = x.eq('account_id', v.account);
     if (v.label) { const l = S.labels.find((y) => y.id === v.label); if (l) x = x.contains('labels', [l.provider_id]); }
-    const f = v.q ? 'all' : v.folder;
+    const f = pq ? searchFolder(pq) : v.folder;
     if (f === 'inbox') x = x.eq('folder', 'inbox').or(`snoozed_until.is.null,snoozed_until.lt.${nowIso()}`);
     else if (f === 'starred') x = x.eq('is_starred', true).not('folder', 'in', '(trash,spam)');
     else if (f === 'snoozed') x = x.gt('snoozed_until', nowIso());
     else if (f === 'all') x = x.not('folder', 'in', '(trash,spam)');
-    else x = x.eq('folder', f);
-    return q(x.order('received_at', { ascending: false }).limit(400));
+    else if (f !== 'any') x = x.eq('folder', f);
+    const rows = await q(x.order('received_at', { ascending: false }).limit(400));
+    return pq && pq.to.length ? rows.filter((m) => R.matchesQuery(m, pq)) : rows;
   },
   async thread(accountId, key, inTrash) {
     let x = sb.from('mail_messages').select(LIST_COLS + ',reply_to,internet_id,attachments').eq('account_id', accountId).eq('thread_key', key);
@@ -46,6 +116,7 @@ const D = {
   },
   async message(id) { return q(sb.from('mail_messages').select('id,account_id,thread_key,folder').eq('id', id).maybeSingle()); },
   async snooze(ids, until) { return q(sb.from('mail_messages').update({ snoozed_until: until }).in('id', ids)); },
+  async nextWake() { const r = await q(sb.from('mail_messages').select('snoozed_until').gt('snoozed_until', nowIso()).order('snoozed_until').limit(1)); return r && r[0] ? r[0].snoozed_until : null; },
 };
 R.D = D;
 
@@ -63,6 +134,7 @@ async function loadCounts() {
   const counts = { inbox: per.reduce((x, y) => x + y, 0), drafts: await R.D.drafts().catch(() => 0) };
   S.accounts.forEach((a, i) => { counts['a:' + a.id] = per[i]; });
   S.counts = counts;
+  S.nextWake = await R.D.nextWake().catch(() => null);
 }
 async function loadAll() {
   const [accounts, labels, set] = await Promise.all([R.D.accounts(), R.D.labels().catch(() => []), R.D.settings().catch(() => null)]);
@@ -101,18 +173,24 @@ function threadsOf(rows) {
   for (const m of rows) {
     const k = m.account_id + '|' + m.thread_key;
     let t = map.get(k);
-    if (!t) { t = { key: k, account_id: m.account_id, thread_key: m.thread_key, last: m, ids: [], unread: false, starred: false, att: false, invite: false, n: 0, people: [] }; map.set(k, t); }
+    if (!t) { t = { key: k, account_id: m.account_id, thread_key: m.thread_key, last: m, ids: [], labels: [], at: '', unread: false, starred: false, att: false, invite: false, n: 0, people: [] }; map.set(k, t); }
     t.ids.push(m.id); t.n++;
+    const at = wokeAt(m); if (at > (t.at || '')) t.at = at;
+    for (const l of m.labels || []) if (!t.labels.includes(l)) t.labels.push(l);
     if (!m.is_read) t.unread = true; if (m.is_starred) t.starred = true; if (m.has_attachments) t.att = true; if (m.is_invite) t.invite = true;
     const who = m.folder === 'sent' ? 'me' : (m.from_name || m.from_email);
     if (who && !t.people.includes(who)) t.people.push(who);
   }
   let list = [...map.values()];
+  // Mail back from snooze goes to the top of the Inbox, like Gmail
+  if (!MAIL.q && MAIL.folder === 'inbox') list.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
   if (MAIL.filter === 'unread') list = list.filter((t) => t.unread);
   if (MAIL.filter === 'starred') list = list.filter((t) => t.starred);
   if (MAIL.filter === 'attachments') list = list.filter((t) => t.att);
   return list;
 }
+
+function wokeAt(m) { return m.snoozed_until && m.snoozed_until <= nowIso() && m.snoozed_until > m.received_at && m.folder === 'inbox' ? m.snoozed_until : m.received_at; }
 
 // ---------- Formatting ----------
 function when(t) {
@@ -145,7 +223,39 @@ function toolbar() {
   const busy = S.syncing;
   R.renderToolbar(title(), `${filt}<button class="icon-btn tb-sync ${busy ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" title="Check for new mail">${ic('refresh', 'sm')}</button>`, { q: MAIL.q });
 }
+const SEL = (MAIL.picked = new Set());
+let lastPick = null;
+function bulkHtml() {
+  const n = SEL.size, all = MAIL.threads.length && MAIL.threads.every((t) => SEL.has(t.key));
+  const ts = MAIL.threads.filter((t) => SEL.has(t.key)), anyUnread = ts.some((t) => t.unread), allStar = ts.length && ts.every((t) => t.starred);
+  const inArch = MAIL.folder === 'archive' && !MAIL.q;
+  const b = (m, icn, l, extra = '') => `<button class="icon-btn sm" data-m="${m}" title="${l}" aria-label="${l}"${extra}>${ic(icn, 'sm')}</button>`;
+  return `<button class="bk-all ${all ? 'on' : n ? 'some' : ''}" data-m="pick-all" aria-label="${all ? 'Clear selection' : 'Select all'}" title="${all ? 'Clear selection' : 'Select all'}">${ic(all ? 'check' : 'minus', 'xs')}</button>
+    <span class="bk-n">${n} selected</span>
+    <span class="bk-acts">${b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'inbox' : 'archive', inArch ? 'Move to Inbox (e)' : 'Archive (e)')}${b('bulk-trash', 'trash', 'Move to Trash (#)')}${b('bulk-read', anyUnread ? 'mailOpen' : 'unread', anyUnread ? 'Mark as read (Shift+I)' : 'Mark as unread (Shift+U)')}${b('bulk-star', 'star', allStar ? 'Unstar (s)' : 'Star (s)')}${b('bulk-snooze', 'snooze', 'Snooze (b)')}${b('bulk-label', 'label', 'Label (l)')}${b('bulk-move', 'folder', 'Move to (v)')}${b('bulk-spam', 'spam', 'Mark as spam (!)')}</span>
+    <button class="btn sm ghost bk-x" data-m="pick-none">Clear</button>`;
+}
+function searchNote() {
+  if (!MAIL.q) return '';
+  const pq = parseQuery(MAIL.q), where = searchFolder(pq);
+  const scope = where === 'any' ? 'every folder' : where === 'all' ? 'every folder except Trash and Spam' : (FOLDER_NAME[where] || where);
+  const st = MAIL.remote;
+  const btn = st && st.q === MAIL.q ? (st.busy ? `<span class="sn-busy">${ic('refresh', 'xs')}Asking ${provList()}…</span>` : `<span class="sn-done">${st.found ? `Found ${st.found} older message${st.found === 1 ? '' : 's'}` : 'No older matches'}${st.errs ? ` · ${st.errs} account${st.errs === 1 ? '' : 's'} didn’t answer` : ''}</span>`)
+    : `<button class="sn-btn" data-m="search-remote">Search older mail in ${provList()}</button>`;
+  return `<div class="snote" role="status"><span class="sn-t">${MAIL.threads.length} result${MAIL.threads.length === 1 ? '' : 's'} in ${esc(scope)}${pq.bad.length ? ` · ignored ${esc(pq.bad.join(' '))}` : ''}</span>${S.accounts.length ? btn : ''}</div>`;
+}
+function provList() { const p = [...new Set(S.accounts.filter((a) => a.status !== 'reauth').map((a) => provName(a.provider)))]; return p.join(' and ') || 'your accounts'; }
+async function searchRemote() {
+  const q0 = MAIL.q; MAIL.remote = { q: q0, busy: true }; paint(true);
+  try {
+    const r = await R.mailApi('search_remote', { q: q0, ...(MAIL.account ? { account_id: MAIL.account } : {}) });
+    MAIL.remote = { q: q0, busy: false, found: r.found || 0, errs: (r.results || []).filter((x) => x.error).length };
+    if (MAIL.q === q0) await fetchList();
+  } catch (e) { MAIL.remote = null; fail(e, 'Couldn’t search older mail'); }
+  if (MAIL.q === q0) paint(true);
+}
 function chipsHtml() {
+  if (SEL.size) return bulkHtml();
   const f = (v, l) => `<button class="chip ${MAIL.filter === v ? 'on' : ''}" data-m="chip-filter" data-v="${v}" aria-pressed="${MAIL.filter === v}">${l}</button>`;
   const accts = S.accounts.length > 1 ? `<span class="chips-sep" aria-hidden="true"></span><button class="chip ${!MAIL.account ? 'on' : ''}" data-m="chip-acct" data-id="">All accounts</button>` + S.accounts.map((a) => `<button class="chip ${MAIL.account === a.id ? 'on' : ''}" data-m="chip-acct" data-id="${a.id}" title="${esc(a.email)}"><span class="d" style="--c:${a.color}"></span>${esc(a.label || a.email)}</button>`).join('') : '';
   return f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred') + accts;
@@ -156,8 +266,10 @@ function banners() {
 }
 function rowHtml(t, i) {
   const m = t.last, a = acctOf(t.account_id) || { color: 'var(--ink3)', email: '' };
-  const sel = MAIL.open && MAIL.open.key === t.key;
+  const sel = MAIL.open && MAIL.open.key === t.key, picked = SEL.has(t.key);
   const subj = m.subject || '(no subject)';
+  const labs = labelsOn(t).slice(0, 2).map((l) => `<span class="mr-lab" style="--c:${l.color || 'var(--ink3)'}">${esc(l.name)}</span>`).join('');
+  const woke = MAIL.folder === 'inbox' && !MAIL.q && t.at && t.at !== m.received_at;
   const hov = `<span class="mr-acts" aria-hidden="false">
       <button class="icon-btn sm" data-m="${m.folder === 'archive' ? 'inbox' : 'archive'}" data-k="${esc(t.key)}" title="${m.folder === 'archive' ? 'Move to Inbox' : 'Archive'} (e)" aria-label="${m.folder === 'archive' ? 'Move to Inbox' : 'Archive'}">${ic(m.folder === 'archive' ? 'inbox' : 'archive', 'sm')}</button>
       <button class="icon-btn sm" data-m="trash" data-k="${esc(t.key)}" title="Move to Trash (#)" aria-label="Move to Trash">${ic('trash', 'sm')}</button>
@@ -167,12 +279,13 @@ function rowHtml(t, i) {
   const star = `<button class="mr-star ${t.starred ? 'on' : ''}" data-m="star" data-k="${esc(t.key)}" aria-label="${t.starred ? 'Unstar' : 'Star'}" title="${t.starred ? 'Unstar' : 'Star'} (s)">${ic('star', 'sm' + (t.starred ? ' filled' : ''))}</button>`;
   const meta = `${t.starred ? `<span class="mr-starred" title="Starred">${ic('star', 'xs filled')}</span>` : ''}${t.att ? `<span class="mr-ic" title="Has attachments">${ic('clip', 'xs')}</span>` : ''}${t.invite ? `<span class="mr-ic" title="Calendar invitation">${ic('cal', 'xs')}</span>` : ''}`;
   const snz = m.snoozed_until && new Date(m.snoozed_until) > new Date() ? `<span class="mr-snz">${ic('snooze', 'xs')}${esc(when(m.snoozed_until))}</span>` : '';
-  return `<div class="mrow ${t.unread ? 'unread' : ''} ${sel ? 'sel' : ''} ${i === MAIL.sel && MAIL.kb ? 'kb' : ''}" data-open="${esc(t.key)}" role="option" aria-selected="${sel}">
+  return `<div class="mrow ${t.unread ? 'unread' : ''} ${sel ? 'sel' : ''} ${picked ? 'picked' : ''} ${i === MAIL.sel && MAIL.kb ? 'kb' : ''}" data-open="${esc(t.key)}" role="option" aria-selected="${sel}">
     <button class="hit" data-open="${esc(t.key)}" aria-label="${esc(peopleLabel(t))}: ${esc(subj)}"></button>
     <span class="mr-dot" style="--c:${a.color}" title="${esc(a.email)}${t.unread ? ' · unread' : ''}"></span>
+    <button class="mr-chk ${picked ? 'on' : ''}" data-m="pick" data-k="${esc(t.key)}" role="checkbox" aria-checked="${picked}" aria-label="Select" title="Select (x)">${picked ? ic('check', 'xs') : ''}</button>
     ${personAv(m.from_name, m.from_email, 's36 mr-av')}
     <span class="mr-who"><span class="ell">${esc(peopleLabel(t))}</span>${t.n > 1 ? `<span class="mr-n">${t.n}</span>` : ''}</span>
-    <span class="mr-text"><span class="mr-subj">${esc(subj)}</span><span class="mr-sep"> — </span><span class="mr-snip">${esc(m.snippet)}</span></span>
+    <span class="mr-text">${woke ? `<span class="mr-lab woke">${ic('snooze', 'xs')}Back</span>` : ''}${labs}<span class="mr-subj">${esc(subj)}</span><span class="mr-sep"> — </span><span class="mr-snip">${esc(m.snippet)}</span></span>
     <span class="mr-meta">${meta}${snz}<span class="mr-time" title="${esc(fullWhen(m.received_at))}">${esc(when(m.received_at))}</span></span>
     ${hov}
   </div>`;
@@ -189,7 +302,7 @@ function listHtml() {
     return `<div class="mlist-empty">${R.emptyHtml(msg[0], msg[1], msg[2])}</div>`;
   }
   let last = '';
-  return MAIL.threads.map((t, i) => { const g = groupOf(t.last.received_at); const h = g !== last ? `<div class="mgroup" role="presentation">${g}</div>` : ''; last = g; return h + rowHtml(t, i); }).join('');
+  return MAIL.threads.map((t, i) => { const g = groupOf(t.at || t.last.received_at); const h = g !== last ? `<div class="mgroup" role="presentation">${g}</div>` : ''; last = g; return h + rowHtml(t, i); }).join('');
 }
 // Today / Yesterday / This week / This month / the month name / the year
 function groupOf(iso) {
@@ -212,8 +325,10 @@ function paint(listOnly) {
   }
   shell.classList.toggle('pane', paneOn()); shell.classList.toggle('nopane', !paneOn());
   shell.classList.toggle('reading', !!MAIL.open);
-  shell.querySelector('.mchips').innerHTML = chipsHtml();
-  shell.querySelector('.mbanners').innerHTML = banners();
+  for (const k of [...SEL]) if (!MAIL.threads.some((t) => t.key === k)) SEL.delete(k);
+  const chips = shell.querySelector('.mchips'); chips.innerHTML = chipsHtml(); chips.classList.toggle('bulk', SEL.size > 0);
+  shell.classList.toggle('picking', SEL.size > 0);
+  shell.querySelector('.mbanners').innerHTML = searchNote() + banners();
   const list = shell.querySelector('.mlist'), keep = list.scrollTop;
   list.innerHTML = listHtml(); list.scrollTop = keep;
   if (!listOnly) paintReader();
@@ -269,12 +384,12 @@ function paintReader() {
   const subj = (head && head.subject) || '(no subject)';
   const anyUnread = msgs && msgs.some((m) => !m.is_read), starred = msgs && msgs.some((m) => m.is_starred);
   const folder = head ? head.folder : 'inbox';
-  const labels = head ? (head.labels || []).map((pid) => S.labels.find((l) => l.account_id === o.account_id && l.provider_id === pid)).filter(Boolean) : [];
+  const labels = [...new Set((msgs || (head ? [head] : [])).flatMap((m) => m.labels || []))].map((pid) => S.labels.find((l) => l.account_id === o.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean);
   const btn = (m, icon, label, extra = '') => `<button class="icon-btn" data-m="${m}" data-k="${esc(o.key)}" title="${label}" aria-label="${label}" ${extra}>${ic(icon, 'sm')}</button>`;
   box.innerHTML = `<div class="rd-bar">${barInner(o, folder, anyUnread, starred)}</div>
     <div class="rd-scroll"><div class="rd-inner">
       <h2 class="rd-subj">${esc(subj)}</h2>
-      <div class="rd-tags"><span class="tag acct"><span class="cls-dot" style="--c:${a.color}"></span>${esc(a.label || a.email)}</span><span class="tag">${esc(FOLDER_NAME[folder] || folder)}</span>${labels.map((l) => `<span class="tag">${ic('label', 'xs')}${esc(l.name)}</span>`).join('')}</div>
+      <div class="rd-tags"><span class="tag acct"><span class="cls-dot" style="--c:${a.color}"></span>${esc(a.label || a.email)}</span><span class="tag">${esc(FOLDER_NAME[folder] || folder)}</span>${labels.map((l) => `<span class="tag lab">${ic('label', 'xs')}${esc(l.name)}<button class="tag-x" data-m="unlabel" data-name="${esc(l.name)}" aria-label="Remove label ${esc(l.name)}" title="Remove label">${ic('x', 'xs')}</button></span>`).join('')}${msgs ? `<button class="tag add" data-m="label" data-k="${esc(o.key)}" title="Label (l)">${ic('plus', 'xs')}Label</button>` : ''}</div>
       <div class="rd-msgs">${msgs ? msgs.map((m) => msgHtml(m, o)).join('') : msgSkeleton()}</div>
     </div></div>
 ${msgs ? `<div class="rd-foot"><button class="btn" data-m="reply" disabled title="Sending arrives in phase 3">${ic('reply', 'sm')}Reply</button><button class="btn" data-m="reply-all" disabled title="Sending arrives in phase 3">${ic('replyAll', 'sm')}Reply all</button><button class="btn" data-m="forward" disabled title="Sending arrives in phase 3">${ic('forward', 'sm')}Forward</button><span class="note">Sending turns on in phase 3</span></div>` : ''}`;
@@ -411,7 +526,10 @@ async function downloadAtt(id, attId) {
 async function modify(ids, change, opts = {}) {
   if (!ids.length) return;
   const touched = MAIL.list.filter((m) => ids.includes(m.id)).map((m) => ({ ...m }));
-  const apply = (m) => { if ('read' in change) m.is_read = change.read; if ('starred' in change) m.is_starred = change.starred; if (change.move) m.folder = change.move; };
+  const apply = (m) => {
+    if ('read' in change) m.is_read = change.read; if ('starred' in change) m.is_starred = change.starred; if (change.move) m.folder = change.move;
+    if (change.addLabels || change.removeLabels) m.labels = [...new Set([...(m.labels || []).filter((l) => !(change.removeLabels || []).includes(l)), ...(change.addLabels || [])])];
+  };
   MAIL.list.forEach((m) => { if (ids.includes(m.id)) apply(m); });
   if (MAIL.open && MAIL.open.msgs) MAIL.open.msgs.forEach((m) => { if (ids.includes(m.id)) apply(m); });
   if (change.move && !opts.keepOpen) {
@@ -424,18 +542,20 @@ async function modify(ids, change, opts = {}) {
       if (next && paneOn() && opts.advance !== false) { MAIL.sel = MAIL.threads.indexOf(next); }
     }
   } else MAIL.threads = threadsOf(MAIL.list);
-  if (MAIL.open) { paint(true); refreshBar(); } else paint();
+  if (MAIL.open) { paint(true); (change.addLabels || change.removeLabels) ? paintReader() : refreshBar(); } else paint();
   bumpCounts(touched, change);
   try {
-    const r = await R.mailApi('modify', { ids, ...(('read' in change) ? { read: change.read } : {}), ...(('starred' in change) ? { starred: change.starred } : {}), ...(change.move ? { move: change.move } : {}) });
+    const r = await R.mailApi('modify', { ids, ...(('read' in change) ? { read: change.read } : {}), ...(('starred' in change) ? { starred: change.starred } : {}), ...(change.move ? { move: change.move } : {}), ...(change.addLabels ? { add_labels: change.addLabels } : {}), ...(change.removeLabels ? { remove_labels: change.removeLabels } : {}) });
     if (r.failed && r.failed.length) {
       const reauth = r.failed.some((f) => f.error === 'reauth');
       toast(reauth ? 'An account needs you to sign in again before Letter can change its mail.' : `${r.failed.length} message${r.failed.length === 1 ? '' : 's'} couldn’t be changed. Letter will re-sync them.`);
       fetchList(); loadCounts().then(R.renderSide);
     } else if (!opts.quiet && change.move) {
       const verb = { archive: 'Archived', trash: 'Moved to Trash', inbox: 'Moved to Inbox', spam: 'Marked as spam' }[change.move];
-      const undoTo = touched[0] && touched[0].folder;
-      toast(`${verb}`, undoTo && undoTo !== change.move ? () => modify(ids, { move: undoTo }, { quiet: true, advance: false }).then(fetchList) : null);
+      const n = new Set(touched.map((m) => m.account_id + '|' + m.thread_key)).size;
+      // Undo puts every message back in the folder it came from
+      const back = {}; touched.forEach((m) => { if (m.folder !== change.move) (back[m.folder] = back[m.folder] || []).push(m.id); });
+      toast(n > 1 ? `${verb} ${n} conversations` : verb, Object.keys(back).length ? () => Promise.all(Object.entries(back).map(([f, list]) => modify(list, { move: f }, { quiet: true, advance: false }))).then(fetchList) : null);
     }
   } catch (e) {
     // Put Letter's copy back the way the provider has it.
@@ -463,15 +583,80 @@ function bumpCounts(before, change) {
   for (const [k, v] of Object.entries(per)) S.counts[k] = Math.max(0, (S.counts[k] || 0) + v);
   R.renderSide();
 }
+function labelsOn(t) { return (t.labels || []).map((pid) => S.labels.find((l) => l.account_id === t.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean); }
 const threadByKey = (k) => MAIL.threads.find((t) => t.key === k);
 const idsOf = (k) => { const t = threadByKey(k); if (t) return t.ids; if (MAIL.open && MAIL.open.key === k && MAIL.open.msgs) return MAIL.open.msgs.map((m) => m.id); return []; };
-function snoozeMenu(at, ids) {
+// ---------- Labels: Gmail labels and Outlook categories, applied per account ----------
+const msgsOf = (ids) => { const all = [...MAIL.list, ...((MAIL.open && MAIL.open.msgs) || [])]; return ids.map((id) => all.find((m) => m.id === id)).filter(Boolean); };
+function labelMenu(at, ids) {
+  const msgs = msgsOf(ids); if (!msgs.length) return;
+  const accts = [...new Set(msgs.map((m) => m.account_id))];
+  const names = [...new Set(S.labels.filter((l) => l.kind === 'user' && accts.includes(l.account_id)).map((l) => l.name))].sort((a, b) => a.localeCompare(b));
+  const has = (name) => { const pids = S.labels.filter((l) => l.name === name).map((l) => l.provider_id); return msgs.every((m) => (m.labels || []).some((x) => pids.includes(x))); };
+  openMenu(at, [{ head: 'Label as' }, ...(names.length ? names.map((nm) => ({ label: nm, check: has(nm), dot: (S.labels.find((l) => l.name === nm) || {}).color || undefined, run: () => setLabel(ids, nm, !has(nm)) })) : [{ label: 'No labels yet', disabled: true }]), { sep: 1 }, { label: 'New label…', icon: 'plus', run: () => newLabel(ids) }]);
+}
+async function setLabel(ids, name, on) {
+  const by = {}; msgsOf(ids).forEach((m) => { (by[m.account_id] = by[m.account_id] || []).push(m.id); });
+  const skipped = [];
+  for (const [aid, list] of Object.entries(by)) {
+    const l = S.labels.find((x) => x.account_id === aid && x.name === name && x.kind === 'user');
+    if (!l) { skipped.push(aid); continue; }
+    await modify(list, on ? { addLabels: [l.provider_id] } : { removeLabels: [l.provider_id] }, { quiet: true });
+  }
+  if (MAIL.label && !on) fetchList();
+  toast(skipped.length ? `“${name}” isn’t a label in ${skipped.map((a) => (acctOf(a) || {}).email).join(', ')}, so those messages were left as they are.` : on ? `Labeled “${name}”` : `Removed “${name}”`);
+}
+function newLabel(ids) {
+  const accts = [...new Set(msgsOf(ids).map((m) => m.account_id))].map(acctOf).filter(Boolean);
+  openDialog({
+    title: 'New label',
+    body: `<input class="inp" id="nl-name" maxlength="100" autocomplete="off" placeholder="Label name" aria-label="Label name"><p class="dlg-note">Made in ${esc(accts.map((a) => `${a.email} (${a.provider === 'gmail' ? 'a Gmail label' : 'an Outlook category'})`).join(' and '))}, then applied.</p>`,
+    foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Create and apply</button>',
+    onMount: (dl, close) => {
+      const inp = dl.querySelector('#nl-name'), ok = dl.querySelector('[data-ok]'); setTimeout(() => inp.focus(), 30);
+      const go = async () => {
+        const nm = inp.value.trim(); if (!nm) return inp.focus();
+        ok.disabled = true;
+        try {
+          for (const a of accts) if (!S.labels.some((l) => l.account_id === a.id && l.name === nm)) S.labels.push(await R.mailApi('create_label', { account_id: a.id, name: nm }));
+          S.labels.sort((x, y) => x.name.localeCompare(y.name)); close(); R.renderSide(); await setLabel(ids, nm, true);
+        } catch (e) { ok.disabled = false; fail(e, 'Couldn’t make that label'); }
+      };
+      ok.onclick = go; inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+    },
+  });
+}
+function moveMenu(at, ids) {
+  const here = (msgsOf(ids)[0] || {}).folder;
+  openMenu(at, [{ head: 'Move to' }, ...[['inbox', 'Inbox', 'inbox'], ['archive', 'Archive', 'archive'], ['spam', 'Spam', 'spam'], ['trash', 'Trash', 'trash']].map(([f, l, i]) => ({ label: l, icon: i, disabled: here === f && msgsOf(ids).every((m) => m.folder === f), run: () => modify(ids, { move: f }) }))]);
+}
+const pickedIds = () => MAIL.threads.filter((t) => SEL.has(t.key)).flatMap((t) => t.ids);
+function pick(k, range) {
+  if (range && lastPick && lastPick !== k) {
+    const a = MAIL.threads.findIndex((t) => t.key === lastPick), b = MAIL.threads.findIndex((t) => t.key === k);
+    if (a >= 0 && b >= 0) { const on = !SEL.has(k); MAIL.threads.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((t) => (on ? SEL.add(t.key) : SEL.delete(t.key))); lastPick = k; return paint(true); }
+  }
+  SEL.has(k) ? SEL.delete(k) : SEL.add(k); lastPick = k; paint(true);
+}
+function bulk(act, at) {
+  const ids = pickedIds(); if (!ids.length) return;
+  const ts = MAIL.threads.filter((t) => SEL.has(t.key));
+  const done = () => { SEL.clear(); };
+  if (act === 'archive' || act === 'trash' || act === 'inbox' || act === 'spam') { done(); return modify(ids, { move: act }, { advance: false }); }
+  if (act === 'read') { const on = ts.some((t) => t.unread); return modify(ids, { read: on }); }
+  if (act === 'star') { const on = !ts.every((t) => t.starred); return modify(on ? ts.map((t) => t.ids[t.ids.length - 1]) : ids, { starred: on }); }
+  if (act === 'snooze') return snoozeMenu(at, ids, done);
+  if (act === 'label') return labelMenu(at, ids);
+  if (act === 'move') return moveMenu(at, ids);
+}
+R.MAIL_SEL = SEL;
+function snoozeMenu(at, ids, after) {
   const d = (days, h) => { const x = new Date(); x.setDate(x.getDate() + days); x.setHours(h, 0, 0, 0); return x; };
   const later = new Date(Date.now() + 3 * 3600e3); later.setMinutes(0, 0, 0);
   const mon = (() => { const x = d(1, 8); while (x.getDay() !== 1) x.setDate(x.getDate() + 1); return x; })();
   const sat = (() => { const x = d(1, 9); while (x.getDay() !== 6) x.setDate(x.getDate() + 1); return x; })();
-  const opt = (label, t) => ({ label, hint: t.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: t.getMinutes() ? '2-digit' : undefined }), icon: 'snooze', run: () => snooze(ids, t) });
-  openMenu(at, [{ head: 'Snooze until' }, opt('Later today', later), opt('Tomorrow', d(1, 8)), opt('This weekend', sat), opt('Next week', mon), { sep: true }, { label: 'Pick a date and time…', icon: 'cal', run: () => pickSnooze(ids) }]);
+  const opt = (label, t) => ({ label, hint: t.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: t.getMinutes() ? '2-digit' : undefined }), icon: 'snooze', run: () => { after && after(); snooze(ids, t); } });
+  openMenu(at, [{ head: 'Snooze until' }, opt('Later today', later), opt('Tomorrow', d(1, 8)), opt('This weekend', sat), opt('Next week', mon), { sep: true }, { label: 'Pick a date and time…', icon: 'cal', run: () => { after && after(); pickSnooze(ids); } }]);
 }
 async function snooze(ids, t) {
   try {
@@ -508,6 +693,14 @@ async function onClick(e) {
   if (b) {
     const k = b.dataset.k, act = b.dataset.m;
     e.preventDefault(); e.stopPropagation();
+    if (act === 'pick') return pick(k, e.shiftKey);
+    if (act === 'pick-all') { const all = MAIL.threads.every((t) => SEL.has(t.key)); all ? SEL.clear() : MAIL.threads.forEach((t) => SEL.add(t.key)); return paint(true); }
+    if (act === 'pick-none') { SEL.clear(); return paint(true); }
+    if (act.startsWith('bulk-')) return bulk(act.slice(5), b);
+    if (act === 'search-remote') return searchRemote();
+    if (act === 'label') return labelMenu(b, idsOf(k || (MAIL.open && MAIL.open.key)));
+    if (act === 'move') return moveMenu(b, idsOf(k || (MAIL.open && MAIL.open.key)));
+    if (act === 'unlabel') return setLabel(idsOf(MAIL.open.key), b.dataset.name, false);
     if (act === 'chip-filter') { MAIL.filter = b.dataset.v; MAIL.threads = threadsOf(MAIL.list); MAIL.sel = 0; return paint(true); }
     if (act === 'chip-acct') return R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: b.dataset.id || null, label: null, q: MAIL.q });
     if (act === 'archive' || act === 'trash' || act === 'inbox' || act === 'spam') return modify(idsOf(k || (MAIL.open && MAIL.open.key)), { move: act });
@@ -526,10 +719,11 @@ async function onClick(e) {
     if (act === 'reconnect') return R.connectAccount(acctOf(b.dataset.id).provider, b.dataset.id);
     if (act === 'add') return R.connectAccount(b.dataset.p);
     if (act === 'retry') return fetchList();
-    if (act === 'more') { const t = MAIL.open; return openMenu(b, [{ label: 'Mark as spam', icon: 'spam', run: () => modify(idsOf(t.key), { move: 'spam' }) }, { label: 'Open in ' + provName((acctOf(t.account_id) || {}).provider), icon: 'ext', run: () => openInProvider(t) }]); }
+    if (act === 'more') { const t = MAIL.open; return openMenu(b, [{ label: 'Label…', icon: 'label', hint: 'l', run: () => labelMenu(b, idsOf(t.key)) }, { label: 'Move to…', icon: 'folder', hint: 'v', run: () => moveMenu(b, idsOf(t.key)) }, { sep: 1 }, { label: 'Mark as spam', icon: 'spam', hint: '!', run: () => modify(idsOf(t.key), { move: 'spam' }) }, { label: 'Open in ' + provName((acctOf(t.account_id) || {}).provider), icon: 'ext', run: () => openInProvider(t) }]); }
     return;
   }
   const row = e.target.closest('[data-open]');
+  if (row && (e.metaKey || e.ctrlKey || e.shiftKey || SEL.size)) { e.preventDefault(); return pick(row.dataset.open, e.shiftKey); }
   if (row) { e.preventDefault(); return openThread(row.dataset.open); }
 }
 function openInProvider(t) {
@@ -539,7 +733,7 @@ function openInProvider(t) {
 }
 
 // ---------- Keyboard shortcuts (Gmail-style; Settings → Shortcuts turns them off) ----------
-const SHORTCUTS = [['j / k', 'Next / previous conversation'], ['Enter or o', 'Open conversation'], ['u or Esc', 'Back to the list'], ['e', 'Archive'], ['#', 'Move to Trash'], ['s', 'Star or unstar'], ['Shift + U', 'Mark as unread'], ['Shift + I', 'Mark as read'], ['b', 'Snooze'], ['c', 'Compose'], ['/', 'Search'], ['g then i', 'Go to Inbox'], ['g then s', 'Go to Starred'], ['g then t', 'Go to Sent'], ['?', 'Show shortcuts']];
+const SHORTCUTS = [['j / k', 'Next / previous conversation'], ['Enter or o', 'Open conversation'], ['u or Esc', 'Back to the list'], ['e', 'Archive'], ['#', 'Move to Trash'], ['s', 'Star or unstar'], ['Shift + U', 'Mark as unread'], ['Shift + I', 'Mark as read'], ['b', 'Snooze'], ['l', 'Label'], ['v', 'Move to'], ['!', 'Mark as spam'], ['x', 'Select conversation'], ['Shift + x', 'Select a range'], ['c', 'Compose'], ['/', 'Search'], ['g then i', 'Go to Inbox'], ['g then s', 'Go to Starred'], ['g then t', 'Go to Sent'], ['?', 'Show shortcuts']];
 R.SHORTCUTS = SHORTCUTS;
 R.shortcutsDialog = () => openDialog({ title: 'Keyboard shortcuts', cls: 'kbd-dlg', body: `<div class="kbd-list">${SHORTCUTS.map(([k, l]) => `<div class="kbd-row"><span>${esc(l)}</span><span class="kbd-keys">${k.split(' ').map((x) => /^(\/|or|then)$/.test(x) ? `<i>${esc(x)}</i>` : `<kbd>${esc(x)}</kbd>`).join('')}</span></div>`).join('')}</div>`, foot: '<button class="btn primary" data-cancel>Done</button>' });
 let gPending = 0;
@@ -556,7 +750,16 @@ document.addEventListener('keydown', (e) => {
   }
   MAIL.kb = true;
   const move = (d) => { if (!MAIL.threads.length) return; MAIL.sel = Math.max(0, Math.min(MAIL.threads.length - 1, MAIL.sel + d)); if (MAIL.open && paneOn()) openThread(MAIL.threads[MAIL.sel].key); else { paint(true); const r = $$('#content .mrow')[MAIL.sel]; if (r) r.scrollIntoView({ block: 'nearest' }); } };
+  const anchor = () => $('#content .mrow.kb') || $('#content .mrow.sel') || { x: innerWidth / 2, y: 160 };
+  if (SEL.size) {
+    const bk = { e: () => bulk(MAIL.folder === 'archive' && !MAIL.q ? 'inbox' : 'archive'), '#': () => bulk('trash'), '!': () => bulk('spam'), I: () => modify(pickedIds(), { read: true }), U: () => modify(pickedIds(), { read: false }), s: () => bulk('star'), l: () => bulk('label', $('.mchips [data-m="bulk-label"]')), v: () => bulk('move', $('.mchips [data-m="bulk-move"]')), b: () => bulk('snooze', $('.mchips [data-m="bulk-snooze"]')), Escape: () => { SEL.clear(); paint(true); } };
+    if (bk[k]) { e.preventDefault(); return bk[k](); }
+  }
   const run = {
+    x: () => key && pick(key, e.shiftKey), X: () => key && pick(key, true),
+    l: () => openKey && labelMenu(anchor(), idsOf(openKey)),
+    v: () => openKey && moveMenu(anchor(), idsOf(openKey)),
+    '!': () => openKey && modify(idsOf(openKey), { move: 'spam' }),
     j: () => move(1), k: () => move(-1), ArrowDown: () => move(1), ArrowUp: () => move(-1),
     o: () => key && openThread(key), Enter: () => key && openThread(key),
     e: () => openKey && modify(idsOf(openKey), { move: MAIL.folder === 'archive' ? 'inbox' : 'archive' }),
@@ -572,6 +775,14 @@ document.addEventListener('keydown', (e) => {
   const fn = run[k]; if (!fn) return;
   e.preventDefault(); fn();
 });
+
+// ---------- Snooze wake-up: when a snooze ends, the conversation comes back to the top of the Inbox ----------
+setInterval(() => {
+  if (!S.loaded || !S.nextWake || S.nextWake > nowIso() || document.hidden) return;
+  S.nextWake = null;
+  loadCounts().then(R.renderSide);
+  if (R.route.name === 'mail' && MAIL.folder === 'inbox' && !MAIL.q) { fetchList(); toast('A snoozed conversation is back in your Inbox'); }
+}, 20000);
 
 // ---------- Live: new mail and changes appear without a reload ----------
 let chan = null, liveT = 0, healthT = 0;

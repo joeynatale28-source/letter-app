@@ -129,6 +129,7 @@ async function syncOutlook(db: SupabaseClient, acct: Account, token: string, dea
   const st = { ...(acct.sync_state || {}) }
   st.folders = st.folders || {}
   let added = 0, changed = 0, removed = 0
+  const cats = new Set<string>()
   const since = new Date(Date.now() - WINDOW_DAYS * 864e5).toISOString().slice(0, 19) + 'Z'
   for (const [wk, folder] of P.OUTLOOK_FOLDERS) {
     if (Date.now() > deadline) break
@@ -147,6 +148,7 @@ async function syncOutlook(db: SupabaseClient, acct: Account, token: string, dea
       const live = items.filter((m: any) => !m['@removed'])
       const gone = items.filter((m: any) => m['@removed']).map((m: any) => m.id)
       const n = await upsertRows(db, acct, live.map((m: any) => P.graphRow(m, folder)))
+      for (const m of live) for (const c of m.categories || []) cats.add(String(c).slice(0, 100))
       if (f.deltaDone) changed += n; else added += n
       // A message "removed" from this folder was deleted or moved. With immutable ids a moved message is upserted by
       // the other folder's delta, so only drop rows that still say they are in this folder.
@@ -157,6 +159,8 @@ async function syncOutlook(db: SupabaseClient, acct: Account, token: string, dea
     }
     st.folders[wk] = f
   }
+  // Outlook categories show up as Letter labels (a category is just a name on the message)
+  if (cats.size) await db.from('mail_labels').upsert([...cats].map((c) => ({ user_id: acct.user_id, account_id: acct.id, provider_id: c, name: c, color: null, kind: 'user' })), { onConflict: 'account_id,provider_id', ignoreDuplicates: true })
   return { st, added, changed, removed }
 }
 

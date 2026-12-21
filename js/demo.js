@@ -47,10 +47,17 @@ const rows = [
   msg('a2', 't12', 5 * D, ['Figma', 'no-reply@figma.example'], 'Maya Chen commented on Homepage v4', '“Can we try the headline one size smaller?”', { read: true }),
   msg('a1', 't13', 6 * D, ['Coastline Gym', 'hello@coastline.example'], 'Holiday hours', 'We’re open 6am to 2pm on Dec 24 and closed Dec 25.', { read: true, folder: 'archive' }),
   msg('a2', 't14', 8 * D, ['Joey Natale', 'joey@studio.example'], 'Proposal for Q1', 'Hi Leo, attached is the proposal we talked about.', { read: true, folder: 'sent', to: [{ name: 'Leo Park', email: 'leo@clientco.example' }] }),
+  msg('a2', 't16', 2 * D, ['Leo Park', 'leo@clientco.example'], 'Kickoff agenda', 'Draft agenda for the January kickoff. Add anything you want to cover.', { snz: ago(0.5 * H) }),
   msg('a1', 't15', 3 * H, ['Dentist Office', 'front@smiles.example'], 'Appointment reminder', 'Your cleaning is on Monday at 9:30am.', { read: true, snz: new Date(now + 20 * H).toISOString() }),
 ];
-const BODIES = Object.fromEntries(rows.map((m) => [m.id, { html: m.body || P(m.snippet), text: '', attachments: m.attachments }]));
-rows.forEach((m) => { delete m.body; });
+// Older than Letter's 60-day copy: only "Search older mail" brings these in (stands in for Gmail q= / Outlook $search)
+const OLDER = [
+  msg('a2', 'o1', 94 * D, ['Studio North Billing', 'billing@northstudio.example'], 'Invoice 0388 for September', 'Your invoice for September is ready. Amount due $2,400.00.', { read: true, att: true, folder: 'archive', labels: ['Label_2'] }),
+  msg('a1', 'o2', 140 * D, ['Northwind Air', 'trips@northwind.example'], 'Your trip to Denver is confirmed', 'Confirmation NW2P9A · Sat, Aug 2 · Newark (EWR) to Denver (DEN)', { read: true, folder: 'archive', labels: ['Label_3'] }),
+  msg('a3', 'o3', 210 * D, ['Sam Ortiz', 'sam.ortiz@mail.example'], 'Invoice question', 'Quick one: which invoice number should I put on the reimbursement form?', { read: true, folder: 'archive' }),
+];
+const BODIES = Object.fromEntries([...rows, ...OLDER].map((m) => [m.id, { html: m.body || P(m.snippet), text: '', attachments: m.attachments }]));
+[...rows, ...OLDER].forEach((m) => { delete m.body; });
 const nowIso = () => new Date().toISOString();
 const visibleInbox = (m) => m.folder === 'inbox' && (!m.snoozed_until || m.snoozed_until < nowIso());
 R.demoApi = async (path, b) => {
@@ -60,26 +67,29 @@ R.demoApi = async (path, b) => {
   if (b.action === 'body') { await new Promise((r) => setTimeout(r, 250)); return BODIES[b.id] || { html: '', text: '(empty)', attachments: [] }; }
   if (b.action === 'attachment') throw new R.ApiError('demo', 'Sample attachments can’t be downloaded.');
   if (b.action === 'sync') { await new Promise((r) => setTimeout(r, 600)); accounts.forEach((a) => { if (a.status === 'active') a.last_sync_at = a.last_sync_ok_at = nowIso(); }); return { ok: true, results: accounts.map(() => ({ ok: true })) }; }
-  if (b.action === 'modify') { rows.forEach((m) => { if (!b.ids.includes(m.id)) return; if ('read' in b) m.is_read = b.read; if ('starred' in b) m.is_starred = b.starred; if (b.move) m.folder = b.move; }); return { done: b.ids, failed: [] }; }
+  if (b.action === 'modify') { rows.forEach((m) => { if (!b.ids.includes(m.id)) return; if ('read' in b) m.is_read = b.read; if ('starred' in b) m.is_starred = b.starred; if (b.move) { m.folder = b.move; if (b.move !== 'spam') m.snoozed_until = null; } if (b.add_labels || b.remove_labels) m.labels = [...new Set([...m.labels.filter((l) => !(b.remove_labels || []).includes(l)), ...(b.add_labels || [])])]; }); return { done: b.ids, failed: [] }; }
+  if (b.action === 'create_label') { const a = accounts.find((x) => x.id === b.account_id); const l = { id: 'l' + (labels.length + 1) + Date.now() % 1000, account_id: a.id, provider_id: a.provider === 'gmail' ? 'Label_' + Date.now() % 100000 : b.name, name: b.name, color: null, kind: 'user' }; labels.push(l); return l; }
+  if (b.action === 'search_remote') { await new Promise((r) => setTimeout(r, 900)); const pq = R.parseQuery(b.q); const add = OLDER.filter((m) => R.matchesQuery(m, pq, true) && !rows.includes(m)); rows.push(...add); return { found: add.length, results: accounts.map((a) => ({ account_id: a.id, found: add.filter((m) => m.account_id === a.id).length })) }; }
   if (b.action === 'remove_account') { const i = accounts.findIndex((a) => a.id === b.account_id); accounts.splice(i, 1); return { removed: true }; }
   return {};
 };
 R.D = Object.assign(R.D || {}, {
   async accounts() { return accounts.map((a) => ({ ...a })); },
-  async labels() { return labels; },
+  async labels() { return labels.map((l) => ({ ...l })); },
   async settings() { return null; },
   async unread(id) { return rows.filter((m) => (!id || m.account_id === id) && visibleInbox(m) && !m.is_read).length; },
   async drafts() { return rows.filter((m) => m.folder === 'drafts').length; },
   async list(v) {
     await new Promise((r) => setTimeout(r, 300));
-    const ql = (v.q || '').toLowerCase(); const lab = v.label && labels.find((l) => l.id === v.label);
-    const f = v.q ? 'all' : v.folder;
-    return rows.filter((m) => (!v.account || m.account_id === v.account) && (!lab || m.labels.includes(lab.provider_id)) && (!ql || (m.subject + ' ' + m.from_name + ' ' + m.snippet).toLowerCase().includes(ql))
-      && (f === 'inbox' ? visibleInbox(m) : f === 'starred' ? m.is_starred && m.folder !== 'trash' : f === 'snoozed' ? m.snoozed_until > nowIso() : f === 'all' ? m.folder !== 'trash' && m.folder !== 'spam' : m.folder === f))
+    const pq = v.q ? R.parseQuery(v.q) : null; const lab = v.label && labels.find((l) => l.id === v.label);
+    const f = pq ? R.searchFolder(pq) : v.folder;
+    return rows.filter((m) => (!v.account || m.account_id === v.account) && (!lab || m.labels.includes(lab.provider_id)) && (!pq || R.matchesQuery(m, pq, true))
+      && (f === 'inbox' ? visibleInbox(m) : f === 'starred' ? m.is_starred && m.folder !== 'trash' : f === 'snoozed' ? m.snoozed_until > nowIso() : f === 'all' ? m.folder !== 'trash' && m.folder !== 'spam' : f === 'any' ? true : m.folder === f))
       .sort((x, y) => (x.received_at < y.received_at ? 1 : -1)).map((m) => ({ ...m }));
   },
   async thread(a, k, inTrash) { return rows.filter((m) => m.account_id === a && m.thread_key === k && (inTrash || m.folder !== 'trash')).sort((x, y) => (x.received_at > y.received_at ? 1 : -1)).map((m) => ({ ...m })); },
   async message(id) { return rows.find((m) => m.id === id) || null; },
+  async nextWake() { const n = rows.filter((m) => m.snoozed_until > nowIso()).map((m) => m.snoozed_until).sort()[0]; return n || null; },
   async snooze(ids, until) { rows.forEach((m) => { if (ids.includes(m.id)) m.snoozed_until = until; }); },
 });
 R.saveSettingsRow = async () => {};

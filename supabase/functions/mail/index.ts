@@ -99,7 +99,9 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
   const ids: string[] = Array.isArray(b.ids) ? b.ids.slice(0, 200) : []
   if (!ids.length) throw new HttpError(400, 'no_ids', 'ids is required')
   if (b.move && !MOVES.includes(b.move)) throw new HttpError(400, 'bad_move', 'move must be inbox, archive, trash or spam')
-  const { data: rows } = await db.from('mail_messages').select('id,account_id,provider_id,folder,is_read,is_starred').eq('user_id', uid).in('id', ids)
+  const addL: string[] = Array.isArray(b.add_labels) ? b.add_labels.map(String).slice(0, 20) : []
+  const remL: string[] = Array.isArray(b.remove_labels) ? b.remove_labels.map(String).slice(0, 20) : []
+  const { data: rows } = await db.from('mail_messages').select('id,account_id,provider_id,folder,is_read,is_starred,labels').eq('user_id', uid).in('id', ids)
   const byAcct = new Map<string, any[]>(); for (const r of rows || []) byAcct.set(r.account_id, [...(byAcct.get(r.account_id) || []), r])
   const done: string[] = [], failed: { id: string; error: string }[] = []
   for (const [aid, list] of byAcct) {
@@ -122,15 +124,28 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
             else if (b.move === 'spam') { add.push('SPAM'); rem.push('INBOX') }
             patch.folder = b.move
           }
+          if (addL.length || remL.length) {
+            add.push(...addL.filter((l) => /^Label_/.test(l))); rem.push(...remL.filter((l) => /^Label_/.test(l)))
+            patch.labels = [...new Set([...(r.labels || []).filter((l: string) => !remL.includes(l)), ...addL])]
+          }
           if (add.length || rem.length) await P.gmailModify(token, r.provider_id, add, rem)
         } else {
           const p: Record<string, unknown> = {}
           if (typeof b.read === 'boolean') { p.isRead = b.read; patch.is_read = b.read }
           if (typeof b.starred === 'boolean') { p.flag = { flagStatus: b.starred ? 'flagged' : 'notFlagged' }; patch.is_starred = b.starred }
+          if (addL.length || remL.length) { const cats = [...new Set([...(r.labels || []).filter((l: string) => !remL.includes(l)), ...addL])].slice(0, 25); p.categories = cats; patch.labels = cats }
           if (Object.keys(p).length) await P.graphSend(token, 'PATCH', `/me/messages/${r.provider_id}`, p)
           if (b.move && b.move !== r.folder) {
             const dest = { inbox: 'inbox', archive: 'archive', trash: 'deleteditems', spam: 'junkemail' }[b.move as string]
-            const moved = await P.graphSend(token, 'POST', `/me/messages/${r.provider_id}/move`, { destinationId: dest })
+            let moved: any
+            try { moved = await P.graphSend(token, 'POST', `/me/messages/${r.provider_id}/move`, { destinationId: dest }) } catch (e) {
+              // Some older Outlook.com mailboxes have no Archive folder. Make one (as Outlook itself does) instead of failing.
+              if (!(b.move === 'archive' && e instanceof ProviderError && e.status === 404)) throw e
+              await P.graphGet(token, `/me/messages/${r.provider_id}?$select=id`) // still 404 here = the message itself is gone
+              const f = await P.graphSend(token, 'POST', '/me/mailFolders', { displayName: 'Archive' }).catch(async () => (await P.graphGet(token, `/me/mailFolders?$filter=displayName eq 'Archive'&$select=id`)).value?.[0])
+              if (!f?.id) throw e
+              moved = await P.graphSend(token, 'POST', `/me/messages/${r.provider_id}/move`, { destinationId: f.id })
+            }
             if (moved?.id) patch.provider_id = moved.id
             patch.folder = b.move
           }
@@ -145,6 +160,61 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
     }
   }
   return { done, failed }
+}
+
+// ---------- Search beyond Letter's 60-day copy: ask Gmail / Outlook, keep what they find ----------
+async function searchRemote(db: ReturnType<typeof admin>, uid: string, query: string, accountId: string | null) {
+  const qtext = query.trim().slice(0, 300)
+  if (!qtext) throw new HttpError(400, 'no_query', 'Type something to search for')
+  let qa = db.from('mail_accounts').select(ACCT_COLS).eq('user_id', uid).neq('status', 'reauth')
+  if (accountId) qa = qa.eq('id', accountId)
+  const { data: accts } = await qa
+  const out: { account_id: string; found: number; error?: string }[] = []
+  await Promise.all((accts || []).map(async (a: any) => {
+    try {
+      const token = await accessToken(db, a as Account)
+      const rows = a.provider === 'gmail' ? await searchGmail(token, qtext) : await searchOutlook(db, a, token, qtext)
+      const now = new Date().toISOString()
+      if (rows.length) {
+        const { error } = await db.from('mail_messages').upsert(rows.map((r: any) => ({ ...r, user_id: a.user_id, account_id: a.id, synced_at: now })), { onConflict: 'account_id,provider_id' })
+        if (error) throw error
+      }
+      out.push({ account_id: a.id, found: rows.length })
+    } catch (e) { out.push({ account_id: a.id, found: 0, error: clip((e as Error).message, 200) }) }
+  }))
+  return { results: out, found: out.reduce((n, r) => n + r.found, 0) }
+}
+async function searchGmail(token: string, q: string) {
+  const list = await P.gmailList(token, q)
+  const ids = (list.messages || []).slice(0, 50).map((m: any) => m.id)
+  const rows: any[] = []
+  for (let i = 0; i < ids.length; i += 10) rows.push(...(await Promise.all(ids.slice(i, i + 10).map(async (id: string) => { try { return P.gmailRow(await P.gmailMeta(token, id)) } catch { return null } }))).filter(Boolean))
+  return rows
+}
+// Outlook's $search takes plain words; Letter's operators are turned into KQL (from:, to:, subject:, hasattachments:).
+async function searchOutlook(db: ReturnType<typeof admin>, a: any, token: string, q: string) {
+  const kql = q.replace(/\bhas:attachment\b/gi, 'hasattachments:true').replace(/\b(is|in|label|account|before|after|newer_than|older_than):\S+/gi, '').replace(/"/g, '').trim()
+  if (!kql) return []
+  const ids = await P.outlookFolderIds(token, a.sync_state)
+  if (ids.changed) await db.from('mail_accounts').update({ sync_state: { ...(a.sync_state || {}), folderIds: ids.map } }).eq('id', a.id)
+  const res = await P.graphGet(token, `/me/messages?$search=${encodeURIComponent('"' + kql + '"')}&$top=50&$select=${P.GSELECT}`)
+  const byId = Object.fromEntries(Object.entries(ids.map).map(([k, v]) => [v, k]))
+  return (res.value || []).map((m: any) => P.graphRow(m, P.OUTLOOK_FOLDER_OF[byId[m.parentFolderId] as string] || 'archive'))
+}
+async function createLabel(db: ReturnType<typeof admin>, uid: string, accountId: string, name: string) {
+  const nm = name.trim().slice(0, 100)
+  if (!nm) throw new HttpError(400, 'no_name', 'Give the label a name')
+  const { data: a } = await db.from('mail_accounts').select(ACCT_COLS).eq('id', accountId).eq('user_id', uid).maybeSingle()
+  if (!a) throw new HttpError(404, 'no_account', 'No such account')
+  let providerId = nm, color: string | null = null
+  if (a.provider === 'gmail') {
+    const token = await accessToken(db, a as Account)
+    const l = await P.gmailCreateLabel(token, nm)
+    providerId = l.id; color = l.color?.backgroundColor || null
+  }
+  const { data, error } = await db.from('mail_labels').upsert({ user_id: uid, account_id: a.id, provider_id: providerId, name: nm, color, kind: 'user' }, { onConflict: 'account_id,provider_id' }).select('id,account_id,provider_id,name,color,kind').single()
+  if (error) throw error
+  return data
 }
 
 async function removeAccount(db: ReturnType<typeof admin>, uid: string, id: string) {
@@ -215,6 +285,8 @@ Deno.serve(async (req) => {
       case 'body': need('core'); return json(await body(db, uid, String(b.id || '')))
       case 'attachment': need('core'); return json(await attachment(db, uid, String(b.id || ''), String(b.att || '')))
       case 'modify': need('core'); return json(await modify(db, uid, b))
+      case 'search_remote': need('core'); return json(await searchRemote(db, uid, String(b.q || ''), b.account_id ? String(b.account_id) : null))
+      case 'create_label': need('core'); return json(await createLabel(db, uid, String(b.account_id || ''), String(b.name || '')))
       case 'remove_account': return json(await removeAccount(db, uid, String(b.account_id || '')))
       default: return json({ error: 'bad_action', message: 'Unknown action' }, 400)
     }

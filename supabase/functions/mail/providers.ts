@@ -84,6 +84,7 @@ export const gmailFull = (t: string, id: string) => gget(t, `/messages/${id}?for
 export const gmailAttachment = (t: string, mid: string, aid: string) => gget(t, `/messages/${mid}/attachments/${aid}`)
 export const gmailHistory = (t: string, start: string, pageToken?: string) => gget(t, `/history?startHistoryId=${start}&maxResults=500&historyTypes=messageAdded&historyTypes=messageDeleted&historyTypes=labelAdded&historyTypes=labelRemoved${pageToken ? '&pageToken=' + pageToken : ''}`)
 export const gmailModify = (t: string, id: string, add: string[], remove: string[]) => gpost(t, `/messages/${id}/modify`, { addLabelIds: add, removeLabelIds: remove })
+export const gmailCreateLabel = (t: string, name: string) => gpost(t, '/labels', { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' })
 export const gmailTrash = (t: string, id: string) => gpost(t, `/messages/${id}/trash`, {})
 export const gmailUntrash = (t: string, id: string) => gpost(t, `/messages/${id}/untrash`, {})
 
@@ -158,7 +159,16 @@ export const graphGet = (t: string, urlOrPath: string) => fetchJson(urlOrPath.st
 export const graphSend = (t: string, method: string, path: string, body?: unknown) => fetchJson(GRAPH + path, { method, headers: { ...GH(t), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
 export const graphMe = (t: string) => graphGet(t, '/me?$select=id,displayName,mail,userPrincipalName')
 export const OUTLOOK_FOLDERS: [string, string][] = [['inbox', 'inbox'], ['sentitems', 'sent'], ['drafts', 'drafts'], ['archive', 'archive'], ['deleteditems', 'trash'], ['junkemail', 'spam']]
-const GSELECT = 'subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,sentDateTime,isRead,isDraft,flag,hasAttachments,bodyPreview,conversationId,internetMessageId,importance,categories,parentFolderId'
+export const GSELECT = 'subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,sentDateTime,isRead,isDraft,flag,hasAttachments,bodyPreview,conversationId,internetMessageId,importance,categories,parentFolderId'
+export const OUTLOOK_FOLDER_OF: Record<string, string> = Object.fromEntries(OUTLOOK_FOLDERS)
+// Well-known folder name -> this mailbox's folder id (cached in sync_state.folderIds)
+export async function outlookFolderIds(t: string, st: any) {
+  const have = (st && st.folderIds) || {}
+  if (OUTLOOK_FOLDERS.every(([wk]) => wk in have)) return { map: have as Record<string, string>, changed: false }
+  const map: Record<string, string> = {}
+  await Promise.all(OUTLOOK_FOLDERS.map(async ([wk]) => { try { const f = await graphGet(t, `/me/mailFolders/${wk}?$select=id`); map[wk] = f.id } catch { map[wk] = '' } }))
+  return { map, changed: true }
+}
 export function graphDeltaStart(folder: string, sinceIso: string) {
   return `${GRAPH}/me/mailFolders/${folder}/messages/delta?$select=${GSELECT}&$filter=${encodeURIComponent('receivedDateTime ge ' + sinceIso)}`
 }
