@@ -2,7 +2,7 @@
 //   GET  /mail/oauth/callback   Google / Microsoft send the browser back here after sign-in (no JWT: checked by state)
 //   POST /mail/oauth/start      the signed-in app asks for a provider sign-in URL
 //   POST /mail/api              the signed-in app: config, sync now, open a message, read/star/archive/trash, remove account
-//   POST /mail/cron             the scheduled job (pg_cron, every 2 minutes), authenticated by MAIL_CRON_SECRET
+//   POST /mail/cron             the scheduled job (pg_cron, every 2 minutes), authenticated by a secret kept in Vault
 // Provider tokens never leave this function. OAuth (MCP) tokens are refused here: Muse goes through mail-mcp, which
 // has no send tool.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
@@ -164,7 +164,7 @@ function config() {
     redirect_uri: REDIRECT_URI,
     gmail: { ready: !missing('core').length && !missing('gmail').length, missing: [...missing('core'), ...missing('gmail')] },
     outlook: { ready: !missing('core').length && !missing('outlook').length, missing: [...missing('core'), ...missing('outlook')] },
-    scheduled_sync: { ready: !missing('cron').length, missing: missing('cron') },
+    scheduled_sync: { ready: true, missing: [] },
   }
 }
 
@@ -188,9 +188,12 @@ Deno.serve(async (req) => {
   try {
     if (path === '/oauth/callback' && req.method === 'GET') return await OAuth.callback(db, url, waitUntil)
     if (path === '/cron' && req.method === 'POST') {
-      need('cron')
+      // The scheduled job's secret lives in Vault (generated in the database, never seen by anyone). MAIL_CRON_SECRET,
+      // if set, is accepted too, for calling the job by hand.
       const sent = req.headers.get('x-letter-cron') || ''
-      if (!sent || sent !== env('MAIL_CRON_SECRET')) return json({ error: 'forbidden' }, 403)
+      const { data: vaultSecret } = await db.rpc('mail_cron_secret')
+      const ok = !!sent && ((typeof vaultSecret === 'string' && vaultSecret.length >= 32 && sent === vaultSecret) || (!!env('MAIL_CRON_SECRET') && sent === env('MAIL_CRON_SECRET')))
+      if (!ok) return json({ error: 'forbidden' }, 403)
       need('core')
       return json(await cron(db))
     }

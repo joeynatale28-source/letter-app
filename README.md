@@ -18,10 +18,11 @@ Static site, no build step. Deployed on Cloudflare Pages (build command: none, o
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth client (Web application) |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Entra app registration, multitenant + personal accounts |
 | `MAIL_TOKEN_KEY` | 32 random bytes, base64. Encrypts provider tokens at rest (AES-256-GCM) |
-| `MAIL_CRON_SECRET` | Shared secret for the scheduled sync call |
 | `LETTER_APP_ORIGINS` | Optional, comma-separated extra app origins allowed as OAuth return targets |
 
 OAuth redirect URI for both providers: `https://pqnhcxtbaadzchtfufit.supabase.co/functions/v1/mail/oauth/callback`
+
+The scheduled sync (pg_cron, every 2 minutes) authenticates with a secret generated inside the database and kept in Vault (`mail_cron_secret`), so it needs no setup.
 
 The Google consent screen must be External and **In production**. A Testing app gets refresh tokens that expire after 7 days, and the callback refuses them.
 
