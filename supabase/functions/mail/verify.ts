@@ -7,13 +7,13 @@ import { accessToken, type Account } from './sync.ts'
 import { OFFICIAL, orgDomain, lookalike, FREEMAIL_DOMAIN } from './brands.ts'
 
 export type Auth = { dmarc: string; spf: string; dkim: string; domain: string; v?: number; bulk?: boolean; hint?: string | null }
-const VERSION = 2   // bump to read every message's headers again
+const VERSION = 3   // bump to read every message's headers again
 
 // What else the same headers say: is this list / bulk mail, and can it be unsubscribed from.
 export function parseBulk(headers: { name: string; value: string }[]) {
   const get = (n: string) => (headers.find((h) => h.name.toLowerCase() === n) || {}).value || ''
   const list_unsub = get('list-unsubscribe').slice(0, 2000) || null
-  const bulk = !!(list_unsub || get('list-id') || /bulk|list/i.test(get('precedence')) || get('feedback-id') || get('x-campaign') || get('x-campaignid') || get('x-mc-user') || get('x-sg-eid'))
+  const bulk = !!(list_unsub || get('list-id') || /bulk|list/i.test(get('precedence')) || get('x-campaign') || get('x-campaignid') || get('x-mc-user'))
   return { bulk, list_unsub, list_unsub_post: /one-click/i.test(get('list-unsubscribe-post')) }
 }
 

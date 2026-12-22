@@ -80,7 +80,9 @@ export const gmailLabels = (t: string) => gget(t, '/labels')
 export const gmailList = (t: string, q: string, pageToken?: string) => gget(t, `/messages?maxResults=100&q=${encodeURIComponent(q)}${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`)
 const META_HEADERS = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Date', 'Message-ID', 'In-Reply-To', 'References', 'Content-Type', 'List-Unsubscribe', 'List-Unsubscribe-Post']
 export const gmailMeta = (t: string, id: string) => gget(t, `/messages/${id}?format=metadata&${META_HEADERS.map((h) => 'metadataHeaders=' + h).join('&')}`)
-export const gmailAuthMeta = (t: string, id: string) => gget(t, `/messages/${id}?format=metadata&metadataHeaders=Authentication-Results`)
+// Gmail returns only the headers asked for, so every one verify.ts reads has to be named here.
+const CHECK_HEADERS = ['Authentication-Results', 'List-Unsubscribe', 'List-Unsubscribe-Post', 'List-Id', 'Precedence', 'X-Campaign', 'X-Campaignid', 'X-Mc-User']
+export const gmailAuthMeta = (t: string, id: string) => gget(t, `/messages/${id}?format=metadata${CHECK_HEADERS.map((h) => '&metadataHeaders=' + h).join('')}`)
 export const gmailFull = (t: string, id: string) => gget(t, `/messages/${id}?format=full`)
 export const gmailAttachment = (t: string, mid: string, aid: string) => gget(t, `/messages/${mid}/attachments/${aid}`)
 export const gmailHistory = (t: string, start: string, pageToken?: string) => gget(t, `/history?startHistoryId=${start}&maxResults=500&historyTypes=messageAdded&historyTypes=messageDeleted&historyTypes=labelAdded&historyTypes=labelRemoved${pageToken ? '&pageToken=' + pageToken : ''}`)
