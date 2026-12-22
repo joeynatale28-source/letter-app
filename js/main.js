@@ -314,9 +314,9 @@ $('#side-scrim').onclick = () => document.body.classList.remove('side-open');
 { let st = null; const c = $('#content'); c.addEventListener('scroll', () => { c.classList.add('scrolling'); clearTimeout(st); st = setTimeout(() => c.classList.remove('scrolling'), 900); }, { passive: true }); }
 
 // ---------- AI access (Daylight's Accept popup, for Letter) ----------
-// Two ways in: Supabase sends the person to <site>/oauth/consent?authorization_id=… (when Letter is the project's consent
-// page), or an assistant already connected to this account (Daylight/Shelf/Recall consent) has no Letter grant yet: Letter
-// asks once with the same popup. Allow writes mail_mcp_grants, which the mail-mcp function checks on every call.
+// Daylight, Shelf and Letter share one Supabase project with one consent address (Daylight's). That address hands each request
+// to the app whose MCP server it names, so a mail-mcp request arrives here as ?oauth_consent=1&authorization_id=…, and Letter
+// is the only place that asks about Letter. Allow writes mail_mcp_grants, which the mail-mcp function checks on every call.
 // Sending is never offered: the mail-mcp server has no send tool at all.
 const AIS = [
   { id: 'claude', name: 'Claude', re: /claude|anthropic/i, logo: 'assets/Claude_AI_symbol.svg' },
@@ -326,7 +326,7 @@ const aiFor = (name) => AIS.find((a) => a.re.test(name || '')) || null;
 const aiTile = (ai, small, label) => ai ? `<span class="ai-tile${small ? ' sm' : ''}" aria-hidden="true"><img src="${ai.logo}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${ic('plug', 'sm')}</span>`;
 const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>';
 R.aiFor = aiFor; R.aiTile = aiTile;
-function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
+function consentPopup({ name, host, cid, pref, onAllow, onDeny }) {
   const perm = { read: pref.can_read !== false, write: !!pref.can_write, del: !!(pref.can_organize ?? pref.can_delete) };
   const ai = aiFor(name); let done = false;
   const sw = (k, label, sub, extra = '') => `<div class="grant"><div class="k"><b>${label}${extra}</b><span>${sub}</span></div><button class="tog ${perm[k] ? 'on' : ''}" role="switch" aria-checked="${perm[k]}" data-p="${k}" aria-label="${label}"></button></div>`;
@@ -368,7 +368,6 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
           dl.querySelector('.dlg-f').innerHTML = redirect ? '' : '<button class="btn primary" data-cancel>Done</button>';
           const c = dl.querySelector('[data-cancel]'); if (c) c.onclick = close;
           if (redirect) location.assign(redirect);
-          onDone && onDone();
         } catch (e) { err.textContent = errMsg(e) || 'Authorization failed'; allow.disabled = !perm.read; deny.disabled = false; }
       };
       deny.onclick = async () => {
@@ -383,39 +382,29 @@ async function maybeConsent() {
   const id = sessionStorage.getItem(OAUTH_KEY); if (!id) return false;
   sessionStorage.removeItem(OAUTH_KEY);
   const problem = (msg) => openDialog({ title: 'Unable to authorize', body: `<p>${esc(msg)}</p><p>Start the connection again from your assistant.</p>`, foot: '<button class="btn primary" data-cancel>OK</button>' });
-  let d;
+  let info = {}; try { const r = await sb.rpc('mcp_consent_app', { p_authorization_id: id }); info = (!r.error && r.data) || {}; } catch (e) {}
+  const home = { daylight: 'https://calendar.joeynatale.com/dashboard/', shelf: 'https://drive.joeynatale.com/' }[info.app];
+  if (home) { location.replace(`${home}?oauth_consent=1&authorization_id=${encodeURIComponent(id)}`); return true; }
+  let d, ready = null;
   try { const r = await sb.auth.oauth.getAuthorizationDetails(id); if (r.error) throw r.error; d = r.data; if (!d) throw Error('Authorization request not found'); }
   catch (e) { problem(errMsg(e)); return true; }
-  if (!('authorization_id' in d)) { if (d.redirect_url) location.assign(d.redirect_url); return true; }
+  if (!('authorization_id' in d)) {
+    // Supabase approved an assistant it already knows. If that approval was for another app, Letter still has to ask.
+    if (!d.redirect_url) { problem('The request had nowhere to return to.'); return true; }
+    let has = true; if (info.client_id) { try { has = !!(await q(sb.from('mail_mcp_grants').select('client_id').eq('client_id', info.client_id).is('revoked_at', null).maybeSingle())); } catch (e) { problem(errMsg(e)); return true; } }
+    if (has) { location.assign(d.redirect_url); return true; }
+    ready = d.redirect_url; d = { client: { id: info.client_id, name: info.client_name }, redirect_uri: info.redirect_uri };
+  }
   const cid = String((d.client && (d.client.id || d.client.client_id)) || '');
   if (!cid) { problem('The requesting app could not be identified.'); return true; }
   const name = String((d.client && (d.client.name || d.client.client_name)) || 'Unknown application').slice(0, 80);
   let host = 'Unspecified redirect'; try { host = new URL(d.redirect_uri).host; } catch (e) {}
   let pref = {}; try { pref = (await q(sb.from('mail_mcp_grants').select('*').eq('client_id', cid).is('revoked_at', null).maybeSingle())) || {}; } catch (e) {}
   consentPopup({ name, host, cid, pref,
-    onAllow: async () => { const r = await sb.auth.oauth.approveAuthorization(id); if (r.error) throw r.error; if (!r.data || !r.data.redirect_url) throw Error('Approval did not return a client redirect'); return r.data.redirect_url; },
-    onDeny: async (quiet) => { const r = await sb.auth.oauth.denyAuthorization(id).catch(() => ({})); if (quiet) return null; return r && r.data && r.data.redirect_url; } });
+    onAllow: async () => { if (ready) return ready; const r = await sb.auth.oauth.approveAuthorization(id, { skipBrowserRedirect: true }); if (r.error) throw r.error; if (!r.data || !r.data.redirect_url) throw Error('Approval did not return a client redirect'); return r.data.redirect_url; },
+    onDeny: async (quiet) => { if (ready) return null; const r = await sb.auth.oauth.denyAuthorization(id, { skipBrowserRedirect: !quiet }).catch(() => ({})); if (quiet) return null; return r && r.data && r.data.redirect_url; } });
   return true;
 }
-// Assistants already connected to this account (consented in Daylight, Shelf or Recall) that Letter hasn't been asked about
-R.MCP_READY = true;  // mail-mcp is deployed (Muse: read, triage, draft, organize; no send)
-const ASKED_KEY = 'letter.askedClients';
-async function maybeAskConnected() {
-  if (!R.MCP_READY || !(sb.auth.oauth && sb.auth.oauth.listGrants)) return;
-  try {
-    const o = await sb.auth.oauth.listGrants(); if (o.error) return;
-    const list = Array.isArray(o.data) ? o.data : ((o.data && o.data.grants) || []);
-    const mine = await q(sb.from('mail_mcp_grants').select('client_id'));
-    let asked = []; try { asked = JSON.parse(localStorage.getItem(ASKED_KEY) || '[]'); } catch (e) {}
-    const known = new Set([...mine.map((g) => g.client_id), ...asked]);
-    const next = list.map((a) => ({ id: a.client_id || (a.client && (a.client.id || a.client.client_id)), name: (a.client && (a.client.name || a.client.client_name)) || a.client_name || 'Connected app', uri: (a.client && (a.client.redirect_uris || [])[0]) || '' })).find((a) => a.id && !known.has(a.id));
-    if (!next || layers.length) return;
-    asked.push(next.id); try { localStorage.setItem(ASKED_KEY, JSON.stringify(asked.slice(-50))); } catch (e) {}
-    let host = 'Already connected to your account'; try { if (next.uri) host = new URL(next.uri).host; } catch (e) {}
-    consentPopup({ name: String(next.name).slice(0, 80), host, cid: next.id, pref: {}, onDone: () => { R.CONN && (R.CONN.loaded = false); } });
-  } catch (e) { console.warn('connections', e); }
-}
-
 // ---------- Sign in (Daylight/Shelf's screen with Letter's name and mark) ----------
 const G_COLOR = '<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.2 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5l-3.9 3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4l-3.9-3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l3.9-3z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.6l3.9 3c.9-2.8 3.6-4.9 6.8-4.9z"/></svg>';
 const AUTH_MARK = '<span class="auth-mark-img" aria-hidden="true"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>';
@@ -581,8 +570,7 @@ async function enterApp(user) {
   route();
   if (R.startProfileSync && !R.demo) R.startProfileSync();
   if (!recovering()) hideAuth(); hideBoot();
-  const asked = R.demo ? true : await maybeConsent();
-  if (!asked) setTimeout(maybeAskConnected, 1200);
+  if (!R.demo) await maybeConsent();
   R.startLive && R.startLive();
   connectResult();
 }
