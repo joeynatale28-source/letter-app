@@ -15,6 +15,7 @@ const accounts = [
   { id: 'a2', provider: 'gmail', email: 'joey@studio.example', label: 'Studio', color: '#E0AE57', position: 1, status: 'active', account_kind: 'workspace', last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(8 * D), signature_html: '' },
   { id: 'a3', provider: 'outlook', email: 'joey.natale@outlook.example', label: 'Outlook', color: '#4DBDB3', position: 2, status: 'active', account_kind: 'personal', last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(7 * D), signature_html: '' },
 ];
+const EMPTY_STATE = new URLSearchParams(location.search).get('state') === 'empty';
 if (new URLSearchParams(location.search).get('state') === 'reauth') { accounts[2].status = 'reauth'; accounts[2].status_detail = 'Microsoft stopped accepting Letter’s access.'; }
 const labels = [
   { id: 'l1', account_id: 'a1', provider_id: 'Label_1', name: 'Receipts', kind: 'user' },
@@ -41,7 +42,7 @@ const rows = [
   msg('a3', 't6', 22 * H, ['Calendar', 'calendar@mail.example'], 'Invitation: Design sync @ Tue Dec 23, 10am', 'Sam Ortiz has invited you to Design sync. Tuesday, December 23 · 10:00 – 10:30am', { invite: true, read: true, atts: [{ id: 'x5', name: 'invite.ics', mime: 'text/calendar', size: 2100, calendar: true }] }),
   msg('a1', 't7', 1.3 * D, ['Bank of the Coast', 'alerts@coastbank.example'], 'Your statement is ready', 'Your December statement for checking ending 4410 is ready to view.', { read: true, labels: ['Label_1'] }),
   msg('a2', 't8', 1.6 * D, ['Leo Park', 'leo@clientco.example'], 'Contract signed', 'Signed and sent back. Looking forward to kicking off in January.', { read: true, star: true, labels: ['Label_2'] }),
-  msg('a1', 't9', 2.2 * D, ['Readwise', 'hello@readwise.example'], 'Your weekly highlights', '5 highlights from the books you’re reading this week.', { read: true }),
+  msg('a1', 't9', 2.2 * D, ['Readwise', 'hello@readwise.example'], 'Your weekly highlights', 'Your weekly highlights: 5 highlights from the books you’re reading this week.', { read: true, body: '<table width="100%" bgcolor="#F2F2F2" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 0"><table width="560" bgcolor="#FFFFFF" cellpadding="0" cellspacing="0" style="border-radius:8px"><tr><td style="padding:28px 32px;font-family:Georgia,serif;color:#222"><h2 style="margin:0 0 12px;font-size:22px">This week in your books</h2><p style="font-size:15px;line-height:1.6">“The impediment to action advances action. What stands in the way becomes the way.”</p><p style="color:#888;font-size:13px">Meditations · Marcus Aurelius</p><p><a href="https://readwise.example" style="display:inline-block;background:#3B5BDB;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Review all 5</a></p></td></tr></table></td></tr></table>' }),
   msg('a3', 't10', 3.1 * D, ['GitHub', 'noreply@github.example'], '[letter] New sign-in to your account', 'A new device signed in to your account from Newark, NJ.', { read: true }),
   msg('a1', 't11', 4 * D, ['Alex Rivera', 'alex@friends.example'], 'Photos from the lake', 'Finally went through them. A few really good ones of you and the dog.', { read: true, att: true, atts: [{ id: 'x6', name: 'lake-1.jpg', mime: 'image/jpeg', size: 1.2e6 }, { id: 'x7', name: 'lake-2.jpg', mime: 'image/jpeg', size: 1.4e6 }] }),
   msg('a2', 't12', 5 * D, ['Figma', 'no-reply@figma.example'], 'Maya Chen commented on Homepage v4', '“Can we try the headline one size smaller?”', { read: true }),
@@ -56,6 +57,7 @@ const OLDER = [
   msg('a1', 'o2', 140 * D, ['Northwind Air', 'trips@northwind.example'], 'Your trip to Denver is confirmed', 'Confirmation NW2P9A · Sat, Aug 2 · Newark (EWR) to Denver (DEN)', { read: true, folder: 'archive', labels: ['Label_3'] }),
   msg('a3', 'o3', 210 * D, ['Sam Ortiz', 'sam.ortiz@mail.example'], 'Invoice question', 'Quick one: which invoice number should I put on the reimbursement form?', { read: true, folder: 'archive' }),
 ];
+if (EMPTY_STATE) rows.length = 0;
 const BODIES = Object.fromEntries([...rows, ...OLDER].map((m) => [m.id, { html: m.body || P(m.snippet), text: '', attachments: m.attachments }]));
 [...rows, ...OLDER].forEach((m) => { delete m.body; });
 const nowIso = () => new Date().toISOString();

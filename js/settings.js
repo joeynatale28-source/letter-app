@@ -47,7 +47,7 @@ R.addAccountDialog = () => openDialog({ title: 'Add an account', cls: 'pick-dlg'
 // ---------- Settings ----------
 let DRAFT = null, SET = null;
 const SECTIONS = [['general', 'General', 'user'], ['accounts', 'Accounts', 'mail'], ['appearance', 'Appearance', 'sun'], ['reading', 'Reading', 'inbox'], ['shortcuts', 'Shortcuts', 'keyboard'], ['connections', 'Connections (MCP)', 'plug'], ['about', 'About & data', 'info']];
-const KEYS = ['theme', 'density', 'markRead', 'readingPane', 'shortcuts'];
+const KEYS = ['theme', 'rows', 'markRead', 'readingPane', 'shortcuts'];
 const cfgEq = (a, b) => KEYS.every((k) => String(a[k]) === String(b[k]));
 const dirty = () => !!DRAFT && (!cfgEq(DRAFT.cfg, S.cfg) || DRAFT.name.trim() !== S.me.name);
 function saveBar() {
@@ -64,13 +64,13 @@ async function save() {
     if (!cfgEq(DRAFT.cfg, S.cfg)) await R.saveSettingsRow(DRAFT.cfg);
     if (name !== S.me.name && !R.demo) { const r = await sb.auth.updateUser({ data: { full_name: name } }); if (r.error) throw r.error; S.meta = (r.data && r.data.user && r.data.user.user_metadata) || { ...S.meta, full_name: name }; R.applyProfile(); }
   } catch (e) { fail(e, 'Couldn’t save settings'); syncBar(); return false; }
-  const paneChanged = DRAFT.cfg.readingPane !== S.cfg.readingPane || DRAFT.cfg.density !== S.cfg.density;
+  const paneChanged = DRAFT.cfg.readingPane !== S.cfg.readingPane || DRAFT.cfg.rows !== S.cfg.rows;
   S.cfg = { ...DRAFT.cfg }; R.saveLocal(); R.applyTheme(); applyDensity();
   DRAFT = { cfg: { ...S.cfg }, name: S.me.name };
   R.renderSide(); if (SET) draw(); if (paneChanged && R.paintMail) R.paintMail();
   toast('Settings saved'); return true;
 }
-function applyDensity() { document.body.classList.toggle('comfy', S.cfg.density === 'comfortable'); document.body.classList.remove('compact'); }
+function applyDensity() { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy', 'compact'); }
 R.applyDensity = applyDensity;
 
 function acctCard(a) {
@@ -99,7 +99,7 @@ const SEC = {
   appearance: () => `<h2>Appearance</h2><p class="lede">How Letter looks. Theme changes apply right away.</p>
     <div class="set-group"><div class="set-group-title">Theme</div>
       <div class="set-row"><div class="k"><b>Theme</b><span>System follows your device’s light or dark setting</span></div>${R.seg('theme', S.cfg.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</div>
-      <div class="set-row"><div class="k"><b>Density</b><span>Compact: one line per conversation. Comfortable: photo and three lines.</span></div>${R.seg('density', DRAFT.cfg.density, [['compact', 'Compact'], ['comfortable', 'Comfortable']])}</div></div>`,
+      <div class="set-row"><div class="k"><b>Conversation rows</b><span>Two lines: sender and time, then subject and preview. One line: denser, everything on one row.</span></div>${R.seg('rows', DRAFT.cfg.rows, [['two', 'Two lines'], ['one', 'One line']])}</div></div>`,
   reading: () => `<h2>Reading</h2><p class="lede">How conversations open.</p>
     <div class="set-group"><div class="set-group-title">Reading</div>
       <div class="set-row"><div class="k"><b>Reading pane</b><span>Right shows the list and the conversation side by side</span></div>${R.seg('readingPane', DRAFT.cfg.readingPane || 'right', [['right', 'Right'], ['off', 'Full page']])}</div>

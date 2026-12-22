@@ -97,6 +97,7 @@ const P = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   pencil: '<path d="M14.5 5.5l4 4M4 20l1-4.5L16 4.5a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19z"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  minimize2: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.5"/><path d="M20 4v4.5h-4.5"/>',
@@ -163,7 +164,7 @@ async function authHeaders() { const { data } = await sb.auth.getSession(); cons
 // ---------- State ----------
 const SET_KEY = 'letter.settings.v1';
 // Device-and-account preferences. Theme applies right away; the rest saves to mail_settings so every device agrees.
-const DEF = { theme: 'system', density: 'compact', markRead: 'open', conversation: true, images: 'show', shortcuts: true };
+const DEF = { theme: 'system', rows: 'two', markRead: 'open', conversation: true, images: 'show', shortcuts: true };
 function loadLocal() { try { return { ...DEF, ...JSON.parse(localStorage.getItem(SET_KEY) || '{}') }; } catch (e) { return { ...DEF }; } }
 const S = {
   me: { id: null, email: '', name: '', avatarUrl: null }, meta: {},
@@ -193,7 +194,7 @@ function themeOf(pref) { return pref === 'system' ? (matchMedia('(prefers-color-
 function applyTheme(pref) {
   const light = themeOf(pref || S.cfg.theme) === 'light';
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
-  if (document.body) document.body.classList.toggle('comfy', S.cfg.density === 'comfortable');
+  if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
   [16, 32, 192, 180].forEach((n) => {
     const l = document.getElementById('fav-' + n); if (!l) return;

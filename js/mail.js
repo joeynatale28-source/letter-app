@@ -219,9 +219,8 @@ const peopleLabel = (t) => {
 const paneOn = () => S.cfg.readingPane !== 'off';
 function title() { return MAIL.q ? 'Search' : MAIL.label ? ((S.labels.find((l) => l.id === MAIL.label) || {}).name || 'Label') : MAIL.account ? ((acctOf(MAIL.account) || {}).label || (acctOf(MAIL.account) || {}).email || 'Inbox') : FOLDER_NAME[MAIL.folder] || 'Inbox'; }
 function toolbar() {
-  const filt = '';
-  const busy = S.syncing;
-  R.renderToolbar(title(), `${filt}<button class="icon-btn tb-sync ${busy ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" title="Check for new mail">${ic('refresh', 'sm')}</button>`, { q: MAIL.q });
+  R.renderToolbar(title(), '', { q: MAIL.q });
+  const b = $('#content .mchips .tb-sync'); if (b) b.classList.toggle('spinning', !!S.syncing);
 }
 const SEL = (MAIL.picked = new Set());
 let lastPick = null;
@@ -256,9 +255,10 @@ async function searchRemote() {
 }
 function chipsHtml() {
   if (SEL.size) return bulkHtml();
-  const f = (v, l) => `<button class="chip ${MAIL.filter === v ? 'on' : ''}" data-m="chip-filter" data-v="${v}" aria-pressed="${MAIL.filter === v}">${l}</button>`;
-  const accts = S.accounts.length > 1 ? `<span class="chips-sep" aria-hidden="true"></span><button class="chip ${!MAIL.account ? 'on' : ''}" data-m="chip-acct" data-id="">All accounts</button>` + S.accounts.map((a) => `<button class="chip ${MAIL.account === a.id ? 'on' : ''}" data-m="chip-acct" data-id="${a.id}" title="${esc(a.email)}"><span class="d" style="--c:${a.color}"></span>${esc(a.label || a.email)}</button>`).join('') : '';
-  return f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred') + accts;
+  const f = (v, l) => `<button class="fseg-b ${MAIL.filter === v ? 'on' : ''}" data-m="chip-filter" data-v="${v}" aria-pressed="${MAIL.filter === v}">${l}</button>`;
+  const cur = acctOf(MAIL.account);
+  const accts = S.accounts.length > 1 ? `<button class="acct-pick ${cur ? 'on' : ''}" data-m="acct-menu" aria-haspopup="menu" title="Show one account">${cur ? `<span class="d" style="--c:${cur.color}"></span>${esc(cur.label || cur.email)}` : 'All accounts'}${ic('chevD', 'xs')}</button>` : '';
+  return `<div class="fseg" role="group" aria-label="Show">${f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred')}</div>${accts}<span class="mchips-sp"></span><span class="mlist-title">${esc(title())}</span><button class="icon-btn tb-sync ${S.syncing ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" title="Check for new mail">${ic('refresh', 'sm')}</button>`;
 }
 function banners() {
   const show = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && (a.status !== 'active' || R.isStale(a)));
@@ -268,7 +268,9 @@ function rowHtml(t, i) {
   const m = t.last, a = acctOf(t.account_id) || { color: 'var(--ink3)', email: '' };
   const sel = MAIL.open && MAIL.open.key === t.key, picked = SEL.has(t.key);
   const subj = m.subject || '(no subject)';
-  const labs = labelsOn(t).slice(0, 2).map((l) => `<span class="mr-lab" style="--c:${l.color || 'var(--ink3)'}">${esc(l.name)}</span>`).join('');
+  const labs = labelsOn(t).slice(0, 2).map((l) => `<span class="mr-lab"><i style="--c:${l.color || 'var(--ink3)'}"></i>${esc(l.name)}</span>`).join('');
+  const snip = cleanSnip(m, subj);
+  const pip = S.accounts.length > 1 && !MAIL.account ? `<span class="mr-pip" style="--c:${a.color}" title="${esc(a.email)}"></span>` : '';
   const woke = MAIL.folder === 'inbox' && !MAIL.q && t.at && t.at !== m.received_at;
   const hov = `<span class="mr-acts" aria-hidden="false">
       <button class="icon-btn sm" data-m="${m.folder === 'archive' ? 'inbox' : 'archive'}" data-k="${esc(t.key)}" title="${m.folder === 'archive' ? 'Move to Inbox' : 'Archive'} (e)" aria-label="${m.folder === 'archive' ? 'Move to Inbox' : 'Archive'}">${ic(m.folder === 'archive' ? 'inbox' : 'archive', 'sm')}</button>
@@ -281,12 +283,11 @@ function rowHtml(t, i) {
   const snz = m.snoozed_until && new Date(m.snoozed_until) > new Date() ? `<span class="mr-snz">${ic('snooze', 'xs')}${esc(when(m.snoozed_until))}</span>` : '';
   return `<div class="mrow ${t.unread ? 'unread' : ''} ${sel ? 'sel' : ''} ${picked ? 'picked' : ''} ${i === MAIL.sel && MAIL.kb ? 'kb' : ''}" data-open="${esc(t.key)}" role="option" aria-selected="${sel}">
     <button class="hit" data-open="${esc(t.key)}" aria-label="${esc(peopleLabel(t))}: ${esc(subj)}"></button>
-    <span class="mr-dot" style="--c:${a.color}" title="${esc(a.email)}${t.unread ? ' · unread' : ''}"></span>
+    ${t.unread ? '<span class="mr-dot" title="Unread"></span>' : ''}
     <button class="mr-chk ${picked ? 'on' : ''}" data-m="pick" data-k="${esc(t.key)}" role="checkbox" aria-checked="${picked}" aria-label="Select" title="Select (x)">${picked ? ic('check', 'xs') : ''}</button>
-    ${personAv(m.from_name, m.from_email, 's36 mr-av')}
     <span class="mr-who"><span class="ell">${esc(peopleLabel(t))}</span>${t.n > 1 ? `<span class="mr-n">${t.n}</span>` : ''}</span>
-    <span class="mr-text">${woke ? `<span class="mr-lab woke">${ic('snooze', 'xs')}Back</span>` : ''}${labs}<span class="mr-subj">${esc(subj)}</span><span class="mr-sep"> — </span><span class="mr-snip">${esc(m.snippet)}</span></span>
-    <span class="mr-meta">${meta}${snz}<span class="mr-time" title="${esc(fullWhen(m.received_at))}">${esc(when(m.received_at))}</span></span>
+    <span class="mr-text">${woke ? `<span class="mr-lab woke">${ic('snooze', 'xs')}Back</span>` : ''}${labs}<span class="mr-subj">${esc(subj)}</span>${snip ? `<span class="mr-sep" aria-hidden="true">·</span><span class="mr-snip">${esc(snip)}</span>` : ''}</span>
+    <span class="mr-meta">${meta}${snz}${pip}<span class="mr-time" title="${esc(fullWhen(m.received_at))}">${esc(rowWhen(t.at || m.received_at))}</span></span>
     ${hov}
   </div>`;
 }
@@ -297,13 +298,25 @@ function listHtml() {
   if (MAIL.err) return `<div class="mlist-empty">${R.emptyHtml('warn', 'Couldn’t load mail', esc(MAIL.err), '<button class="btn" data-m="retry">Try again</button>')}</div>`;
   if (!MAIL.threads.length) {
     const firstSync = S.accounts.some((a) => !a.last_sync_ok_at && a.status === 'active');
-    const msg = MAIL.q ? ['search', 'No results', `Nothing matches “${esc(MAIL.q)}”.`] : firstSync ? ['sync', 'Bringing in your mail', 'The first sync copies the last 60 days. Messages appear here as they arrive.']
-      : MAIL.filter !== 'all' ? ['inbox', 'Nothing here', 'No conversations match this filter.'] : MAIL.folder === 'inbox' ? ['check2', 'You’re all caught up', 'New mail shows up here as soon as it syncs.'] : ['inbox', `${FOLDER_NAME[MAIL.folder] || 'This folder'} is empty`, ''];
+    const msg = MAIL.q ? ['search', 'No results', `Nothing matches “${esc(MAIL.q)}”. Try fewer words, or search older mail.`] : firstSync ? ['sync', 'Bringing in your mail', 'The first sync copies the last 60 days. Messages appear as they arrive.']
+      : MAIL.filter === 'unread' ? ['mailOpen', 'No unread mail', 'Everything here has been read.'] : MAIL.filter === 'starred' ? ['star', 'No starred mail here', 'Press s on a conversation to star it.']
+      : (EMPTY[MAIL.folder] || EMPTY.inbox);
     return `<div class="mlist-empty">${R.emptyHtml(msg[0], msg[1], msg[2])}</div>`;
   }
   let last = '';
   return MAIL.threads.map((t, i) => { const g = groupOf(t.at || t.last.received_at); const h = g !== last ? `<div class="mgroup" role="presentation">${g}</div>` : ''; last = g; return h + rowHtml(t, i); }).join('');
 }
+const EMPTY = {
+  inbox: ['check2', 'You’re all caught up', 'New mail shows up here as soon as it syncs.'],
+  starred: ['star', 'No starred mail', 'Star a conversation with s to keep it here.'],
+  snoozed: ['snooze', 'Nothing snoozed', 'Snooze a conversation with b and it comes back to the Inbox when you choose.'],
+  sent: ['send', 'No sent mail yet', 'Mail you send from any account appears here.'],
+  drafts: ['draft', 'No drafts', 'Unsent messages wait here.'],
+  archive: ['archive', 'Archive is empty', 'Archive a conversation with e to clear it from the Inbox without deleting it.'],
+  spam: ['spam', 'No spam', 'Mail your providers flag as spam lands here.'],
+  trash: ['trash', 'Trash is empty', 'Deleted mail stays here until your provider clears it.'],
+  all: ['inbox', 'No mail', 'Nothing here yet.'],
+};
 // Today / Yesterday / This week / This month / the month name / the year
 function groupOf(iso) {
   const d = new Date(iso), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -317,21 +330,24 @@ function groupOf(iso) {
 }
 function paint(listOnly) {
   const c = $('#content'); if (!c || R.route.name !== 'mail') return;
-  toolbar();
   let shell = c.querySelector('.mail');
+  const fresh = !shell;
   if (!shell) {
-    c.innerHTML = `<div class="mail ${paneOn() ? 'pane' : 'nopane'}"><div class="mcol"><div class="mchips" role="toolbar" aria-label="Filter"></div><div class="mbanners"></div><div class="mlist" role="listbox" aria-label="Conversations"></div></div><section class="reader" aria-label="Conversation"></section></div>`;
+    c.innerHTML = `<div class="mail ${paneOn() ? 'pane' : 'nopane'}"><div class="mcol"><div class="mtop toolbar"></div><div class="mchips" role="toolbar" aria-label="Filter"></div><div class="mbanners"></div><div class="mlist" role="listbox" aria-label="Conversations"></div></div><section class="reader" aria-label="Conversation"></section></div>`;
     shell = c.querySelector('.mail');
   }
+  if (fresh || !shell.querySelector('.mtop .search')) toolbar();
   shell.classList.toggle('pane', paneOn()); shell.classList.toggle('nopane', !paneOn());
   shell.classList.toggle('reading', !!MAIL.open);
   for (const k of [...SEL]) if (!MAIL.threads.some((t) => t.key === k)) SEL.delete(k);
   const chips = shell.querySelector('.mchips'); chips.innerHTML = chipsHtml(); chips.classList.toggle('bulk', SEL.size > 0);
+  const voidBox = !MAIL.loading && !MAIL.err && !MAIL.threads.length && MAIL.filter === 'all' && !MAIL.q && !MAIL.account;
+  chips.hidden = voidBox || !S.accounts.length; shell.classList.toggle('void', !MAIL.loading && !MAIL.threads.length);
   shell.classList.toggle('picking', SEL.size > 0);
   shell.querySelector('.mbanners').innerHTML = searchNote() + banners();
   const list = shell.querySelector('.mlist'), keep = list.scrollTop;
   list.innerHTML = listHtml(); list.scrollTop = keep;
-  if (!listOnly) paintReader();
+  if (!listOnly || !MAIL.open) paintReader();
 }
 R.paintMail = paint;
 
@@ -354,7 +370,17 @@ R.refreshList = fetchList;
 
 // ---------- The reading pane ----------
 const BODY = new Map();   // message id -> {html, text, attachments} | Promise
-function emptyReader() { return `<div class="reader-empty"><div class="rq"><span class="ring">${ic('mail', 'sm')}</span><span>Select a conversation to read · <kbd>j</kbd> <kbd>k</kbd> to move</span></div></div>`; }
+function emptyReader() {
+  if (!MAIL.threads.length) return '';   // the list already explains an empty mailbox
+  return `<div class="reader-empty"><div class="rq"><span class="ring">${ic('mail')}</span><b>No conversation selected</b><span>Choose one from the list, or use <kbd>j</kbd> <kbd>k</kbd> to move and <kbd>Enter</kbd> to open.</span></div></div>`;
+}
+const paneSkeleton = () => `<div class="rd-skel" aria-hidden="true"><div class="rd-col"><span class="sk sk-line" style="width:62%;height:18px"></span><span class="sk sk-line sm" style="width:28%"></span><div class="rd-skel-h"><span class="av s36 sk"></span><span class="sk sk-line" style="width:180px"></span></div>${bodySk()}</div></div>`;
+// The pane stays on one skeleton until the conversation and its open bodies are ready, then shows everything at once.
+function revealReader() {
+  const box = $('#content .reader'); if (!box || !box.classList.contains('rd-wait')) return;
+  const pending = $$('#content .reader .rd-body').some((b) => b.dataset.ready !== '1' && b.dataset.ready !== 'err');
+  if (!pending) { box.classList.remove('rd-wait'); clearTimeout(box._rt); }
+}
 async function openThread(key, opts = {}) {
   const t = MAIL.threads.find((x) => x.key === key);
   const [accountId, threadKey] = key.split('|');
@@ -377,7 +403,8 @@ function paintReader() {
   const box = $('#content .reader'); if (!box) return;
   const o = MAIL.open;
   box.classList.toggle('is-empty', !o);
-  if (!o) { box.innerHTML = paneOn() ? emptyReader() : ''; return; }
+  if (!o) { box.classList.remove('rd-wait'); box.innerHTML = paneOn() ? emptyReader() : ''; return; }
+  if (!o.msgs) { box.classList.add('rd-wait'); box.innerHTML = paneSkeleton(); return; }
   const a = acctOf(o.account_id) || { color: 'var(--ink3)', email: '' };
   const msgs = o.msgs;
   const head = msgs ? msgs[msgs.length - 1] : (MAIL.threads.find((x) => x.key === o.key) || {}).last;
@@ -386,19 +413,22 @@ function paintReader() {
   const folder = head ? head.folder : 'inbox';
   const labels = [...new Set((msgs || (head ? [head] : [])).flatMap((m) => m.labels || []))].map((pid) => S.labels.find((l) => l.account_id === o.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean);
   const btn = (m, icon, label, extra = '') => `<button class="icon-btn" data-m="${m}" data-k="${esc(o.key)}" title="${label}" aria-label="${label}" ${extra}>${ic(icon, 'sm')}</button>`;
-  box.innerHTML = `<div class="rd-bar">${barInner(o, folder, anyUnread, starred)}</div>
+  const wasWaiting = box.classList.contains('rd-wait') || !box.querySelector('.rd-scroll');
+  box.innerHTML = `${wasWaiting ? paneSkeleton() : ''}<div class="rd-bar"><div class="rd-col">${barInner(o, folder, anyUnread, starred)}</div></div>
     <div class="rd-scroll"><div class="rd-inner">
       <h2 class="rd-subj">${esc(subj)}</h2>
       <div class="rd-tags"><span class="tag acct"><span class="cls-dot" style="--c:${a.color}"></span>${esc(a.label || a.email)}</span><span class="tag">${esc(FOLDER_NAME[folder] || folder)}</span>${labels.map((l) => `<span class="tag lab">${ic('label', 'xs')}${esc(l.name)}<button class="tag-x" data-m="unlabel" data-name="${esc(l.name)}" aria-label="Remove label ${esc(l.name)}" title="Remove label">${ic('x', 'xs')}</button></span>`).join('')}${msgs ? `<button class="tag add" data-m="label" data-k="${esc(o.key)}" title="Label (l)">${ic('plus', 'xs')}Label</button>` : ''}</div>
       <div class="rd-msgs">${msgs ? msgs.map((m) => msgHtml(m, o)).join('') : msgSkeleton()}</div>
     </div></div>
-${msgs ? `<div class="rd-foot"><button class="btn" data-m="reply" disabled title="Sending arrives in phase 3">${ic('reply', 'sm')}Reply</button><button class="btn" data-m="reply-all" disabled title="Sending arrives in phase 3">${ic('replyAll', 'sm')}Reply all</button><button class="btn" data-m="forward" disabled title="Sending arrives in phase 3">${ic('forward', 'sm')}Forward</button><span class="note">Sending turns on in phase 3</span></div>` : ''}`;
-  if (msgs) msgs.filter((m) => o.expanded.has(m.id)).forEach((m) => loadBody(m));
+${R.SEND_READY ? `<div class="rd-foot"><div class="rd-col"><button class="btn" data-m="reply">${ic('reply', 'sm')}Reply</button><button class="btn" data-m="reply-all">${ic('replyAll', 'sm')}Reply all</button><button class="btn" data-m="forward">${ic('forward', 'sm')}Forward</button></div></div>` : ''}`;
+  if (wasWaiting) { box.classList.add('rd-wait'); clearTimeout(box._rt); box._rt = setTimeout(() => box.classList.remove('rd-wait'), 2500); }
+  msgs.filter((m) => o.expanded.has(m.id)).forEach((m) => loadBody(m));
+  revealReader();
 }
 function refreshBar() {
   const o = MAIL.open, bar = $('#content .reader .rd-bar'); if (!o || !o.msgs || !bar) return paintReader();
   const head = o.msgs[o.msgs.length - 1];
-  bar.innerHTML = barInner(o, head.folder, o.msgs.some((m) => !m.is_read), o.msgs.some((m) => m.is_starred));
+  bar.innerHTML = '<div class="rd-col">' + barInner(o, head.folder, o.msgs.some((m) => !m.is_read), o.msgs.some((m) => m.is_starred)) + '</div>';
 }
 function barInner(o, folder, anyUnread, starred) {
   const btn = (m, icon, label, extra = '') => `<button class="icon-btn" data-m="${m}" data-k="${esc(o.key)}" title="${label}" aria-label="${label}" ${extra}>${ic(icon, 'sm')}</button>`;
@@ -422,7 +452,7 @@ function msgHtml(m, o) {
   if (!open) return `<article class="rd-msg closed" data-m="expand" data-id="${m.id}" tabindex="0">${personAv(m.from_name, m.from_email, 's32')}<span class="rd-cl-who ell ${m.is_read ? '' : 'unread'}">${esc(who)}</span><span class="rd-cl-snip ell">${esc(m.snippet)}</span><span class="rd-cl-time">${esc(when(m.received_at))}</span></article>`;
   const atts = (m.attachments && m.attachments.length ? m.attachments : null);
   return `<article class="rd-msg open" data-id="${m.id}">
-    <div class="rd-mh" data-m="collapse" data-id="${m.id}">${personAv(m.from_name, m.from_email, 's32')}
+    <div class="rd-mh" data-m="collapse" data-id="${m.id}">${personAv(m.from_name, m.from_email, 's36')}
       <div class="rd-who"><div class="rd-from"><b>${esc(who)}</b>${m.from_name ? `<span class="rd-email">&lt;${esc(m.from_email)}&gt;</span>` : ''}</div>
         <div class="rd-to ell">to ${addrList(m.to_addrs) || 'undisclosed recipients'}${(m.cc_addrs || []).length ? ' · cc ' + addrList(m.cc_addrs) : ''}</div></div>
       <time class="rd-time" datetime="${esc(m.received_at)}" title="${esc(fullWhen(m.received_at))}">${esc(headWhen(m.received_at))}</time></div>
@@ -450,6 +480,7 @@ async function loadBody(m) {
   } catch (e) {
     BODY.delete(m.id);
     const el = $('#b-' + m.id); if (!el) return;
+    el.dataset.ready = 'err'; setTimeout(revealReader, 0);
     el.innerHTML = `<div class="rd-body-err">${ic('warn', 'sm')}<span>${esc(e.code === 'reauth' ? e.message : 'Couldn’t open this message: ' + errMsg(e))}</span><button class="btn sm" data-m="body-retry" data-id="${m.id}">Try again</button></div>`;
   }
 }
@@ -457,7 +488,7 @@ async function loadBody(m) {
 function frameDoc(res) {
   const dark = document.documentElement.dataset.theme !== 'light';
   const base = `<base target="_blank"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:">`;
-  const css = `<style>html,body{margin:0;padding:0;background:transparent}body{font:14.5px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:${dark ? '#E0E0E0' : '#191817'};overflow-wrap:anywhere;word-break:break-word}a{color:${dark ? '#8FB6FF' : '#1F5FD6'}}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:2px solid ${dark ? '#3A3A3A' : '#D2CFC6'};color:${dark ? '#A0A0A0' : '#6C6A64'}}.plain{white-space:pre-wrap;font:inherit;margin:0}</style>`;
+  const css = `<style>html,body{margin:0;padding:0;background:transparent}body{font:14.5px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:${dark ? '#E0E0E0' : '#191817'};overflow-wrap:anywhere;word-break:break-word}a{color:${dark ? '#8FB6FF' : '#1F5FD6'}}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:2px solid ${dark ? '#3A3A3A' : '#D2CFC6'};color:${dark ? '#A0A0A0' : '#6C6A64'}}.plain{white-space:pre-wrap;font:inherit;margin:0}html.paper,html.paper body{background:#fff!important}html.paper body{color:#191817;padding:18px 20px}html.paper a{color:#1F5FD6}html.paper blockquote{border-left-color:#D2CFC6;color:#6C6A64}</style>`;
   const qcss = `<style>details.lq{margin:10px 0 0}details.lq>summary{display:inline-flex;align-items:center;justify-content:center;width:30px;height:16px;border-radius:8px;background:${dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};color:${dark ? '#9C9A97' : '#6E6C68'};font-size:11px;line-height:1;cursor:pointer;list-style:none;letter-spacing:1px}details.lq>summary::-webkit-details-marker{display:none}details.lq[open]>summary{margin-bottom:8px}</style>`;
   if (res.html) return `<!doctype html><html><head><meta charset="utf-8">${base}${css}${qcss}</head><body>${collapseQuotes(res.html)}</body></html>`;
   const text = esc(res.text || '').replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" rel="noopener noreferrer">$1</a>');
@@ -480,7 +511,7 @@ function collapseQuotes(html) {
 }
 function renderBody(el, res) {
   if (el.querySelector('iframe')) return;
-  el.dataset.ready = '1';
+  el.dataset.ready = 'frame';
   const f = document.createElement('iframe');
   f.className = 'rd-frame'; f.title = 'Message'; f.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
   f.setAttribute('referrerpolicy', 'no-referrer'); f.loading = 'eager';
@@ -490,12 +521,47 @@ function renderBody(el, res) {
   f.onload = () => {
     const d = f.contentDocument; if (!d) return;
     const fit = () => { const h = Math.max(d.documentElement.scrollHeight, d.body ? d.body.scrollHeight : 0); f.style.height = Math.min(h + 2, 40000) + 'px'; };
+    nativeBody(d, f);
     fit(); try { new ResizeObserver(fit).observe(d.body); } catch (e) {}
+    el.dataset.ready = '1';
     $$('img', d).forEach((im) => { if (!im.complete) im.addEventListener('load', fit, { once: true }); });
     if (sk) { sk.remove(); }
-    f.classList.add('in');
+    f.classList.add('in'); revealReader();
   };
   el.appendChild(f);
+}
+// Make an HTML email sit in the pane like Letter's own text: no gray page wrapper behind it, the design aligned to the
+// left edge with the sender's name, and in dark mode a designed email shown on its own light paper (rounded), never a
+// gray slab. Only presentation changes; the message is untouched.
+function nativeBody(d, f) {
+  try {
+    const W = d.body.clientWidth || 1;
+    const light = (c) => { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(c || ''); if (!m || (m[4] !== undefined && +m[4] === 0)) return null; const l = (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) / 255; return l; };
+    const win = d.defaultView;
+    // Outer wrappers: full-width elements in the first few levels lose a plain light-gray/white page background
+    const walk = (el, depth) => {
+      if (!el || depth > 5) return;
+      for (const c of el.children) {
+        if (!(c instanceof win.HTMLElement)) continue;
+        const wide = c.offsetWidth >= W * 0.94;
+        if (!wide) {
+          // the email's own column: put it on the left edge instead of centered in the pane
+          if (/^(TABLE|DIV|CENTER)$/.test(c.tagName) && c.offsetWidth > 120) { c.style.marginLeft = '0'; c.style.marginRight = 'auto'; if (c.getAttribute('align') === 'center') c.setAttribute('align', 'left'); const p = c.parentElement; if (p && p.getAttribute && p.getAttribute('align') === 'center') p.setAttribute('align', 'left'); if (p && win.getComputedStyle(p).textAlign === 'center') p.style.textAlign = 'left'; }
+          continue;
+        }
+        const bg = win.getComputedStyle(c).backgroundColor, l = light(bg);
+        if (l !== null && l > 0.86) { c.style.backgroundColor = 'transparent'; c.removeAttribute('bgcolor'); }
+        if (c.tagName === 'CENTER') c.style.textAlign = 'left';
+        if (c.getAttribute('align') === 'center') c.setAttribute('align', 'left');
+        walk(c, depth + 1);
+      }
+    };
+    for (const x of [d.documentElement, d.body]) { x.removeAttribute('bgcolor'); x.style.backgroundColor = 'transparent'; }
+    walk(d.body, 0);
+    // A designed email (its own colors) in dark mode reads on light paper; plain mail keeps Letter's dark text.
+    const designed = !!d.querySelector('[bgcolor],[background],table[width],[style*="background-image"],[style*="url("]');
+    if (document.documentElement.dataset.theme !== 'light' && designed) { d.documentElement.classList.add('paper'); f.classList.add('paper'); }
+  } catch (e) {}
 }
 // Image attachments: a small preview fades into the box that was reserved for it (no jump).
 async function thumbs(at, m) {
@@ -582,6 +648,20 @@ function bumpCounts(before, change) {
   S.counts.inbox = Math.max(0, (S.counts.inbox || 0) + d);
   for (const [k, v] of Object.entries(per)) S.counts[k] = Math.max(0, (S.counts[k] || 0) + v);
   R.renderSide();
+}
+// The preview line: drop a repeat of the subject or the sender at its start (common in notifications)
+function cleanSnip(m, subj) {
+  let x = String(m.snippet || '').replace(/\s+/g, ' ').trim();
+  const strip = (h) => { h = String(h || '').trim(); if (h.length > 3 && x.toLowerCase().startsWith(h.toLowerCase())) x = x.slice(h.length).replace(/^[\s:\-–—|·,.]+/, ''); };
+  strip(subj); strip(m.from_name); strip(subj);
+  return x.replace(/\.\.\.$|…$/, '').trim();
+}
+// Row time follows its date header: Today and Yesterday show the time, this week the day, older the date.
+function rowWhen(iso) {
+  const g = groupOf(iso), d = new Date(iso);
+  if (g === 'Today' || g === 'Yesterday') return R.fmtTime(iso);
+  if (g === 'This week') return d.toLocaleDateString([], { weekday: 'short' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
 }
 function labelsOn(t) { return (t.labels || []).map((pid) => S.labels.find((l) => l.account_id === t.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean); }
 const threadByKey = (k) => MAIL.threads.find((t) => t.key === k);
@@ -702,6 +782,7 @@ async function onClick(e) {
     if (act === 'move') return moveMenu(b, idsOf(k || (MAIL.open && MAIL.open.key)));
     if (act === 'unlabel') return setLabel(idsOf(MAIL.open.key), b.dataset.name, false);
     if (act === 'chip-filter') { MAIL.filter = b.dataset.v; MAIL.threads = threadsOf(MAIL.list); MAIL.sel = 0; return paint(true); }
+    if (act === 'acct-menu') return openMenu(b, [{ label: 'All accounts', check: !MAIL.account, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: null, label: null, q: MAIL.q }) }, { sep: 1 }, ...S.accounts.map((a) => ({ label: a.label || a.email, dot: a.color, check: MAIL.account === a.id, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: a.id, label: null, q: MAIL.q }) }))], { left: true });
     if (act === 'chip-acct') return R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: b.dataset.id || null, label: null, q: MAIL.q });
     if (act === 'archive' || act === 'trash' || act === 'inbox' || act === 'spam') return modify(idsOf(k || (MAIL.open && MAIL.open.key)), { move: act });
     if (act === 'star') { const t = threadByKey(k) || {}; const on = MAIL.open && MAIL.open.key === k && MAIL.open.msgs ? MAIL.open.msgs.some((m) => m.is_starred) : t.starred; const ids = idsOf(k); return modify(on ? ids : ids.slice(-1), { starred: !on }); }
@@ -835,20 +916,21 @@ R.compose = function compose() {
   const accts = S.accounts.filter((a) => a.status === 'active');
   const d = loadDraft() || { from: accts[0] ? accts[0].id : '', to: [], cc: [], bcc: [], subject: '', html: '' };
   if (!accts.some((a) => a.id === d.from)) d.from = accts[0] ? accts[0].id : '';
-  const scrim = document.createElement('div'); scrim.className = 'cs-scrim';
-  const el = document.createElement('section'); el.className = 'csheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'New message');
+  // Docked bottom-right over the inbox (you can still read and click mail); Expand makes it a centered sheet.
+  const scrim = document.createElement('div'); scrim.className = 'cs-scrim'; scrim.hidden = true;
+  const el = document.createElement('section'); el.className = 'csheet docked'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'false'); el.setAttribute('aria-label', 'New message');
   const from = accts.map((a) => `<option value="${a.id}" ${a.id === d.from ? 'selected' : ''}>${esc((a.display_name ? a.display_name + ' · ' : '') + a.email)}</option>`).join('') || '<option value="">Connect an account first</option>';
   const tool = (icon, label, extra = '') => `<button type="button" class="icon-btn" data-fmt="${icon}" title="${label}" aria-label="${label}" ${extra}>${ic(icon, 'sm')}</button>`;
   const rcpt = (k, label, hidden) => `<div class="cs-row" data-row="${k}" ${hidden ? 'hidden' : ''}><label for="cs-${k}">${label}</label><div class="cs-rcpt" data-list="${k}"><input id="cs-${k}" type="text" autocomplete="off" spellcheck="false" aria-label="${label}"></div>${k === 'to' ? `<button type="button" class="cs-cc" data-cc ${d.cc.length || d.bcc.length ? 'hidden' : ''}>Cc Bcc</button>` : '<span></span>'}</div>`;
   const acct = accts.find((a) => a.id === d.from);
-  el.innerHTML = `<div class="cs-h"><b>New message</b><button class="icon-btn" data-cs="min" title="Minimize" aria-label="Minimize">${ic('minus', 'sm')}</button><button class="icon-btn" data-cs="close" title="Close (Esc). The draft stays on this device." aria-label="Close">${ic('x', 'sm')}</button></div>
+  el.innerHTML = `<div class="cs-h"><b>New message</b><button class="icon-btn" data-cs="min" title="Minimize" aria-label="Minimize">${ic('minus', 'sm')}</button><button class="icon-btn" data-cs="big" title="Expand" aria-label="Expand">${ic('maximize', 'sm')}</button><button class="icon-btn" data-cs="close" title="Close (Esc). The draft stays on this device." aria-label="Close">${ic('x', 'sm')}</button></div>
     <div class="cs-row"><label for="cs-from">From</label><div class="cs-from"><span class="cls-dot" data-dot style="--c:${acct ? acct.color : 'var(--ink3)'}"></span><select id="cs-from">${from}</select><span class="chev">${ic('chevD', 'xs')}</span></div><span></span></div>
     ${rcpt('to', 'To')}${rcpt('cc', 'Cc', !d.cc.length && !d.bcc.length)}${rcpt('bcc', 'Bcc', !d.cc.length && !d.bcc.length)}
     <div class="cs-row"><label for="cs-subj">Subject</label><input id="cs-subj" class="subj" type="text" autocomplete="off" value="${esc(d.subject)}"><span></span></div>
     <div class="cs-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-ph="Write your message"></div>
-    <div class="cs-foot"><button class="cs-send" disabled title="Sending turns on in phase 3, after you approve the first real send">${ic('send', 'sm')}Send<kbd>⌘↵</kbd></button>
+    <div class="cs-foot"><button class="cs-send" disabled title="Sending isn’t turned on yet. Your draft is kept on this device.">${ic('send', 'sm')}Send</button>
       ${tool('bold', 'Bold (⌘B)')}${tool('italic', 'Italic (⌘I)')}${tool('link', 'Link')}${tool('ulist', 'Bulleted list')}${tool('olist', 'Numbered list')}${tool('quote', 'Quote')}<span class="sep"></span>
-      <button type="button" class="icon-btn" disabled title="Attach from Shelf arrives in phase 3" aria-label="Attach from Shelf">${ic('clip', 'sm')}</button>
+      <button type="button" class="icon-btn" disabled title="Attach from Shelf (not available yet)" aria-label="Attach from Shelf">${ic('clip', 'sm')}</button>
       <span class="spacer"></span><span class="cs-saved" aria-live="polite">${loadDraft() ? 'Draft on this device' : ''}</span>
       <button type="button" class="icon-btn" data-cs="discard" title="Discard draft" aria-label="Discard draft">${ic('trash', 'sm')}</button></div>`;
   document.body.append(scrim, el);
@@ -880,12 +962,13 @@ R.compose = function compose() {
   const cmd = { bold: 'bold', italic: 'italic', ulist: 'insertUnorderedList', olist: 'insertOrderedList' };
   el.querySelectorAll('[data-fmt]').forEach((b) => b.onmousedown = (e) => { e.preventDefault(); body.focus(); const k = b.dataset.fmt; if (cmd[k]) document.execCommand(cmd[k]); else if (k === 'quote') document.execCommand('formatBlock', false, 'blockquote'); else if (k === 'link') { const u = prompt('Link address'); if (u && /^(https?:|mailto:)/i.test(u.trim())) document.execCommand('createLink', false, u.trim()); } save(); });
   el.querySelector('[data-cs="min"]').onclick = minimizeSheet;
+  el.querySelector('[data-cs="big"]').onclick = () => { const big = el.classList.toggle('big'); el.classList.toggle('docked', !big); scrim.hidden = !big; el.setAttribute('aria-modal', String(big)); const b = el.querySelector('[data-cs="big"]'); b.title = big ? 'Dock' : 'Expand'; b.setAttribute('aria-label', b.title); b.innerHTML = ic(big ? 'minimize2' : 'maximize', 'sm'); };
   el.querySelector('[data-cs="close"]').onclick = closeSheet;
   scrim.onclick = minimizeSheet;
   el.querySelector('[data-cs="discard"]').onclick = () => { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} closeSheet(); toast('Draft discarded'); };
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSheet(); }
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); toast('Sending turns on in phase 3, after you approve the first real send.'); }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); toast('Sending isn’t turned on yet. Your draft is saved on this device.'); }
   });
   setTimeout(() => (d.to.length ? (d.subject ? body : el.querySelector('#cs-subj')) : el.querySelector('#cs-to')).focus(), 30);
 };
@@ -897,6 +980,6 @@ function minimizeSheet() {
   dock.onclick = (e) => { if (e.target.closest('[data-x]')) { e.stopPropagation(); return closeSheet(); } restoreSheet(); };
   document.body.appendChild(dock); CS.dock = dock;
 }
-function restoreSheet() { if (!CS) return; if (CS.dock) { CS.dock.remove(); CS.dock = null; } CS.el.hidden = false; CS.scrim.hidden = false; CS.el.querySelector('.cs-body').focus(); }
+function restoreSheet() { if (!CS) return; if (CS.dock) { CS.dock.remove(); CS.dock = null; } CS.el.hidden = false; CS.scrim.hidden = !CS.el.classList.contains('big'); CS.el.querySelector('.cs-body').focus(); }
 function closeSheet() { if (!CS) return; CS.el.remove(); CS.scrim.remove(); if (CS.dock) CS.dock.remove(); CS = null; }
 })();

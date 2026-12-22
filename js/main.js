@@ -77,7 +77,7 @@ addEventListener('popstate', () => {
 });
 // Top bar (Shelf's): page title on the left, search and the page's actions on the right, the same height on every page.
 function renderToolbar(title, actions = '', opts = {}) {
-  const tb = $('#toolbar'); if (!tb) return;
+  const tb = $('#content .mtop') || $('#toolbar'); if (!tb) return;
   const keep = document.activeElement && document.activeElement.id === 'tb-q';
   const qv = opts.q != null ? opts.q : (R.MAIL ? R.MAIL.q : '');
   tb.innerHTML = `<button class="icon-btn menu-btn" data-act="side" aria-label="Open navigation">${ic('menu')}</button>
@@ -120,9 +120,9 @@ function renderSide() {
   };
   const accts = S.accounts.map((a) => {
     const sel = !setOpen && M.account === a.id;
-    const n = S.counts['a:' + a.id] || 0;
+    const n = S.accounts.length > 1 ? (S.counts['a:' + a.id] || 0) : 0;   // one account: the Inbox count already says it
     const warn = a.status !== 'active' || R.isStale(a);
-    return `<button class="side-row cls-row acct-row ${sel ? 'sel' : ''}" data-act="account" data-id="${a.id}" title="${esc(a.email)}${warn ? ' · ' + esc(R.acctProblem(a)) : ''}"><span class="cls-dot" style="--c:${a.color}"></span><span class="lbl">${esc(a.label || a.email)}</span>${warn ? `<span class="acct-warn" aria-label="Needs attention">${ic('warn', 'xs')}</span>` : countBadge(n)}</button>`;
+    return `<button class="side-row cls-row acct-row ${sel ? 'sel' : ''}" data-act="account" data-id="${a.id}" title="${esc(a.email)}${warn ? ' · ' + esc(R.acctProblem(a)) : ''}"><span class="cls-dot" style="--c:${a.color}"></span><span class="lbl">${esc(a.label && a.label !== S.me.name ? a.label : a.email)}</span>${warn ? `<span class="acct-warn" aria-label="Needs attention">${ic('warn', 'xs')}</span>` : countBadge(n)}</button>`;
   }).join('');
   const labels = (S.labels || []).filter((l) => l.kind === 'user').slice(0, 40).map((l) => {
     const sel = !setOpen && M.label === l.id; const a = S.accounts.find((x) => x.id === l.account_id);
@@ -131,21 +131,21 @@ function renderSide() {
   $('#side').innerHTML = `
     <div class="side-top">
       <div class="brand-row">
-        <button class="brand-home" data-go="" aria-label="Letter: Inbox" title="Inbox"><span class="logo-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Unified inbox</span></span></button>
+        <button class="brand-home" data-go="" aria-label="Letter: Inbox" title="Inbox"><span class="logo-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="brand-text"><span class="brand-name">Letter</span></span></button>
         <button class="icon-btn side-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" title="Collapse sidebar">${ic('collapse', 'sm')}</button>
       </div>
-      <button class="create-pill" data-act="compose" aria-label="Compose" title="Compose">${ic('pencil')}<span class="create-label">Compose</span></button>
+      <button class="create-pill" data-act="compose" aria-label="Compose" title="Compose (c)">${ic('pencil')}<span class="create-label">Compose</span><kbd class="create-kbd">C</kbd></button>
     </div>
     <nav class="side-scroll" aria-label="Mailboxes">
       <div class="side-sec"><div class="side-sec-h"><span>Mail</span></div>${FOLDERS.map(nav).join('')}</div>
-      <div class="side-sec"><div class="side-sec-h"><span>Accounts</span><button class="icon-btn xs side-sec-add" data-act="add-account" aria-label="Add an account" title="Add an account">${ic('plus', 'sm')}</button></div>${accts || `<button class="side-row cls-row add-row" data-act="add-account"><span class="cls-dot add">${ic('plus', 'xs')}</span><span class="lbl">Add an account</span></button>`}</div>
+      <div class="side-sec"><div class="side-sec-h"><span>Accounts</span></div>${accts}<button class="side-row cls-row add-row" data-act="add-account"><span class="cls-dot add">${ic('plus', 'xs')}</span><span class="lbl">Add account</span></button></div>
       ${labels ? `<div class="side-sec"><div class="side-sec-h"><span>Labels</span></div>${labels}</div>` : ''}
     </nav>
     <div class="side-bottom">
       ${`<button class="nav side-row ${setOpen ? 'sel' : ''}" data-act="settings" title="Settings">${ic('gear')}<span class="lbl">Settings</span></button>`}
       <button class="nav side-row side-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('expand')}<span class="lbl">Expand sidebar</span></button>
       <div class="profile-wrap">
-        <button class="profile-row" data-act="profile" aria-haspopup="menu" aria-label="Account: ${esc(S.me.name)}" title="Account">${R.meAv('s38')}<span class="who"><b>${esc(S.me.name)}</b><span>${esc(S.me.email || '')}</span></span><span class="dots" aria-hidden="true">${ic('dotsV', 'sm')}</span></button>
+        <button class="profile-row" data-act="profile" aria-haspopup="menu" aria-label="Account: ${esc(S.me.name)}" title="${esc(S.me.email || 'Account')}">${R.meAv('s38')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b></span><span class="dots" aria-hidden="true">${ic('dotsV', 'sm')}</span></button>
       </div>
     </div>`;
 }
