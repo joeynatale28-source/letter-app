@@ -192,7 +192,10 @@ const S = {
 function saveLocal() { try { localStorage.setItem(SET_KEY, JSON.stringify(S.cfg)); } catch (e) {} }
 async function saveSettingsRow(c) {
   if (R.demo) return;
-  await q(sb.from('mail_settings').upsert({ user_id: S.me.id, prefs: c }, { onConflict: 'user_id' }));
+  // Where you've moved senders is written by the server; keep what is there.
+  const now = await q(sb.from('mail_settings').select('prefs').maybeSingle()).catch(() => null);
+  const kept = now && now.prefs && now.prefs.categoryBySender;
+  await q(sb.from('mail_settings').upsert({ user_id: S.me.id, prefs: { ...c, ...(kept ? { categoryBySender: kept } : {}) } }, { onConflict: 'user_id' }));
 }
 
 // ---------- Server calls (the `mail` Edge Function) ----------
@@ -200,7 +203,14 @@ const FN = SB_URL + '/functions/v1/mail';
 class ApiError extends Error { constructor(code, message, extra) { super(message); this.code = code; Object.assign(this, extra || {}); } }
 async function api(path, body) {
   if (R.demo) return R.demoApi(path, body);
-  const r = await fetch(FN + path, { method: 'POST', headers: { ...(await authHeaders()), 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  // Nothing waits forever: every request gives up and says so.
+  const slow = /^(send|sync|unsubscribe|search_remote|retriage|verify|triage|attachment)$/.test((body && body.action) || '');
+  let r;
+  try { r = await fetch(FN + path, { method: 'POST', headers: { ...(await authHeaders()), 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(slow ? 90_000 : 25_000) }); }
+  catch (e) {
+    const why = body && body.action === 'send' ? 'Letter didn’t hear back. Check Sent before sending it again.' : e && e.name === 'TimeoutError' ? 'Letter’s server took too long to answer.' : 'Letter couldn’t reach its server. Check your connection.';
+    throw new ApiError('network', why, {});
+  }
   let j = null; try { j = await r.json(); } catch (e) {}
   if (!r.ok) throw new ApiError((j && j.error) || 'http_' + r.status, (j && (j.message || j.error)) || 'Letter’s server didn’t answer (' + r.status + ')', j || {});
   return j;
@@ -215,17 +225,7 @@ function applyTheme(pref) {
   if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
 }
-// ---------- Browser tab: what you're looking at and the unread count in the title; the icon never changes with it ----------
-// The icon follows the browser's own light or dark setting (that is what the tab bar is), not Letter's theme.
-const darkTabs = matchMedia('(prefers-color-scheme: dark)');
-function favicon() {
-  const scheme = darkTabs.matches ? 'dark' : 'light';
-  [16, 32, 192, 180].forEach((size) => {
-    const l = document.getElementById('fav-' + size), href = `assets/favicon-${scheme}-${size}.png`;
-    if (!l || l.getAttribute('href') === href) return;
-    const c = l.cloneNode(); c.setAttribute('href', href); l.replaceWith(c);
-  });
-}
+// ---------- Browser tab: what you're looking at and the unread count in the title; the icon (favicon.svg) never changes with it ----------
 function updateTitle() {
   const M = R.MAIL || {}, route = (R.route || {}).name, n = S.loaded ? (S.counts.inbox || 0) : 0;
   let title = 'Letter';
@@ -241,10 +241,8 @@ function updateTitle() {
     title = `${view}${count} - Letter`;
   }
   if (document.title !== title) document.title = title;
-  favicon();
 }
 R.updateTitle = updateTitle;
-darkTabs.addEventListener('change', () => updateTitle());
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if ((R.draftTheme || S.cfg.theme) === 'system') applyTheme('system'); });
 
 // ---------- Toasts ----------

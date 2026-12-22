@@ -6,7 +6,16 @@ import * as P from './providers.ts'
 import { accessToken, type Account } from './sync.ts'
 import { OFFICIAL, orgDomain, lookalike, FREEMAIL_DOMAIN } from './brands.ts'
 
-export type Auth = { dmarc: string; spf: string; dkim: string; domain: string }
+export type Auth = { dmarc: string; spf: string; dkim: string; domain: string; v?: number; bulk?: boolean; hint?: string | null }
+const VERSION = 3   // bump to read every message's headers again
+
+// What else the same headers say: is this list / bulk mail, and can it be unsubscribed from.
+export function parseBulk(headers: { name: string; value: string }[]) {
+  const get = (n: string) => (headers.find((h) => h.name.toLowerCase() === n) || {}).value || ''
+  const list_unsub = get('list-unsubscribe').slice(0, 2000) || null
+  const bulk = !!(list_unsub || get('list-id') || /bulk|list/i.test(get('precedence')) || get('x-campaign') || get('x-campaignid') || get('x-mc-user'))
+  return { bulk, list_unsub, list_unsub_post: /one-click/i.test(get('list-unsubscribe-post')) }
+}
 
 // Only the first Authentication-Results header counts: the receiving provider adds it above anything the sender wrote.
 export function parseAuth(headers: { name: string; value: string }[], provider: 'gmail' | 'outlook', fromEmail: string): Auth {
@@ -27,6 +36,8 @@ async function dnsTxt(name: string): Promise<string[]> {
   const j = await r.json()
   return (j.Answer || []).filter((a: any) => a.type === 16).map((a: any) => String(a.data).replace(/"\s*"/g, '').replace(/^"|"$/g, ''))
 }
+// Domains anyone can send from: passing their check says which service carried it, not who wrote it.
+export const PLATFORM = /(^|\.)(icloud\.com|privaterelay\.appleid\.com|txt\.voice\.google\.com|shopifyemail\.com|gappssmtp\.com|onmicrosoft\.com)$/i
 const safeHost = (h: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(h) && !/\.(local|internal|localhost)$/i.test(h)
 const MAX_LOGO = 90_000
 async function image(url: string): Promise<string | null> {
@@ -48,7 +59,7 @@ async function image(url: string): Promise<string | null> {
 
 export async function lookupDomain(domain: string) {
   const org = orgDomain(domain)
-  const out = { domain, dmarc: null as string | null, bimi: false, official: OFFICIAL.has(org), logo: null as string | null, logo_source: null as string | null }
+  const out = { domain, dmarc: null as string | null, bimi: false, official: OFFICIAL.has(org) && !FREEMAIL_DOMAIN.test(domain) && !PLATFORM.test(domain), logo: null as string | null, logo_source: null as string | null }
   if (!safeHost(domain) || FREEMAIL_DOMAIN.test(domain)) return out      // a person at gmail.com is not Google
   const rec = async (d: string) => (await dnsTxt('_dmarc.' + d)).find((t) => /^v=DMARC1/i.test(t))
   let dm = await rec(domain), sub = false
@@ -70,15 +81,19 @@ export async function lookupDomain(domain: string) {
   return out
 }
 
-async function headersOf(token: string, a: Account, providerId: string): Promise<{ name: string; value: string }[]> {
-  if (a.provider === 'gmail') return (await P.gmailAuthMeta(token, providerId)).payload?.headers || []
-  return (await P.graphGet(token, `/me/messages/${providerId}?$select=internetMessageHeaders`)).internetMessageHeaders || []
+async function headersOf(token: string, a: Account, providerId: string): Promise<{ headers: { name: string; value: string }[]; hint: string | null }> {
+  if (a.provider === 'gmail') {
+    const m = await P.gmailAuthMeta(token, providerId)
+    const l: string[] = m.labelIds || []
+    return { headers: m.payload?.headers || [], hint: l.includes('CATEGORY_PROMOTIONS') ? 'promotions' : l.includes('CATEGORY_UPDATES') ? 'updates' : null }
+  }
+  return { headers: (await P.graphGet(token, `/me/messages/${providerId}?$select=internetMessageHeaders`)).internetMessageHeaders || [], hint: null }
 }
 
 // Checks messages that haven't been looked at yet, then any sender domain not looked up in the last week.
 export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 30_000, limit = 200) {
   const stop = Date.now() + budgetMs
-  let q = db.from('mail_messages').select('id,user_id,account_id,provider_id,folder,from_email,risk').is('auth', null).order('received_at', { ascending: false }).limit(limit)
+  let q = db.from('mail_messages').select('id,user_id,account_id,provider_id,folder,from_email').or(`auth.is.null,auth->>v.is.null,auth->>v.neq.${VERSION}`).order('received_at', { ascending: false }).limit(limit)
   if (onlyUser) q = q.eq('user_id', onlyUser)
   const { data: rows, error } = await q
   if (error) throw error
@@ -94,17 +109,20 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
     await Promise.all(list.slice(i, i + 8).map(async (m) => {
       const c = accts.get(m.account_id); if (!c) return
       let auth: Auth
+      const upd: Record<string, unknown> = {}
+      const none = { dmarc: '', spf: '', dkim: '', domain: '', v: VERSION }
       // Mail you wrote has nothing to verify.
-      if (m.folder === 'sent' || m.folder === 'drafts') auth = { dmarc: '', spf: '', dkim: '', domain: '' }
+      if (m.folder === 'sent' || m.folder === 'drafts') auth = none
       else {
-        try { auth = parseAuth(await headersOf(c.token, c.a, m.provider_id), c.a.provider, m.from_email) }
-        catch (e) { if ((e as { status?: number }).status !== 404) return; auth = { dmarc: '', spf: '', dkim: '', domain: '' } }
+        try {
+          const h = await headersOf(c.token, c.a, m.provider_id)
+          const b = parseBulk(h.headers)
+          auth = { ...parseAuth(h.headers, c.a.provider, m.from_email), v: VERSION, bulk: b.bulk, hint: h.hint }
+          Object.assign(upd, { list_unsub: b.list_unsub, list_unsub_post: b.list_unsub_post })
+        } catch (e) { if ((e as { status?: number }).status !== 404) return; auth = none }
       }
-      const upd: Record<string, unknown> = { auth }
-      if (auth.dmarc === 'fail') {
-        const why = `Failed ${auth.domain}’s sender check (DMARC), so it may not really be from them`
-        upd.risk = { score: 1, why: [why, ...((m.risk?.why as string[]) || []).filter((w) => w !== why)] }
-      }
+      // Triage looks at it again with what the headers say (category and warnings).
+      Object.assign(upd, { auth, triaged: false })
       const { error } = await db.from('mail_messages').update(upd).eq('id', m.id)
       if (!error) checked++
     }))

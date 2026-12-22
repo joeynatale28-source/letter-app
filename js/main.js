@@ -9,7 +9,7 @@ const BASE = window.LETTER_BASE || '/';
 // ---------- Missing configuration: say exactly which build variable is missing ----------
 if (R.MISSING.length) {
   const b = $('#boot'); if (b) b.remove();
-  document.body.insertAdjacentHTML('beforeend', `<div class="fatal"><div class="fatal-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>
+  document.body.insertAdjacentHTML('beforeend', `<div class="fatal"><div class="fatal-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>
     <h1>Letter isn’t configured</h1><p>This build is missing ${R.MISSING.map((m) => `<code>${m}</code>`).join(' and ')}. Add ${R.MISSING.length > 1 ? 'them' : 'it'} as a repository secret and deploy again.</p></div></div>`);
   return;
 }
@@ -182,17 +182,17 @@ function renderSide() {
     return row(`data-act="folder" data-f="${key}"`, ic(icon), label, sel, cnt);
   };
   const sec = (k, title, body) => `<div class="s-sec ${closed.includes(k) ? 'closed' : ''}" data-sec="${k}"><div class="s-head"><button class="s-tgl" data-act="sec" data-k="${k}" aria-expanded="${!closed.includes(k)}">${esc(title)}<span class="chev">${ic('chevD', 'xs')}</span></button></div><div class="s-body">${body}</div></div>`;
+  // The account filter. The mailbox above stays the one highlighted row; the chosen account gets a tick, and
+  // choosing it again goes back to every account.
   const acctRow = (a) => {
-    const sel = onMail && M.account === a.id;
+    const on = M.account === a.id;
     const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
-    const domain = a.email.split('@')[1] || '', named = a.label && a.label !== S.me.name;
-    return `<button class="s-row s-acct ${sel ? 'sel' : ''}" data-act="account" data-id="${a.id}" ${sel ? 'aria-current="true"' : ''} title="${esc(a.email)}${warn ? ' · ' + esc(R.acctProblem(a)) : ''}${n ? ' · ' + n + ' unread' : ''}">
-      <span class="s-prov" style="--c:${a.color}">${R.provLogo(a.provider)}<i></i></span>
-      <span class="lbl two"><b>${esc(named ? a.label : a.email.split('@')[0])}</b><span>${esc(named ? a.email : '@' + domain)}</span></span>
-      ${warn ? `<span class="warn-ic">${ic('warn', 'xs')}</span>` : ''}${n && showCount ? `<span class="s-count">${num(n)}</span>` : ''}</button>`;
+    return `<button class="s-row s-acct ${on ? 'on' : ''}" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(a.email)}${warn ? ' · ' + esc(R.acctProblem(a)) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}">
+      <span class="s-prov">${R.provLogo(a.provider)}</span>
+      <span class="lbl">${esc(a.email).replace('@', '<wbr>@')}</span>
+      ${warn ? `<span class="warn-ic">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="s-on">${ic('check', 'xs')}</span>` : n && showCount ? `<span class="s-count">${num(n)}</span>` : ''}</button>`;
   };
-  const accts = (S.accounts.length > 1 ? row('data-act="account" data-id=""', ic('layers'), 'All accounts', onMail && !M.account && M.folder === 'inbox' && !M.label) : '')
-    + S.accounts.map(acctRow).join('') + row('data-act="add-account"', ic('plus'), 'Add account', false).replace('s-row ', 's-row s-addrow ');
+  const accts = S.accounts.map(acctRow).join('') + row('data-act="add-account"', ic('plus'), 'Add account', false).replace('s-row ', 's-row s-addrow ');
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
   const shown = labelsAll ? byName : byName.slice(0, 6);
@@ -204,20 +204,20 @@ function renderSide() {
   side.innerHTML = `
     <div class="s-top">
       <div class="s-brand">
-        <button class="s-home" data-act="account" data-id="" aria-label="Letter, go to the Inbox of every account"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="s-name"><b>Letter</b><span>${esc(cur ? cur.email : S.accounts.length > 1 ? 'All inboxes' : 'Mail')}</span></span></button>
+        <button class="s-home" data-act="account" data-id="" aria-label="Letter, go to the Inbox of every account"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="s-name"><b>Letter</b><span>Personal mail</span></span></button>
+        <button class="icon-btn sm s-gear" data-act="settings" aria-label="Settings" data-tip="Settings">${ic('gear', 'sm')}</button>
         <button class="icon-btn sm s-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" data-tip="Collapse sidebar">${ic('sidebar', 'sm')}</button>
       </div>
       <button class="icon-btn s-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('sidebar')}</button>
       <button class="s-compose" data-act="compose" title="Compose (c)">${ic('plus', 'sm')}<span>Compose</span></button>
     </div>
     <nav class="s-scroll" aria-label="Mailboxes">
-      <div class="s-mail">${FOLDERS.map(nav).join('')}</div>
+      <div class="s-mail">${FOLDERS.map(nav).join('')}${row('data-go="contacts"', ic('contact'), 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
       ${sec('accounts', 'Accounts', accts)}
       <div class="s-labels">${sec('labels', 'Labels', labels)}</div>
     </nav>
-    <div class="s-contacts">${row('data-go="contacts"', ic('contact'), 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
     <div class="s-bottom">
-      <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}" title="${esc(S.me.email)}">${R.meAv('s36')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span class="em">${esc(S.me.email)}</span>` : ''}${syncStatus()}</span><span class="updown">${ic('updown', 'sm')}</span></button>
+      <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}" title="${esc(S.me.email)}">${R.meAv('s36')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span class="em">${esc(S.me.email)}</span>` : ''}${syncStatus()}</span><span class="updown">${ic('more', 'sm')}</span></button>
     </div>`;
   side.querySelector('.s-scroll').scrollTop = scrolled;
   R.updateTitle();
@@ -252,7 +252,7 @@ const ACT = {
   side: () => document.body.classList.toggle('side-open'),
   rail: (b) => setRail(b.dataset.v === '1'),
   settings: (b) => { document.body.classList.remove('side-open'); R.openSettings((b && b.dataset.sec) || 'general'); },
-  account: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
+  account: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: R.route.name === 'mail' && !(R.MAIL || {}).label && !(R.MAIL || {}).q ? (R.MAIL || {}).folder || 'inbox' : 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
   folder: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },
   'add-label': () => { document.body.classList.remove('side-open'); if (S.accounts.length) newLabelDialog(); else R.addAccountDialog(); },
   label: (b) => { document.body.classList.remove('side-open'); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: (R.MAIL || {}).account || null, label: b.dataset.id, q: '' }); },
@@ -324,10 +324,11 @@ const AIS = [
 ];
 const aiFor = (name) => AIS.find((a) => a.re.test(name || '')) || null;
 const aiTile = (ai, small, label) => ai ? `<span class="ai-tile${small ? ' sm' : ''}" aria-hidden="true"><img src="${ai.logo}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${ic('plug', 'sm')}</span>`;
-const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>';
+const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>';
 R.aiFor = aiFor; R.aiTile = aiTile;
-function consentPopup({ name, host, cid, pref, onAllow, onDeny }) {
-  const perm = { read: pref.can_read !== false, write: !!pref.can_write, del: !!(pref.can_organize ?? pref.can_delete) };
+function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
+  // Read starts on because nothing works without it; everything that changes mail starts off.
+  const perm = { read: pref.can_read !== false, triage: !!pref.can_triage, draft: !!pref.can_draft, organize: !!pref.can_organize };
   const ai = aiFor(name); let done = false;
   const sw = (k, label, sub, extra = '') => `<div class="grant"><div class="k"><b>${label}${extra}</b><span>${sub}</span></div><button class="tog ${perm[k] ? 'on' : ''}" role="switch" aria-checked="${perm[k]}" data-p="${k}" aria-label="${label}"></button></div>`;
   openDialog({ title: 'Authorize connected application', cls: 'consent',
@@ -336,7 +337,7 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny }) {
       <p class="oc-redirect">Requesting app: ${esc(host)}</p>
       <div class="oc-account">${R.meAv('s40')}<span><small>Signed in as</small><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></span></div>
       <p class="oc-allow">This will allow ${esc(name)} to</p>
-      <div class="oc-perms">${sw('read', 'Read my mail', 'See messages, conversations, labels and attachments names in every connected account.')}${sw('write', 'Triage mail and write drafts', 'Mark read or unread, star, label, archive, snooze, report spam, and save drafts for you to review. It can never send.')}${sw('del', 'Create rules and block senders', 'Add filter rules, block senders and add events to Daylight. Every change is logged and can be undone.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
+      <div class="oc-perms">${sw('read', 'Read', 'List, search and read conversations in every connected account.')}${sw('triage', 'Triage', 'Mark read, star, label, archive, snooze and report spam.')}${sw('draft', 'Draft', 'Write drafts for you to review. It can never send.')}${sw('organize', 'Organize', 'Rules, blocking and unsubscribing senders, adding events to Daylight.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
       <p class="oc-summary" id="oc-sum"></p><div class="err" id="oc-err" role="alert"></div>
       <p class="oc-never">${ic('lock', 'sm')}<span>${esc(name)} can never send mail from Letter. Only you can send.</span></p>
       <p class="oc-foot">You can disconnect ${esc(name)} from your Letter account at any time in Settings → AI access.</p>`,
@@ -346,28 +347,28 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny }) {
       const allow = dl.querySelector('[data-allow]'), deny = dl.querySelector('[data-deny]'), err = dl.querySelector('#oc-err');
       const sync = () => {
         dl.querySelectorAll('[data-p]').forEach((b) => { b.classList.toggle('on', perm[b.dataset.p]); b.setAttribute('aria-checked', perm[b.dataset.p]); });
-        const allowed = [perm.read && 'read your mail', perm.write && 'triage it and save drafts', perm.del && 'create rules and block senders'].filter(Boolean);
-        dl.querySelector('#oc-sum').textContent = allowed.length ? `If you allow access, ${name} can ${allowed.join(', and ')}.` : 'No access is selected. Turn on Read to let this connection use Letter.';
+        const allowed = [perm.read && 'read your mail', perm.triage && 'triage it', perm.draft && 'write drafts', perm.organize && 'organize senders and events'].filter(Boolean);
+        dl.querySelector('#oc-sum').textContent = allowed.length ? `If you allow access, ${name} can ${allowed.join(', ')}.` : 'No access is selected. Turn on Read to let this connection use Letter.';
         allow.disabled = !perm.read;
       };
       dl.querySelector('.oc-perms').onclick = (e) => {
         const b = e.target.closest('[data-p]'); if (!b) return; const k = b.dataset.p; perm[k] = !perm[k];
-        if (k === 'read' && !perm.read) { perm.write = false; perm.del = false; }
-        if (k === 'write') { if (perm.write) perm.read = true; else perm.del = false; }
-        if (k === 'del' && perm.del) { perm.write = true; perm.read = true; }
+        if (k === 'read' && !perm.read) perm.triage = perm.draft = perm.organize = false;
+        else if (perm[k]) perm.read = true;
         sync();
       };
       sync();
       allow.onclick = async () => {
         allow.disabled = deny.disabled = true; err.textContent = '';
         try {
-          await q(sb.from('mail_mcp_grants').upsert({ user_id: S.me.id, client_id: cid, client_name: name, can_read: perm.read, can_write: perm.write, can_delete: false, ...(R.P3 ? { can_triage: perm.write, can_draft: perm.write, can_organize: perm.del } : {}), revoked_at: null, granted_at: new Date().toISOString() }, { onConflict: 'user_id,client_id' }));
+          await q(sb.from('mail_mcp_grants').upsert({ user_id: S.me.id, client_id: cid, client_name: name, can_read: perm.read, can_write: perm.triage || perm.draft, can_delete: false, ...(R.P3 ? { can_triage: perm.triage, can_draft: perm.draft, can_organize: perm.organize } : {}), revoked_at: null, granted_at: new Date().toISOString() }, { onConflict: 'user_id,client_id' }));
           done = true;
           const redirect = onAllow ? await onAllow() : null;
           dl.querySelector('.dlg-b').innerHTML = `<div class="oc-logos">${aiTile(ai, false, name)}</div><h3 class="oc-h">${esc(name)} is connected</h3><p class="oc-redirect">${redirect ? `Returning you to ${esc(name)}…` : `${esc(name)} can use Letter now.`}</p>`;
           dl.querySelector('.dlg-f').innerHTML = redirect ? '' : '<button class="btn primary" data-cancel>Done</button>';
           const c = dl.querySelector('[data-cancel]'); if (c) c.onclick = close;
           if (redirect) location.assign(redirect);
+          onDone && onDone();
         } catch (e) { err.textContent = errMsg(e) || 'Authorization failed'; allow.disabled = !perm.read; deny.disabled = false; }
       };
       deny.onclick = async () => {
@@ -405,9 +406,18 @@ async function maybeConsent() {
     onDeny: async (quiet) => { if (ready) return null; const r = await sb.auth.oauth.denyAuthorization(id, { skipBrowserRedirect: !quiet }).catch(() => ({})); if (quiet) return null; return r && r.data && r.data.redirect_url; } });
   return true;
 }
+// Assistants connected to this account that have no Letter access are offered in Settings → AI access, never in a popup.
+R.MCP_READY = true;
+R.otherAssistants = async () => {
+  if (!(sb.auth.oauth && sb.auth.oauth.listGrants)) return [];
+  const o = await sb.auth.oauth.listGrants(); if (o.error) return [];
+  const list = Array.isArray(o.data) ? o.data : ((o.data && o.data.grants) || []);
+  return list.map((a) => ({ id: a.client_id || (a.client && (a.client.id || a.client.client_id)), name: String((a.client && (a.client.name || a.client.client_name)) || a.client_name || 'Connected app').slice(0, 80) })).filter((a) => a.id);
+};
+
 // ---------- Sign in (Daylight/Shelf's screen with Letter's name and mark) ----------
 const G_COLOR = '<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.2 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5l-3.9 3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4l-3.9-3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l3.9-3z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.6l3.9 3c.9-2.8 3.6-4.9 6.8-4.9z"/></svg>';
-const AUTH_MARK = '<span class="auth-mark-img" aria-hidden="true"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>';
+const AUTH_MARK = '<span class="auth-mark-img" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const OAUTH_PENDING = 'letter.oauthPending';
 const appUrl = () => location.origin + BASE;
@@ -540,7 +550,7 @@ function hideBoot() { const b = $('#boot'); if (!b || b.classList.contains('out'
 function showBoot() {
   if ($('#boot')) return;
   const b = document.createElement('div'); b.className = 'boot'; b.id = 'boot';
-  b.innerHTML = `<div class="boot-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span><span class="spin" role="progressbar" aria-label="Loading Letter"></span></div>`;
+  b.innerHTML = `<div class="boot-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="spin" role="progressbar" aria-label="Loading Letter"></span></div>`;
   document.body.appendChild(b);
 }
 function clearData() {
@@ -559,14 +569,18 @@ async function enterApp(user) {
   const after = sessionStorage.getItem('letter.after'); if (after != null) { sessionStorage.removeItem('letter.after'); }
   if (location.search && !/[?&](a|l|q)=/.test(location.search)) history.replaceState(null, '', location.pathname);
   if (after) history.replaceState(null, '', BASE + after);
+  // What was on screen last time shows at once; fresh mail replaces it as it arrives.
+  const cached = !recovering() && R.restoreSnapshot(user.id);
+  if (cached) { route(); hideAuth(); hideBoot(); }
   try { await R.loadAll(); }
   catch (e) {
     if (S.me.id !== user.id) return;
+    if (cached) return R.fail(e, 'Couldn’t refresh your mail', () => location.reload());
     hideBoot(); renderSide(); $('#content').innerHTML = R.emptyHtml('info', 'Couldn’t load Letter', esc(errMsg(e)), '<button class="btn primary" data-act="reload">Try again</button>'); return;
   }
   if (S.me.id !== user.id) return;
   // Pictures that every page shows are decoded before the first paint, so nothing pops in afterwards
-  await Promise.race([Promise.all([S.me.avatarUrl, 'assets/letter-mark-dark-128.png', 'assets/letter-mark-light-128.png'].filter(Boolean).map((src) => new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = src; }))), R.sleep(1500)]);
+  await Promise.race([Promise.all([S.me.avatarUrl, 'assets/letter-dark.svg', 'assets/letter-light.svg'].filter(Boolean).map((src) => new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = src; }))), R.sleep(1500)]);
   route();
   if (R.startProfileSync && !R.demo) R.startProfileSync();
   if (!recovering()) hideAuth(); hideBoot();
@@ -594,6 +608,7 @@ function onAuth(ev, session) {
   if (ev === 'PASSWORD_RECOVERY') { hideBoot(); return showAuth('newpw'); }
   if (session && session.user) { if (ev !== 'TOKEN_REFRESHED') enterApp(session.user); return; }
   if (ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') {
+    if (ev === 'SIGNED_OUT' && R.dropSnapshot) { R.dropSnapshot(); S.wroteTo = null; }
     const wasIn = !!S.me.id;
     showAuth('in'); clearData(); hideBoot(); R.updateTitle();
     if (wasIn) { history.replaceState(null, '', BASE); toast('Signed out'); }

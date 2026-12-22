@@ -146,7 +146,15 @@ function collect() {
   ['to', 'cc', 'bcc'].forEach((k) => commitInput(k + '_addrs', el.querySelector('#cs-' + k), true));
   return d;
 }
-function markDirty() { if (!CS) return; CS.dirty = true; setSaved('Saving…'); clearTimeout(saveT); saveT = setTimeout(saveNow, 900); const t = CS.el.querySelector('[data-title]'); t.textContent = titleOf({ ...CS.d, subject: CS.el.querySelector('#cs-subj').value }); }
+// Send waits for someone to send to.
+function syncSend() {
+  if (!CS) return;
+  const typed = ['to', 'cc', 'bcc'].map((n) => CS.el.querySelector('#cs-' + n).value.trim()).filter(Boolean);
+  const all = [...['to_addrs', 'cc_addrs', 'bcc_addrs'].flatMap((k) => (CS.d[k] || []).map((x) => x.email)), ...typed];
+  const ok = all.length > 0 && all.every((e) => EMAIL_RE.test(e.replace(/^.*<|>.*$/g, '')));
+  const b = CS.el.querySelector('[data-send]'); b.disabled = !ok; b.title = ok ? 'Send (⌘Enter)' : 'Add a valid address in To first';
+}
+function markDirty() { if (!CS) return; syncSend(); CS.dirty = true; setSaved('Saving…'); clearTimeout(saveT); saveT = setTimeout(saveNow, 900); const t = CS.el.querySelector('[data-title]'); t.textContent = titleOf({ ...CS.d, subject: CS.el.querySelector('#cs-subj').value }); }
 function setSaved(t, err) { const s = CS && CS.el.querySelector('.cs-saved'); if (s) { s.textContent = t; s.classList.toggle('err', !!err); } }
 async function saveNow() {
   if (!CS) return; clearTimeout(saveT);
@@ -202,7 +210,7 @@ function wire() {
   };
   ['to', 'cc', 'bcc'].forEach((n) => {
     const k = n + '_addrs', inp = el.querySelector('#cs-' + n);
-    inp.oninput = () => showAc(k, inp);
+    inp.oninput = () => { syncSend(); showAc(k, inp); };
     inp.onkeydown = (e) => {
       if (AC && AC.inp === inp) {
         if (e.key === 'ArrowDown') { e.preventDefault(); AC.i = (AC.i + 1) % AC.list.length; return AC.draw(); }
@@ -225,6 +233,7 @@ function wire() {
   el.querySelector('[data-attach]').onclick = (e) => openMenu(e.currentTarget, [{ label: 'From this device…', icon: 'upload', run: attachUpload }, { label: 'From Shelf…', icon: 'drive', run: () => R.X.shelfPicker((files) => { files.forEach((f) => { if (!CS.d.attachments.some((x) => x.kind === 'shelf' && x.id === f.id)) CS.d.attachments.push({ kind: 'shelf', id: f.id, name: f.name, mime: f.mime, size: f.size }); }); paintAtts(); markDirty(); }) }]);
   el.querySelector('.cs-atts').onclick = (e) => { const b = e.target.closest('[data-rmatt]'); if (b) { CS.d.attachments.splice(+b.dataset.rmatt, 1); paintAtts(); markDirty(); } };
   el.querySelector('[data-send]').onclick = () => send();
+  syncSend();
   el.querySelector('[data-sched]').onclick = (e) => schedMenu(e.currentTarget);
   el.querySelector('[data-cs="min"]').onclick = (e) => { e.stopPropagation(); toggleMin(); };
   el.querySelector('[data-cs="big"]').onclick = (e) => { e.stopPropagation(); toggleBig(); };

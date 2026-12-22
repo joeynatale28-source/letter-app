@@ -4,48 +4,8 @@
 // the same provider-first modify() as the app, so Gmail and Outlook stay in step.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { clip } from './util.ts'
-
-const FREEMAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\.[a-z.]+$/i
-const BRANDS = ['paypal', 'apple', 'amazon', 'microsoft', 'google', 'netflix', 'chase', 'wells fargo', 'irs', 'docusign', 'fedex', 'ups', 'usps', 'dhl', 'coinbase', 'venmo', 'zelle', 'instagram', 'facebook', 'meta']
-const URGENT = /\b(urgent|immediately|within 24 hours|account (will be )?(suspended|locked|closed)|verify your (account|identity)|unusual (sign[- ]in|activity)|final notice|act now|confirm your (password|details)|payment (failed|declined)|wire transfer|gift ?cards?|crypto|bitcoin|you('ve| have) won|claim your (prize|reward)|inheritance|lottery)\b/i
-const PROMO = /\b(sale|% ?off|deal|discount|coupon|promo|offer|limited time|free shipping|shop now|new arrivals|last chance|black friday|cyber monday|exclusive)\b/i
-const UPDATE = /\b(receipt|order|invoice|statement|shipped|delivered|tracking|confirm(ation|ed)|reservation|booking|itinerary|password|security alert|sign[- ]in|verification|your account|subscription|renewal|payment)\b/i
-const SOCIAL_DOMAINS = /(facebook|facebookmail|linkedin|instagram|twitter|x\.com|tiktok|pinterest|reddit|discord|snapchat|nextdoor|strava)\./i
-const NOREPLY = /^(no-?reply|do-?not-?reply|notifications?|alerts?|news(letter)?|info|hello|team|marketing|updates?|mailer|support|billing)[@+.]/i
-
-const domainOf = (e: string) => String(e || '').toLowerCase().split('@')[1] || ''
-const base = (d: string) => d.split('.').slice(-2).join('.')
-
-// Signals from what sync knows (headers and preview). The reading pane adds link checks on the full body.
-export function riskOf(m: any) {
-  // Strong signals (impersonation) flag on their own. Weak ones (a different Reply-To, money words) only together,
-  // so ordinary newsletters and shops aren't marked as risky.
-  const strong: string[] = [], weak: string[] = []
-  const fromD = domainOf(m.from_email), name = String(m.from_name || '').toLowerCase()
-  const text = `${m.subject || ''} ${m.snippet || ''}`
-  const brand = BRANDS.find((b) => new RegExp('\\b' + b + '\\b').test(name) || String(m.subject || '').toLowerCase().includes(b + ' account'))
-  if (brand && fromD && !base(fromD).includes(brand.replace(/\s+/g, '')) && (FREEMAIL.test(fromD) || !fromD.includes(brand.split(' ')[0]))) strong.push(`Says it’s from ${brand.replace(/\b\w/g, (c) => c.toUpperCase())}, but was sent from ${fromD}`)
-  const nameEmail = (String(m.from_name || '').match(/[\w.+-]+@[\w-]+\.[\w.]+/) || [])[0]
-  if (nameEmail && domainOf(nameEmail) !== fromD) strong.push(`The sender’s name shows ${nameEmail}, but the real address is ${m.from_email}`)
-  if (/xn--/i.test(fromD)) strong.push('The sender’s domain uses look-alike characters')
-  const rt = (m.reply_to || [])[0]?.email
-  if (rt && fromD && !m.list_unsub && base(domainOf(rt)) !== base(fromD) && !FREEMAIL.test(fromD)) weak.push(`Replies go to ${rt}, not to ${fromD}`)
-  if (URGENT.test(text)) weak.push('Pressure or money language (“' + clip((text.match(URGENT) || [''])[0], 40) + '”)')
-  if (!strong.length && weak.length < 2) return null
-  const why = [...strong, ...weak]
-  return { score: Math.min(1, Math.round((strong.length * 0.5 + weak.length * 0.25) * 100) / 100), why }
-}
-export function categoryOf(m: any) {
-  if (m.category) return m.category
-  const d = domainOf(m.from_email), local = String(m.from_email || '').toLowerCase()
-  const text = `${m.subject || ''} ${m.snippet || ''}`
-  if (SOCIAL_DOMAINS.test(d)) return 'social'
-  if (m.list_unsub && PROMO.test(text)) return 'promotions'
-  if (UPDATE.test(text) && (NOREPLY.test(local) || m.list_unsub)) return 'updates'
-  if (m.list_unsub) return PROMO.test(text) ? 'promotions' : 'updates'
-  if (NOREPLY.test(local)) return 'updates'
-  return 'primary'
-}
+import { classify, riskOf, isBulk, type Sensitivity } from './classify.ts'
+export { classify, riskOf }
 
 const contains = (hay: string, needle: string) => !!needle && String(hay || '').toLowerCase().includes(String(needle).toLowerCase().trim())
 function fromMatches(email: string, pat: string) {
@@ -73,12 +33,24 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
   let moved = 0
   for (const uid of users) {
     const mine = rows.filter((r) => r.user_id === uid)
-    const [{ data: rules }, { data: senders }, { data: accts }, { data: labs }] = await Promise.all([
+    const addresses = [...new Set(mine.map((r) => String(r.from_email || '')).filter(Boolean))]
+    const [{ data: rules }, { data: senders }, { data: accts }, { data: labs }, { data: set }, { data: sent }] = await Promise.all([
       db.from('mail_rules').select('*').eq('user_id', uid).eq('enabled', true),
       db.from('mail_senders').select('address,kind').eq('user_id', uid),
       db.from('mail_accounts').select('id,email,provider').eq('user_id', uid),
       db.from('mail_labels').select('account_id,provider_id,name').eq('user_id', uid).eq('kind', 'user'),
+      db.from('mail_settings').select('prefs').eq('user_id', uid).maybeSingle(),
+      db.from('mail_messages').select('to_addrs').eq('user_id', uid).eq('folder', 'sent').order('received_at', { ascending: false }).limit(500),
     ])
+    // Sender consistency: if any mail from an address is bulk, all of it is treated as bulk.
+    const bulk = new Set<string>()
+    for (let i = 0; i < addresses.length; i += 100) {
+      const { data: theirs } = await db.from('mail_messages').select('from_email,list_unsub,auth').eq('user_id', uid).in('from_email', addresses.slice(i, i + 100)).limit(1000)
+      for (const x of theirs || []) if (isBulk(x as any)) bulk.add(String(x.from_email).toLowerCase())
+    }
+    const prefs = (set?.prefs || {}) as { categoryBySender?: Record<string, string>; spamSensitivity?: Sensitivity }
+    const level: Sensitivity = prefs.spamSensitivity || 'normal'
+    const wroteTo = new Set<string>((sent || []).flatMap((x: any) => (x.to_addrs || []).map((a: any) => String(a.email || '').toLowerCase())))
     // A rule's label is a name; each account has its own label with that name (Gmail Label_ id, Outlook category).
     const labelFor = (m: any, name: string) => {
       const a = (accts || []).find((x) => x.id === m.account_id); if (!a) return null
@@ -96,11 +68,11 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
     const hits = new Map<string, number>()
     const push = (b: any, id: string) => { const k = JSON.stringify(b); actions.set(k, [...(actions.get(k) || []), id]) }
     for (const m of mine) {
-      const upd: any = { triaged: true, category: categoryOf(m) }
+      const upd: any = { triaged: true, category: classify(m as any, { bulk, byAddress: prefs.categoryBySender, own, wroteTo }) }
       const fromMe = own.has(String(m.from_email).toLowerCase())
-      if (!fromMe && !isIn(allowed, m.from_email)) upd.risk = riskOf(m); else upd.risk = null
-      // A failed DMARC check stays flagged whatever else the message looks like.
-      if (!fromMe && (m as any).auth?.dmarc === 'fail') upd.risk = { score: 1, why: [`Failed ${(m as any).auth.domain}’s sender check (DMARC), so it may not really be from them`, ...(upd.risk?.why || [])] }
+      // A failed DMARC check stays flagged even for a trusted sender: the point is that it may not be them.
+      const forged = (m as any).auth?.dmarc === 'fail'
+      upd.risk = !fromMe && (forged || !isIn(allowed, m.from_email)) ? riskOf(m as any, level) : null
       await db.from('mail_messages').update(upd).eq('id', m.id)
       if (fromMe) for (const a of [...(m.to_addrs || []), ...(m.cc_addrs || [])]) see(a, m.received_at)
       else see({ email: m.from_email, name: m.from_name }, m.received_at)

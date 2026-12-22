@@ -194,12 +194,28 @@ async function loadAll() {
   if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme }; R.saveLocal(); }
   await Promise.all([loadCounts(), loadDomains()]);
   S.loaded = true;
+  R.D.recentPeople().then((rows) => { S.wroteTo = new Set(rows.filter((m) => m.folder === 'sent').flatMap((m) => (m.to_addrs || []).map((a) => String(a.email || '').toLowerCase()))); R.paintBanners && R.paintBanners(); }).catch(() => {});
   R.mailApi('config').then((c) => { S.config = c; }).catch(() => {});
   // Opening Letter asks for a sync of anything older than 3 minutes, so the inbox is fresh even between scheduled runs.
   const old = S.accounts.filter((a) => a.status !== 'reauth' && (!a.last_sync_at || Date.now() - new Date(a.last_sync_at).getTime() > 180_000));
   if (old.length && !R.demo) R.mailApi('sync').catch(() => {});
 }
 R.loadAll = loadAll;
+const SNAP = 'letter.snapshot';
+function saveSnapshot() {
+  if (R.demo || !S.me.id || !S.loaded || MAIL.folder !== 'inbox' || MAIL.account || MAIL.label || MAIL.q || MAIL.filter !== 'all') return;
+  const snap = { uid: S.me.id, P3: R.P3, P4: R.P4, accounts: S.accounts, labels: S.labels, counts: S.counts, per: S.per, list: MAIL.list.slice(0, 150), domains: S.domains };
+  try { localStorage.setItem(SNAP, JSON.stringify(snap)); }
+  catch (e) { try { localStorage.setItem(SNAP, JSON.stringify({ ...snap, domains: {} })); } catch (e2) {} }
+}
+R.restoreSnapshot = (uid) => {
+  try {
+    const s = JSON.parse(localStorage.getItem(SNAP) || 'null'); if (!s || s.uid !== uid || !s.accounts.length) return false;
+    R.P3 = s.P3; R.P4 = s.P4; Object.assign(S, { accounts: s.accounts, labels: s.labels, counts: s.counts, per: s.per, domains: s.domains, loaded: true });
+    MAIL.list = s.list; MAIL.threads = threadsOf(s.list); return true;
+  } catch (e) { return false; }
+};
+R.dropSnapshot = () => { try { localStorage.removeItem(SNAP); } catch (e) {} };
 R.reloadAccounts = async () => { S.accounts = await R.D.accounts(); S.labels = await R.D.labels().catch(() => S.labels); await Promise.all([loadCounts(), loadDomains()]); R.renderSide(); };
 
 // ---------- View state ----------
@@ -264,7 +280,7 @@ const fullWhen = (t) => new Date(t).toLocaleString([], { weekday: 'short', month
 // ---------- Rendering ----------
 const paneOn = () => S.cfg.readingPane !== 'off';
 function title() { return MAIL.q ? 'Search' : MAIL.label ? ((S.labels.find((l) => l.id === MAIL.label) || {}).name || 'Label') : FOLDER_NAME[MAIL.folder] || 'Inbox'; }
-const scopeSub = () => { const a = MAIL.account && acctOf(MAIL.account); return a ? a.email : S.accounts.length > 1 ? 'All accounts' : ''; };
+const scopeSub = () => '';   // the account control beside the list says which account; once is enough
 function toolbar() { R.renderToolbar(title(), '', { q: MAIL.q, sub: scopeSub(), popup: true }); }
 // The top bar's grouped tools: segmented All / Unread / Starred, the account scope, refresh.
 function toolsHtml() {
@@ -315,7 +331,13 @@ function banners() {
 const HUES = ['#5b8def', '#e0705a', '#4db3a6', '#d9a441', '#9b7fe0', '#d9739a', '#74ad62', '#5aaed6'];
 // A company logo and checkmark appear only for mail that passed the sender check (DMARC). Without a message (contacts),
 // the domain must have sent verified mail. The checkmark is only for the known companies' own domains.
+// Addresses anyone can get from a service: a pass there names the service, not the writer.
+const PLATFORM = [[/(^|\.)(icloud\.com|privaterelay\.appleid\.com)$/, 'iCloud'], [/(^|\.)txt\.voice\.google\.com$/, 'Google Voice'], [/(^|\.)shopifyemail\.com$/, 'Shopify'], [/(^|\.)(gmail|googlemail)\.com$/, ''], [/(^|\.)(outlook|hotmail|live|yahoo|aol|proton|me|mac)\.[a-z.]+$/, '']];
+const platformOf = (email) => { const d = String(email || '').toLowerCase().split('@')[1] || ''; return PLATFORM.find(([re]) => re.test(d)) || null; };
+const viaOf = (email) => { const p = platformOf(email); if (!p || !p[1]) return ''; return p[1] === 'iCloud' && !/_at_/.test(email) ? '' : p[1]; };
+R.viaOf = viaOf;
 function brandOf(email, msg) {
+  if (platformOf(email)) return null;
   const d = (S.domains || {})[String(email || '').toLowerCase().split('@')[1]];
   if (!d || (msg && !(msg.auth && msg.auth.dmarc === 'pass'))) return null;
   return { logo: d.logo || '', verified: !!d.official, domain: d.domain };
@@ -325,9 +347,8 @@ function personAv(name, email, cls = 's36', msg) {
   let h = 0; for (const ch of String(email || name).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const b = brandOf(email, msg);
   const letter = (String(name || email || '?').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
-  const tick = b && b.verified ? `<i class="tick" title="Verified: this mail is really from ${esc(b.domain)}">${ic('check', 'xs')}</i>` : '';
-  if (b && b.logo) return `<span class="av ${cls} pav logo" aria-hidden="true"><img src="${esc(b.logo)}" alt="">${tick}</span>`;
-  return `<span class="av ${cls} pav" style="--pc:${HUES[h % HUES.length]}" aria-hidden="true">${esc(letter)}${tick}</span>`;
+  if (b && b.logo) return `<span class="av ${cls} pav logo" aria-hidden="true"><img src="${esc(b.logo)}" alt=""></span>`;
+  return `<span class="av ${cls} pav" style="--pc:${HUES[h % HUES.length]}" aria-hidden="true">${esc(letter)}</span>`;
 }
 R.personAv = personAv;
 const tickFor = (m) => { const b = m && m.folder !== 'sent' && brandOf(m.from_email, m); return b && b.verified ? `<span class="vtick" title="Verified sender: ${esc(b.domain)}" aria-label="Verified sender">${ic('check', 'xs')}</span>` : ''; };
@@ -415,7 +436,7 @@ function groupOf(iso) {
 function tabsHtml() {
   if (!tabsOn()) return '';
   const c = R.P4 && MAIL.filter === 'all' ? (S.counts || {}) : (MAIL.catCounts || {});
-  const tab = (k, l, icon) => `<button class="mx-tab ${MAIL.cat === k ? 'on' : ''}" data-m="cat" data-v="${k}" aria-pressed="${MAIL.cat === k}">${ic(icon, 'sm')}${l}${c[k] && k !== MAIL.cat ? `<span class="n">${c[k]}</span>` : ''}</button>`;
+  const tab = (k, l, icon) => `<button class="mx-tab ${MAIL.cat === k ? 'on' : ''}" data-m="cat" data-v="${k}" aria-pressed="${MAIL.cat === k}">${ic(icon, 'sm')}${l}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`;
   return `<div class="mx-tabs" role="tablist" aria-label="Category">${tab('primary', 'Primary', 'inbox')}${tab('updates', 'Updates', 'bell')}${tab('promotions', 'Promotions', 'promo')}</div>`;
 }
 function paint(listOnly) {
@@ -464,6 +485,18 @@ async function fetchList() {
     MAIL.sel = Math.min(MAIL.sel, Math.max(0, MAIL.threads.length - 1));
   } catch (e) { if (seq !== listSeq) return; MAIL.err = errMsg(e); }
   MAIL.loading = false; paint(true);
+  if (!MAIL.err) { saveSnapshot(); prefetchBodies(); }
+}
+// The messages you are likely to open next are fetched ahead, so they open with their text already there.
+let prefetching = false;
+async function prefetchBodies() {
+  if (prefetching || R.demo) return; prefetching = true;
+  for (const t of MAIL.threads.slice(0, 8)) {
+    const id = t.last.id; if (t.last._draft || BODY.has(id)) continue;
+    const p = R.mailApi('body', { id }); BODY.set(id, p);
+    try { await p; } catch (e) { BODY.delete(id); break; }
+  }
+  prefetching = false;
 }
 R.refreshList = fetchList;
 
@@ -471,7 +504,7 @@ R.refreshList = fetchList;
 const BODY = new Map();   // message id -> {html, text, attachments} | Promise
 R.BODY = BODY; R.BRES = new Map();
 function emptyReader() {
-  if (!MAIL.threads.length) return '';
+  if (!MAIL.threads.length) return `<div class="rd-empty">${R.emptyHtml('mail', MAIL.loading ? 'Loading your mail' : 'Nothing to read here', MAIL.loading ? '' : 'When a conversation is in this view, it opens here.')}</div>`;
   return `<div class="rd-empty">${R.emptyHtml('mail', 'Select a conversation', 'Use <kbd>j</kbd>&thinsp;<kbd>k</kbd> to move and <kbd>Enter</kbd> to open.')}</div>`;
 }
 const paneSkeleton = () => `<div class="rd-col rd-skel" aria-hidden="true"><span class="sk sk-line" style="width:58%;height:18px"></span><span class="sk sk-line" style="width:24%"></span><div style="display:flex;gap:12px;align-items:center;margin-top:18px"><span class="av s36 sk"></span><span class="sk sk-line" style="width:180px"></span></div>${bodySk()}</div>`;
@@ -479,7 +512,8 @@ function revealReader() {}
 async function openThread(key, opts = {}) {
   const t = MAIL.threads.find((x) => x.key === key);
   const [accountId, threadKey] = key.split('|');
-  MAIL.open = { key, account_id: accountId, thread_key: threadKey, msgs: null, expanded: new Set() };
+  const known = MAIL.list.filter((m) => m.account_id === accountId && m.thread_key === threadKey && !m._draft).sort((x, y) => (x.received_at < y.received_at ? -1 : 1));
+  MAIL.open = { key, account_id: accountId, thread_key: threadKey, msgs: known.length ? known.map((m) => ({ ...m })) : null, expanded: new Set(known.length ? [known[known.length - 1].id] : []) };
   if (t) MAIL.sel = MAIL.threads.indexOf(t);
   if (!opts.noUrl) history.replaceState(null, '', BASE + urlFor(MAIL, t ? t.last.id : (opts.id || '')));
   paint();
@@ -507,13 +541,12 @@ function paintReader() {
   const subj = head.subject || '(no subject)';
   const folder = head.folder || 'inbox';
   const labels = [...new Set(msgs.flatMap((m) => m.labels || []))].map((pid) => S.labels.find((l) => l.account_id === o.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean);
-  const unsub = msgs.map((m) => m.list_unsub).filter(Boolean).pop();
   const keep = box.querySelector('.rd-scroll'), top = keep && keep.dataset.key === o.key ? keep.scrollTop : 0;
   box.innerHTML = `<div class="rd-scroll" data-key="${esc(o.key)}">
     <header class="rd-head"><div class="rd-col">
       ${paneOn() ? '' : `<button class="icon-btn rd-back" data-m="close" aria-label="Back to the list" data-tip="Back">${ic('chevL')}</button>`}
       <div class="rd-title"><h2>${esc(subj)}</h2>
-        <div class="rd-meta"><span class="chip acct" title="${esc(a.email)}"><i style="--c:${a.color}"></i>${esc(R.accName(a))}</span>${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${labels.map((l) => `<span class="chip lab"><i style="--c:${l.color || a.color}"></i>${esc(l.name)}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Remove label ${esc(l.name)}" title="Remove label">${ic('x', 'xs')}</button></span>`).join('')}${(unsub || R.looksLikeNewsletter && R.looksLikeNewsletter(msgs)) && folder !== 'spam' ? `<button class="unsub-btn" data-m="unsubscribe">${ic('mailX', 'xs')}Unsubscribe</button>` : ''}</div>
+        <div class="rd-meta"><span class="chip acct" title="${esc(a.email)}"><i style="--c:${a.color}"></i>${esc(R.accName(a))}</span>${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${labels.map((l) => `<span class="chip lab"><i style="--c:${l.color || a.color}"></i>${esc(l.name)}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Remove label ${esc(l.name)}" title="Remove label">${ic('x', 'xs')}</button></span>`).join('')}</div>
       </div>
       <div class="rd-acts">${barInner(o, folder)}</div>
     </div></header>
@@ -556,7 +589,7 @@ function msgHtml(m, o) {
   const atts = m.attachments && m.attachments.length ? m.attachments : null;
   return `<article class="msg open" data-id="${m.id}">
     <div class="m-head" data-m="collapse" data-id="${m.id}">${personAv(who, m.from_email, 's36', m)}
-      <div class="m-who"><div class="m-from"><b>${esc(mine ? who + ' (me)' : who)}</b>${tickFor(m)}${m.from_name ? `<span class="em">${esc(m.from_email)}</span>` : ''}</div>
+      <div class="m-who"><div class="m-from"><b>${esc(mine ? who + ' (me)' : who)}</b>${tickFor(m)}${m.from_name ? `<span class="em">${esc(m.from_email)}</span>` : ''}${viaOf(m.from_email) ? `<span class="chip" title="Sent through ${esc(viaOf(m.from_email))}, so Letter can’t verify who wrote it">via ${esc(viaOf(m.from_email))}</span>` : ''}</div>
         <div class="m-to">to ${addrList(m.to_addrs) || 'undisclosed recipients'}${(m.cc_addrs || []).length ? ', cc ' + addrList(m.cc_addrs) : ''}</div></div>
       <time class="m-time" datetime="${esc(m.received_at)}" title="${esc(fullWhen(m.received_at))}">${esc(headWhen(m.received_at))}</time>
       <span class="m-tools"><button class="icon-btn sm" data-m="reply-to" data-id="${m.id}" data-tip="Reply" aria-label="Reply to this message">${ic('reply', 'sm')}</button><button class="icon-btn sm" data-m="msg-more" data-id="${m.id}" data-tip="More" aria-label="More for this message">${ic('more', 'sm')}</button></span></div>
@@ -581,7 +614,7 @@ async function loadBody(m) {
   try {
     const res = await b; BODY.set(m.id, Promise.resolve(res)); R.BRES.set(m.id, res);
     const el = $('#b-' + m.id); if (!el) return;
-    renderBody(el, res);
+    renderBody(el, res, blockImages(m));
     if (res.attachments && res.attachments.length) { m.attachments = res.attachments; const at = $('#at-' + m.id); if (at) { at.innerHTML = attsHtml(m, res.attachments); thumbs(at, m); } }
     R.paintBanners && R.paintBanners();
   } catch (e) {
@@ -592,9 +625,25 @@ async function loadBody(m) {
   }
 }
 // The message itself goes in a sandboxed frame: no scripts, no forms, links open in a new tab, the page can't reach Letter.
-function frameDoc(res) {
+const hasRemote = (html) => /<img[^>]+src\s*=\s*["']?\s*https?:|url\(\s*["']?https?:/i.test(String(html || ''));
+function blockImages(m) {
+  const mode = S.cfg.remoteImages || 'safe', from = String(m.from_email || '').toLowerCase();
+  if (mode === 'always' || SHOWN.has(m.id) || (S.senders || []).some((x) => x.kind === 'allow' && x.address === from)) return false;
+  return mode === 'ask' || m.folder === 'spam' || !!m.risk || !from || R.unfamiliar(m);
+}
+const SHOWN = new Set();
+R.showImages = (ids) => { ids.forEach((id) => SHOWN.add(id)); const sc = $('#content .mx-read .rd-scroll'); if (sc) sc.dataset.key = ''; paintReader(); };
+R.imagesHidden = (m) => { const r = R.BRES.get(m.id); return !!r && hasRemote(r.html) && blockImages(m); };
+// A person or address you have never written to, outside bulk mail.
+R.unfamiliar = (m) => {
+  const from = String(m.from_email || '').toLowerCase();
+  if ((brandOf(from, m) || {}).verified) return false;
+  if (!S.wroteTo || m.folder === 'sent' || m.folder === 'drafts' || (m.category && m.category !== 'primary')) return false;
+  return !from || (!S.wroteTo.has(from) && !S.accounts.some((a) => a.email.toLowerCase() === from) && !(S.senders || []).some((x) => x.kind === 'allow' && x.address === from));
+};
+function frameDoc(res, noImages) {
   const dark = document.documentElement.dataset.theme !== 'light';
-  const base = `<base target="_blank"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:">`;
+  const base = `<base target="_blank"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${noImages ? '' : 'https: http: '}data:; style-src 'unsafe-inline' ${noImages ? '' : 'https:'}; font-src ${noImages ? '' : 'https: '}data:; media-src ${noImages ? '' : 'https: '}data:">`;
   const css = `<style>html,body{margin:0;padding:0;background:transparent}body{font:14.5px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:${dark ? '#E0E0E0' : '#1D1C1A'};overflow-wrap:anywhere;word-break:break-word}a{color:${dark ? '#F0A07F' : '#A84A26'}}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:2px solid ${dark ? '#3A3A3A' : '#D2CFC6'};color:${dark ? '#A0A0A0' : '#6C6A64'}}.plain{white-space:pre-wrap;font:inherit;margin:0}html.paper,html.paper body{background:#fff!important}html.paper body{color:#191817;padding:18px 20px}html.paper a{color:#1F5FD6}html.paper blockquote{border-left-color:#D2CFC6;color:#6C6A64}html.inv{filter:invert(.9) hue-rotate(180deg);background:#fff!important}html.inv body{color:#191817}html.inv a{color:#1F5FD6}html.inv img,html.inv video,html.inv picture,html.inv svg image{filter:invert(1) hue-rotate(180deg)}</style>`;
   const qcss = `<style>details.lq{margin:10px 0 0}details.lq>summary{display:inline-flex;align-items:center;justify-content:center;width:30px;height:16px;border-radius:8px;background:${dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};color:${dark ? '#9C9A97' : '#6E6C68'};font-size:11px;line-height:1;cursor:pointer;list-style:none;letter-spacing:1px}details.lq>summary::-webkit-details-marker{display:none}details.lq[open]>summary{margin-bottom:8px}</style>`;
   if (res.html) return `<!doctype html><html><head><meta charset="utf-8">${base}${css}${qcss}</head><body>${collapseQuotes(res.html)}</body></html>`;
@@ -616,7 +665,7 @@ function collapseQuotes(html) {
     return doc.body.innerHTML;
   } catch (e) { return html; }
 }
-function renderBody(el, res) {
+function renderBody(el, res, noImages) {
   if (el.querySelector('iframe')) return;
   el.dataset.ready = 'frame';
   const f = document.createElement('iframe');
@@ -624,7 +673,7 @@ function renderBody(el, res) {
   f.setAttribute('referrerpolicy', 'no-referrer'); f.loading = 'eager';
   const sk = el.querySelector('.m-body-sk');
   f.style.height = (sk ? sk.offsetHeight : 160) + 'px';
-  f.srcdoc = frameDoc(res);
+  f.srcdoc = frameDoc(res, noImages);
   f.onload = () => {
     const d = f.contentDocument; if (!d) return;
     const fit = () => { const h = Math.max(d.documentElement.scrollHeight, d.body ? d.body.scrollHeight : 0); f.style.height = Math.min(h + 2, 40000) + 'px'; };
@@ -891,11 +940,21 @@ function moreMenu(b) {
     { sep: 1 },
     { label: 'Add to Daylight…', icon: 'calPlus', run: () => R.X.eventDialog(t, h) },
     { label: 'Create a rule from this…', icon: 'filter', run: () => R.X.ruleDialog({ from: from }) },
-    ...(R.P3 ? [{ label: 'Unsubscribe…', icon: 'mailX', run: () => R.X.unsubscribe(t) }] : []),
+    ...(R.P3 && R.X.isBulk(h) ? [{ label: 'Unsubscribe…', icon: 'mailX', run: () => R.X.unsubscribe(t) }] : []),
+    ...(R.P3 && h.folder === 'inbox' ? ['primary', 'updates', 'promotions'].filter((c) => c !== (h.category === 'social' ? 'updates' : h.category || 'primary')).map((c) => ({ label: `Move to ${c[0].toUpperCase() + c.slice(1)}`, icon: c === 'primary' ? 'inbox' : c === 'updates' ? 'bell' : 'promo', run: () => setCategory(t.msgs.map((m) => m.id), c) })) : []),
     { sep: 1 },
     spam ? { label: 'Not spam', icon: 'shieldOk', run: () => R.X.notSpam(ids) } : { label: 'Report spam', icon: 'spam', hint: '!', run: () => modify(ids, { move: 'spam' }) },
     ...(R.P3 ? [blocked ? { label: 'Unblock ' + from, icon: 'ban', run: () => R.X.unblock(from) } : { label: 'Block sender', icon: 'ban', run: () => R.X.block(from) }] : []),
   ]);
+}
+// Moving a sender's mail between tabs is remembered for their next messages.
+async function setCategory(ids, category) {
+  try {
+    const r = await R.mailApi('set_category', { ids, category });
+    S.cfg = { ...S.cfg, categoryBySender: r.categoryBySender || S.cfg.categoryBySender }; R.saveLocal();
+    toast(`Mail from ${r.senders.join(', ')} now goes to ${category[0].toUpperCase() + category.slice(1)}`, { icon: 'check' });
+    await fetchList(); loadCounts().then(R.renderSide);
+  } catch (e) { fail(e, 'Couldn’t move it'); }
 }
 R.modify = (ids, change, opts) => modify(ids, change, opts);
 R.idsOf = (k) => idsOf(k);
