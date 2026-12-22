@@ -215,30 +215,16 @@ function applyTheme(pref) {
   if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
 }
-// ---------- Browser tab: what you're looking at, the unread count, and the mark with a badge ----------
+// ---------- Browser tab: what you're looking at and the unread count in the title; the icon never changes with it ----------
 // The icon follows the browser's own light or dark setting (that is what the tab bar is), not Letter's theme.
 const darkTabs = matchMedia('(prefers-color-scheme: dark)');
-let favKey = '';
-function favicon(n) {
-  const scheme = darkTabs.matches ? 'dark' : 'light', label = n > 99 ? '99+' : n ? String(n) : '';
-  if (favKey === scheme + label) return; favKey = scheme + label;
-  const put = (size, href) => { const l = document.getElementById('fav-' + size); if (!l || l.getAttribute('href') === href) return; const c = l.cloneNode(); c.setAttribute('href', href); l.replaceWith(c); };
-  const plain = (size) => `assets/favicon-${scheme}-${size}.png`;
-  put(180, plain(180));
-  if (!label) return [16, 32, 192].forEach((s) => put(s, plain(s)));
-  const img = new Image();
-  img.onload = () => {
-    if (favKey !== scheme + label) return;
-    const cv = document.createElement('canvas'); cv.width = cv.height = 64;
-    const g = cv.getContext('2d'); g.drawImage(img, 0, 0, 64, 64);
-    g.font = `700 ${label.length > 2 ? 24 : 30}px Inter, system-ui, sans-serif`;
-    const w = Math.min(64, Math.max(36, g.measureText(label).width + 12)), x = 64 - w, y = 26;
-    g.fillStyle = '#d93025'; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, 38, 19) : g.rect(x, y, w, 38); g.fill();
-    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, x + w / 2, y + 20);
-    const url = cv.toDataURL('image/png');
-    [16, 32, 192].forEach((s) => put(s, url));
-  };
-  img.src = plain(192);
+function favicon() {
+  const scheme = darkTabs.matches ? 'dark' : 'light';
+  [16, 32, 192, 180].forEach((size) => {
+    const l = document.getElementById('fav-' + size), href = `assets/favicon-${scheme}-${size}.png`;
+    if (!l || l.getAttribute('href') === href) return;
+    const c = l.cloneNode(); c.setAttribute('href', href); l.replaceWith(c);
+  });
 }
 function updateTitle() {
   const M = R.MAIL || {}, route = (R.route || {}).name, n = S.loaded ? (S.counts.inbox || 0) : 0;
@@ -255,7 +241,7 @@ function updateTitle() {
     title = `${view}${count} - Letter`;
   }
   if (document.title !== title) document.title = title;
-  favicon(n);
+  favicon();
 }
 R.updateTitle = updateTitle;
 darkTabs.addEventListener('change', () => updateTitle());
