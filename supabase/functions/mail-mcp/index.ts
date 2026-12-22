@@ -10,7 +10,14 @@ import { dispatchMcp } from './protocol.js'
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || ''
 const db = createClient(SB_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', { auth: { persistSession: false } })
-const fail = (error = 'insufficient_scope', status = 403) => new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'www-authenticate': 'Bearer error="' + error + '"' } })
+const fail = (error = 'insufficient_scope', status = 403, why = '') => new Response(JSON.stringify(why ? { error, error_description: why } : { error }), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'www-authenticate': 'Bearer error="' + error + '"' + (why ? `, error_description="${why}"` : '') } })
+const NOT_APPROVED = 'This connection has not been allowed in Letter. Disconnect Letter in your assistant, connect it again and choose Allow.'
+
+// A refused assistant has no row of its own, so the refusal is noted on the connection with the same name.
+async function refused(uid: string, clientId: string) {
+  const { data: name } = await db.rpc('mail_oauth_client_name', { p_client_id: clientId })
+  if (name) await db.from('mail_mcp_grants').update({ last_error: 'A new connection was refused because it was never allowed in Letter. Connect again and choose Allow.', last_error_at: new Date().toISOString() }).eq('user_id', uid).eq('client_name', name).is('revoked_at', null)
+}
 const claimsOf = (t: string) => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) } catch { return {} } }
 const clip = (s: unknown, n: number) => String(s ?? '').slice(0, n)
 const LIST = 'id,account_id,thread_key,folder,subject,from_name,from_email,to_addrs,snippet,received_at,is_read,is_starred,has_attachments,labels,category,risk,snoozed_until'
@@ -258,17 +265,20 @@ Deno.serve(pipeline([withOAuthProtectedResource(), withSupabase({ auth: 'user' }
   if (!clientId || claims.sub !== identity.user.id) return fail('invalid_token', 401)
   const uid = identity.user.id
   const { data: g } = await db.from('mail_mcp_grants').select('*').eq('user_id', uid).eq('client_id', clientId).is('revoked_at', null).maybeSingle()
-  if (!g || !g.can_read) return fail()
-  const grant = { ...g, can_triage: g.can_triage ?? g.can_write, can_draft: g.can_draft ?? g.can_write, can_organize: g.can_organize ?? g.can_write }
+  if (!g || !g.can_read) { await refused(uid, clientId).catch(() => {}); return fail('insufficient_scope', 403, NOT_APPROVED) }
+  const grant = { ...g, can_search: g.can_search ?? g.can_read, can_triage: g.can_triage ?? g.can_write, can_draft: g.can_draft ?? g.can_write, can_organize: g.can_organize ?? g.can_write }
   if (req.method === 'GET') return new Response('MCP event streams are request scoped.', { status: 405, headers: { allow: 'POST, OPTIONS', 'cache-control': 'no-store' } })
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST, OPTIONS' } })
   let body: any
   try { const raw = await req.text(); if (raw.length > 2_000_000) throw Error('too large'); body = JSON.parse(raw) }
   catch { return new Response(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }), { status: 400, headers: { 'content-type': 'application/json' } }) }
+  const note = (patch: Record<string, unknown>) => db.from('mail_mcp_grants').update(patch).eq('user_id', uid).eq('client_id', clientId)
+  // Connecting and listing tools count as use too, so "not used yet" means the assistant never got through.
+  await note({ last_used_at: new Date().toISOString() })
   const result = await dispatchMcp(body, grant, async (tool: string, args: any) => {
-    await db.from('mail_mcp_grants').update({ last_used_at: new Date().toISOString() }).eq('user_id', uid).eq('client_id', clientId)
     // The Daylight event is written as the user (mail_add_daylight_event checks auth.uid()), through the user client.
-    return run(uid, grant, tool, args, supabase)
+    try { const value = await run(uid, grant, tool, args, supabase); if (g.last_error) await note({ last_error: null, last_error_at: null }); return value }
+    catch (e) { await note({ last_error: clip(`${tool}: ${(e as Error).message}`, 300), last_error_at: new Date().toISOString() }); throw e }
   })
   if (result.data === null) return new Response(null, { status: result.status })
   return new Response(JSON.stringify(result.data), { status: result.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })

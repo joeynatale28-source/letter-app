@@ -92,8 +92,29 @@ const loading = (k, fn) => { if (!LOAD[k]) { need(k, fn).then(() => SET && draw(
 const p3Note = '<div class="set-group"><div class="set-row"><span class="n-ic" style="color:var(--warn)">' + ic('info', 'sm') + '</span><div class="k"><b>Waiting for the server update</b><span>This turns on once Letter’s December database update is applied in Supabase.</span></div></div></div>';
 const sameAi = (g) => (LOAD.grants.v || []).filter((x) => !x.revoked_at && String(x.client_name || 'Assistant').toLowerCase() === String(g.client_name || 'Assistant').toLowerCase());
 const MCP_URL = () => `${R.SB_URL}/functions/v1/mail-mcp`;
-const SCOPES = [['can_read', 'Read', 'List, search and read conversations'], ['can_triage', 'Triage', 'Archive, mark read, star, snooze, label, spam'], ['can_draft', 'Draft', 'Write drafts for you to review and send'], ['can_organize', 'Organize', 'Rules, block and unsubscribe senders, Daylight events']];
-const scopeOn = (g, k) => k === 'can_read' ? !!g.can_read : !!(g[k] ?? g.can_write);
+// Revoking also withdraws the sign-in approval, so the next connection asks again instead of silently reusing it.
+async function endAi(g) {
+  const all = sameAi(g).map((x) => x.client_id);
+  await q(sb.from('mail_mcp_grants').update({ revoked_at: new Date().toISOString() }).in('client_id', all));
+  if (!R.demo) for (const id of all) { try { await sb.auth.oauth.revokeGrant({ clientId: id }); } catch (e) {} }
+}
+// Checks everything on Letter's side. Only the assistant itself can prove its own end, which "last used" shows.
+async function testAi(cid) {
+  const set = (ok, text) => { if (!SET) return; (SET.test = SET.test || {})[cid] = { ok, text }; draw(); };
+  set(true, 'Testing…');
+  try {
+    if (R.demo) return set(true, 'Letter’s side is working.');
+    const r = await fetch(MCP_URL(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(15000) });
+    if (r.status !== 401) return set(false, `Letter’s connector answered ${r.status} where a sign-in request was expected.`);
+    const c = await q(sb.rpc('mail_mcp_check', { p_client_id: cid }));
+    if (!c.approved) return set(false, 'The sign-in approval is missing. Press Reconnect.');
+    if (!c.signed_in) return set(false, 'The assistant’s sign-in has ended. Press Reconnect.');
+    if (!c.access) return set(false, 'Read is off, so every request is refused.');
+    set(true, 'Letter’s side is working. “Last used” updates when the assistant gets through.');
+  } catch (e) { set(false, errMsg(e) || 'Couldn’t reach Letter’s connector.'); }
+}
+const SCOPES = [['can_read', 'Read', 'Open conversations'], ['can_search', 'Search', 'Search all mail'], ['can_draft', 'Draft', 'Write drafts, never send'], ['can_organize', 'Organize', 'Archive, label, spam, rules']];
+const scopeOn = (g, k) => k === 'can_read' ? !!g.can_read : k === 'can_search' ? !!(g.can_search ?? g.can_read) : k === 'can_organize' ? !!(g.can_organize ?? g.can_triage ?? g.can_write) : !!(g[k] ?? g.can_write);
 const SEC = {
   general: () => `<h2>Profile</h2><p class="lede">One account for Letter, Daylight, Shelf and Recall. Changes show up in all four.</p>
     <div class="set-group"><div class="set-group-title">Profile</div><div class="set-row">${R.meAv('s56')}<div class="k"><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></div>
@@ -139,7 +160,7 @@ const SEC = {
     <div class="set-group"><div class="set-row"><div class="k"><b>Keyboard shortcuts</b><span>Turn off if keys get in the way</span></div>${R.tog('shortcuts', DRAFT.cfg.shortcuts)}</div></div>
     <div class="set-group"><div class="kbd-list">${R.SHORTCUTS.map(([k, l]) => l ? `<div class="kbd-row"><span>${esc(l)}</span>${R.keysHtml(k)}</div>` : `<div class="kbd-group">${esc(k)}</div>`).join('')}</div></div>`,
   ai: () => {
-    const head = `<h2>AI access</h2><p class="lede">Let Muse or another assistant read, triage, draft and organize your mail. It can never send: drafts wait in Letter, marked “Drafted by Muse”, for you to send yourself.</p>`;
+    const head = `<h2>AI access</h2><p class="lede">Let Muse or another assistant read, search, draft and organize your mail. It can never send: drafts wait in Letter, marked “Drafted by Muse”, for you to send yourself.</p>`;
     const conn = `<div class="set-group"><div class="set-group-title">Connect an assistant</div>
       <div class="set-row"><div class="k"><b>Letter’s connector address</b><span>Paste it into your assistant as a custom connector, sign in, and choose Allow.</span></div><button class="btn sm primary" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div></div>`;
     if (!R.P3) return head + conn + p3Note;
@@ -152,7 +173,8 @@ const SEC = {
     const named = new Set([...by.keys()]);
     const offers = [...new Map(SET.others.filter((o) => !named.has(o.name.toLowerCase())).map((o) => [o.name.toLowerCase(), o])).values()];
     const au = LOAD.audit && LOAD.audit.v || [];
-    return head + conn + `<div class="set-group"><div class="set-group-title">Connected assistants</div>${l || (gs.length ? gs.map((g) => { const ai = R.aiFor(g.client_name); return `<div class="set-row" style="flex-wrap:wrap">${R.aiTile(ai, true)}<div class="k"><b>${esc(g.client_name || 'Assistant')}</b><span>Connected ${R.fmtDate(g.granted_at)}${g.last_used_at ? ` · last used ${R.fmtAgo(g.last_used_at)}` : ' · not used yet'}</span></div><button class="btn sm danger" data-s="revoke" data-id="${esc(g.client_id)}">Revoke</button>
+    return head + conn + `<div class="set-group"><div class="set-group-title">Connected assistants</div>${l || (gs.length ? gs.map((g) => { const ai = R.aiFor(g.client_name); return `<div class="set-row" style="flex-wrap:wrap">${R.aiTile(ai, true)}<div class="k"><b>${esc(g.client_name || 'Assistant')}</b><span>Connected ${R.fmtDate(g.granted_at)}${g.last_used_at ? ` · last used ${R.fmtAgo(g.last_used_at)}` : ' · not used yet'}</span>${g.last_error ? `<span class="bad-txt">Last error${g.last_error_at ? ' ' + R.fmtAgo(g.last_error_at) : ''}: ${esc(g.last_error)}</span>` : ''}${SET.test && SET.test[g.client_id] ? `<span class="ai-test ${SET.test[g.client_id].ok ? 'ok' : 'bad-txt'}" role="status">${esc(SET.test[g.client_id].text)}</span>` : ''}</div>
+        <div class="ai-acts"><button class="btn sm outline" data-s="ai-test" data-id="${esc(g.client_id)}">Test connection</button><button class="btn sm outline" data-s="ai-reconnect" data-id="${esc(g.client_id)}">Reconnect</button><button class="btn sm danger" data-s="revoke" data-id="${esc(g.client_id)}">Revoke</button></div>
         <div style="flex-basis:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;padding:4px 0 4px 44px">${SCOPES.map(([k, n, d]) => `<div style="display:flex;align-items:center;gap:10px;min-height:44px"><div class="k" style="flex:1"><b style="font-size:13px">${n}</b><span style="font-size:12px">${d}</span></div>${R.tog('scope:' + g.client_id + ':' + k, scopeOn(g, k))}</div>`).join('')}</div></div>`; }).join('') : '<div class="list-ed"><div class="empty">No assistant has access to your mail.</div></div>')}${offers.map((o) => `<div class="set-row">${R.aiTile(R.aiFor(o.name), true)}<div class="k"><b>${esc(o.name)}</b><span>Connected to your account, with no access to your mail</span></div><button class="btn sm outline" data-s="give" data-id="${esc(o.id)}" data-name="${esc(o.name)}">Give access</button></div>`).join('')}</div>
       <div class="set-group audit"><div class="set-group-title">Activity</div>${l2 || `<div class="list-ed">${au.length ? au.slice(0, 40).map((x) => `<div class="li"><span class="tag-ic">${ic(/draft/.test(x.tool) ? 'pen' : /rule|block/.test(x.tool) ? 'filter' : /daylight/.test(x.tool) ? 'calPlus' : 'zap', 'sm')}</span><div class="t"><b class="${x.undone_at ? 'undone' : ''}">${esc(x.result || x.tool)}</b><span>${esc(x.client_name || 'Assistant')} · ${esc(x.target || '')} · ${R.fmtAgo(x.created_at)}${x.undone_at ? ' · undone' : ''}</span></div>${x.undo && !x.undone_at ? `<button class="btn sm ghost" data-s="undo-mcp" data-id="${x.id}">${ic('undo', 'sm')}Undo</button>` : ''}</div>`).join('') : '<div class="empty">Nothing yet. Every action an assistant takes shows here, with Undo.</div>'}</div>`}</div>`;
   },
@@ -205,7 +227,9 @@ async function act(a, b) {
   if (a === 'unallow') { try { await q(sb.from('mail_senders').delete().eq('address', b.dataset.a).eq('kind', 'allow')); } catch (e) { fail(e, 'Couldn’t remove'); } return reload('senders'); }
   if (a === 'block-add' || a === 'allow-add') { const inp = SET.wrap.querySelector(a === 'block-add' ? '#blk-in' : '#alw-in'); const v = inp.value.trim().toLowerCase(); if (!/^(@[^\s@]+\.[^\s@]+|[^\s@]+@[^\s@]+\.[^\s@]+)$/.test(v)) { inp.classList.add('bad'); return toast('Enter an email address or @domain', { err: true }); } if (a === 'block-add') await R.X.block(v); else { try { await q(sb.from('mail_senders').upsert({ user_id: S.me.id, address: v, kind: 'allow' }, { onConflict: 'user_id,address,kind' })); toast(`${v} is trusted`); } catch (e) { fail(e, 'Couldn’t save'); } } return reload('senders'); }
   if (a === 'give') return R.consentPopup({ name: b.dataset.name, host: 'Already connected to your account', cid: b.dataset.id, pref: {}, onDone: () => reload('grants') });
-  if (a === 'revoke') { const g = (LOAD.grants.v || []).find((x) => x.client_id === b.dataset.id); return confirmDialog({ title: `Revoke ${g.client_name || 'this assistant'}?`, text: 'It loses access to Letter immediately. Its past actions stay in the activity log, and you can connect it again any time.', ok: 'Revoke', run: async () => { try { await q(sb.from('mail_mcp_grants').update({ revoked_at: new Date().toISOString() }).in('client_id', sameAi(g).map((x) => x.client_id))); toast(`${g.client_name || 'Assistant'} can’t use Letter any more`); } catch (e) { fail(e, 'Couldn’t revoke'); } reload('grants'); } }); }
+  if (a === 'revoke') { const g = (LOAD.grants.v || []).find((x) => x.client_id === b.dataset.id); return confirmDialog({ title: `Revoke ${g.client_name || 'this assistant'}?`, text: 'It loses access to Letter immediately. Its past actions stay in the activity log, and you can connect it again any time.', ok: 'Revoke', run: async () => { try { await endAi(g); toast(`${g.client_name || 'Assistant'} can’t use Letter any more`); } catch (e) { fail(e, 'Couldn’t revoke'); } reload('grants'); } }); }
+  if (a === 'ai-test') return testAi(b.dataset.id);
+  if (a === 'ai-reconnect') { const g = (LOAD.grants.v || []).find((x) => x.client_id === b.dataset.id); const n = g.client_name || 'this assistant'; return confirmDialog({ title: `Reconnect ${n}?`, text: `Letter forgets this connection. Then, in ${n}, disconnect Letter and connect it again, and choose Allow.`, ok: 'Reconnect', danger: false, run: async () => { try { await endAi(g); toast(`Now connect Letter again from ${n}`); } catch (e) { fail(e, 'Couldn’t reset the connection'); } reload('grants'); } }); }
   if (a === 'undo-mcp') { b.disabled = true; try { await R.mailApi('undo_mcp', { id: b.dataset.id }); toast('Undone', { icon: 'undo' }); R.refreshList && R.refreshList(); } catch (e) { fail(e, 'Couldn’t undo that'); } return reload('audit'); }
   if (a === 'discard') return discard();
   if (a === 'avatar') { const [f] = await R.pickFile('image/*'); if (f) { await R.setAvatar(f); draw(); } return; }
@@ -233,7 +257,7 @@ async function act(a, b) {
 function click(e) {
   const t = e.target.closest('[data-tog]');
   if (t && t.dataset.tog.startsWith('rule:')) { const id = t.dataset.tog.slice(5); const r = (LOAD.rules.v || []).find((x) => x.id === id); r.enabled = r.enabled === false; t.classList.toggle('on', r.enabled); R.D.saveRule({ id, enabled: r.enabled, name: r.name, match: r.match, actions: r.actions }).then(() => toast(r.enabled ? 'Rule on' : 'Rule paused')).catch((x) => fail(x, 'Couldn’t save')); return; }
-  if (t && t.dataset.tog.startsWith('scope:')) { const [, cid, k] = t.dataset.tog.split(':'); const g = (LOAD.grants.v || []).find((x) => x.client_id === cid); const on = !scopeOn(g, k); const patch = { [k]: on }; if (k === 'can_read' && !on) Object.assign(patch, { can_triage: false, can_draft: false, can_organize: false, can_write: false }); if (k !== 'can_read' && on) patch.can_read = true; const all = sameAi(g); all.forEach((x) => Object.assign(x, patch)); draw(); q(sb.from('mail_mcp_grants').update(patch).in('client_id', all.map((x) => x.client_id))).then(() => toast('Access updated. It applies to the next request.')).catch((x) => { fail(x, 'Couldn’t save'); reload('grants'); }); return; }
+  if (t && t.dataset.tog.startsWith('scope:')) { const [, cid, k] = t.dataset.tog.split(':'); const g = (LOAD.grants.v || []).find((x) => x.client_id === cid); const on = !scopeOn(g, k); const patch = { [k]: on }; if (k === 'can_organize') patch.can_triage = on; if (k === 'can_read' && !on) Object.assign(patch, { can_search: false, can_triage: false, can_draft: false, can_organize: false, can_write: false }); if (k !== 'can_read' && on) patch.can_read = true; const all = sameAi(g); all.forEach((x) => Object.assign(x, patch)); draw(); q(sb.from('mail_mcp_grants').update(patch).in('client_id', all.map((x) => x.client_id))).then(() => toast('Access updated. It applies to the next request.')).catch((x) => { fail(x, 'Couldn’t save'); reload('grants'); }); return; }
   if (t) { const k = t.dataset.tog; DRAFT.cfg[k] = !(DRAFT.cfg[k] ?? (k === 'categories')); if (k === 'categories') DRAFT.cfg[k] = !(t.classList.contains('on')); t.classList.toggle('on', DRAFT.cfg[k]); t.setAttribute('aria-checked', DRAFT.cfg[k]); return syncBar(); }
   const sg = e.target.closest('[data-seg]'); if (sg) {
     const k = sg.dataset.seg, v = sg.dataset.v;

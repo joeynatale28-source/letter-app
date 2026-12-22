@@ -978,3 +978,6 @@ textarea.inp { height: auto; }
   :root.side-rail .lx .s-row { flex-direction: row; width: 100%; } .dialog.settings, .settings { height: calc(100dvh - 16px); max-height: none; width: calc(100vw - 16px); } .settings-rail { width: 62px; } .settings-rail .sr-find { display: none; } }
 /* nothing to reply to until the message's text is there */
 .rd-scroll:has(.m-body-sk) .rd-reply { visibility: hidden; }
+/* AI access rows */
+.ai-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.ai-test.ok { color: var(--ok); }

@@ -4,16 +4,17 @@ export const supportedVersions = ['2026-07-28', '2025-11-25', '2025-06-18', '202
 const object = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const str = { type: 'string' }, num = { type: 'number' }, bool = { type: 'boolean' };
 const ids = { type: 'array', items: { type: 'string' }, description: 'Message ids (the id field from list_threads, search_mail or read_thread). Up to 100.' };
-// scope: read | triage | draft | organize (Settings → AI access shows one switch for each)
+// scope: read | search | draft | triage | organize. Settings → AI access shows Read, Search, Draft and Organize;
+// Organize covers both triage and organize.
 const opt = (name, description, inputSchema, scope) => ({
   name, title: name.split('_').map((x) => x[0].toUpperCase() + x.slice(1)).join(' '), description, inputSchema, scope,
-  annotations: { readOnlyHint: scope === 'read', destructiveHint: false, idempotentHint: scope === 'read', openWorldHint: false },
+  annotations: { readOnlyHint: scope === 'read' || scope === 'search', destructiveHint: false, idempotentHint: scope === 'read' || scope === 'search', openWorldHint: false },
 });
 const folder = { type: 'string', enum: ['inbox', 'starred', 'snoozed', 'sent', 'drafts', 'archive', 'spam', 'trash'] };
 export const tools = [
   opt('list_accounts', 'List Joey\'s connected mail accounts (id, provider gmail/outlook, email, label, status).', object(), 'read'),
   opt('list_threads', 'List conversations newest first. folder defaults to inbox. Optional unread_only, account_id, category (primary, updates, promotions, social) and limit (default 25, max 100). For the next page pass before = next_before. sender_check says whether the sender passed their domain’s check.', object({ folder, unread_only: bool, account_id: str, category: { type: 'string', enum: ['primary', 'updates', 'promotions', 'social'] }, limit: num, before: str }), 'read'),
-  opt('search_mail', 'Search all of Joey\'s mail in Letter (sender, subject, preview text). Supports from:, to:, subject:, is:unread, has:attachment. Returns matching messages; for more pass before = next_before.', object({ query: str, limit: num, before: str }, ['query']), 'read'),
+  opt('search_mail', 'Search all of Joey\'s mail in Letter (sender, subject, preview text). Supports from:, to:, subject:, is:unread, has:attachment. Returns matching messages; for more pass before = next_before.', object({ query: str, limit: num, before: str }, ['query']), 'search'),
   opt('read_thread', 'Read a whole conversation: every message with sender, recipients, date, plain text body and attachment names. Pass a message id from any list.', object({ message_id: str }, ['message_id']), 'read'),
   opt('triage_summary', 'A morning triage of the Inbox: unread from people (not newsletters), likely needs a reply, flagged as possible spam or phishing, mail that looks like it holds an event, and counts by category.', object(), 'read'),
   opt('list_labels', 'List labels (Gmail labels and Outlook categories) per account.', object(), 'read'),
@@ -56,7 +57,7 @@ export function validArgs(def, args) {
   return '';
 }
 const INFO = { name: 'letter', version: '1.0.0' };
-const INSTRUCTIONS = 'Letter is Joey\'s unified inbox (several Gmail and Outlook accounts). You can read, triage (archive, read, star, snooze, label, spam), write drafts and organize (rules, block senders, add events to Daylight), but only what Joey switched on in Letter → Settings → AI access. You cannot send mail: there is no send tool. Drafts you write wait in Letter marked "Drafted by Muse" for Joey to review and send. Every action is logged and Joey can undo it. Never delete mail.';
+const INSTRUCTIONS = 'Letter is Joey\'s unified inbox (several Gmail and Outlook accounts). You can read, search, write drafts and organize (archive, mark read, star, snooze, label, spam, rules, block senders, add events to Daylight), but only what Joey switched on in Letter → Settings → AI access. You cannot send mail: there is no send tool. Drafts you write wait in Letter marked "Drafted by Muse" for Joey to review and send. Every action is logged and Joey can undo it. Never delete mail.';
 export async function dispatchMcp(message, grant, invoke) {
   if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return { status: 400, data: rpcError(message?.id, -32600, 'Invalid JSON-RPC request') };
   const modern = message.params?._meta?.['io.modelcontextprotocol/protocolVersion'] === '2026-07-28' || message.method === 'server/discover';
