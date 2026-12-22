@@ -196,9 +196,6 @@ async function loadAll() {
   S.loaded = true;
   R.D.recentPeople().then((rows) => { S.wroteTo = new Set(rows.filter((m) => m.folder === 'sent').flatMap((m) => (m.to_addrs || []).map((a) => String(a.email || '').toLowerCase()))); R.paintBanners && R.paintBanners(); }).catch(() => {});
   R.mailApi('config').then((c) => { S.config = c; }).catch(() => {});
-  // Opening Letter asks for a sync of anything older than 3 minutes, so the inbox is fresh even between scheduled runs.
-  const old = S.accounts.filter((a) => a.status !== 'reauth' && (!a.last_sync_at || Date.now() - new Date(a.last_sync_at).getTime() > 180_000));
-  if (old.length && !R.demo) R.mailApi('sync').catch(() => {});
 }
 R.loadAll = loadAll;
 const SNAP = 'letter.snapshot';
@@ -1101,23 +1098,44 @@ setInterval(() => {
 }, 20000);
 
 // ---------- Live: new mail and changes appear without a reload ----------
-let chan = null, liveT = 0, healthT = 0;
-function bump() { clearTimeout(liveT); liveT = setTimeout(() => { if (R.route.name === 'mail' && !MAIL.loading) fetchList(); loadCounts().then(R.renderSide); }, 600); }
+let chan = null, liveT = 0, healthT = 0, syncT = 0, acctT = 0, autoAt = 0, autoBusy = false;
+function bump() {
+  clearTimeout(liveT);
+  liveT = setTimeout(() => { if (MAIL.loading) return bump(); if (R.route.name === 'mail') fetchList(); loadCounts().then(R.renderSide); }, 600);
+}
+const accountsChanged = () => { clearTimeout(acctT); acctT = setTimeout(() => { R.reloadAccounts().then(() => { if (R.route.name === 'mail') paint(true); }).catch(() => {}); }, 1500); };
+// While Letter is on screen it asks Gmail and Outlook itself, instead of waiting for the 2-minute scheduled run:
+// every 30 seconds, and at once when you come back to the tab or the connection returns. New mail then arrives over Realtime.
+async function autoSync() {
+  if (R.demo || autoBusy || !S.loaded || document.visibilityState !== 'visible' || navigator.onLine === false) return;
+  if (Date.now() - autoAt < 15_000 || !S.accounts.some((a) => a.status !== 'reauth')) return;
+  autoBusy = true; autoAt = Date.now();
+  try { const r = await R.mailApi('sync', { auto: true }); if ((r.results || []).some((x) => x.added || x.changed || x.removed)) bump(); }
+  catch (e) {}   // quiet: the scheduled run still happens, and a real failure shows on the account
+  autoBusy = false;
+}
 R.startLive = () => {
   R.stopLive();
   if (!R.demo && S.me.id) {
     try {
+      let joined = false;
       chan = sb.channel('letter-mail-' + S.me.id)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'mail_messages', filter: 'user_id=eq.' + S.me.id }, bump)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'mail_accounts', filter: 'user_id=eq.' + S.me.id }, () => { R.reloadAccounts().then(() => { if (R.route.name === 'mail') paint(true); }); })
-        .subscribe();
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'mail_accounts', filter: 'user_id=eq.' + S.me.id }, accountsChanged)
+        // Joining again after a dropped connection: read what was missed while it was down.
+        .subscribe((status) => { if (status === 'SUBSCRIBED') { if (joined) bump(); joined = true; } });
     } catch (e) { chan = null; }
   }
   // A safety net under Realtime: look again every minute while visible, so the inbox and the sync health are never silently stale.
-  healthT = setInterval(() => { if (document.visibilityState === 'visible' && S.loaded) { R.reloadAccounts().then(() => { if (R.route.name === 'mail') fetchList(); }).catch(() => {}); } }, 60_000);
+  healthT = setInterval(() => { if (document.visibilityState === 'visible' && S.loaded) { R.reloadAccounts().then(() => { if (R.route.name === 'mail' && !MAIL.loading) fetchList(); }).catch(() => {}); } }, 60_000);
+  syncT = setInterval(autoSync, 30_000);
+  autoSync();
 };
-R.stopLive = () => { clearInterval(healthT); if (chan) { try { sb.removeChannel(chan); } catch (e) {} chan = null; } };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.loaded) bump(); });
+R.stopLive = () => { clearInterval(healthT); clearInterval(syncT); if (chan) { try { sb.removeChannel(chan); } catch (e) {} chan = null; } };
+const wake = () => { if (document.visibilityState === 'visible' && S.loaded) { bump(); autoSync(); } };
+document.addEventListener('visibilitychange', wake);
+addEventListener('focus', wake);
+addEventListener('online', wake);
 
 // ---------- Route ----------
 // /, /starred, /sent, … and /<folder>/<message id> to open a conversation. ?a=<account> ?l=<label> ?q=<search>

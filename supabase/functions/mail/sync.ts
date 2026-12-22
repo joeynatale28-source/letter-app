@@ -85,16 +85,20 @@ async function syncGmail(db: SupabaseClient, acct: Account, token: string, deadl
       const { rows } = await gmailFetchRows(token, ids)
       added += await upsertRows(db, acct, rows)
       st.backfill.pageToken = list.nextPageToken || null
-      if (!list.nextPageToken) { st.backfill.done = true; break }
+      if (!list.nextPageToken) st.backfill.done = true
+      // Kept after every page, so a failure later in the run doesn't start the window over.
+      await db.from('mail_accounts').update({ sync_state: st }).eq('id', acct.id)
+      if (st.backfill.done) break
     }
   }
   // Changes since the last run.
-  let pageToken: string | undefined, newest = st.historyId
+  let pageToken: string | undefined, newest = st.historyId, reached = st.historyId
   const touched = new Set<string>(), deleted = new Set<string>()
   try {
     do {
       const h = await P.gmailHistory(token, st.historyId, pageToken)
       newest = h.historyId || newest
+      if (h.history?.length) reached = h.history[h.history.length - 1].id
       for (const rec of h.history || []) {
         for (const a of rec.messagesAdded || []) touched.add(a.message.id)
         for (const a of rec.labelsAdded || []) touched.add(a.message.id)
@@ -118,7 +122,8 @@ async function syncGmail(db: SupabaseClient, acct: Account, token: string, deadl
     const { count } = await db.from('mail_messages').delete({ count: 'exact' }).eq('account_id', acct.id).in('provider_id', [...deleted])
     removed += count || 0
   }
-  if (!pageToken) st.historyId = String(newest)
+  // Out of time part way through: carry on from the last change read, not from the start.
+  st.historyId = String(pageToken ? reached : newest)
   // Labels change rarely; refresh them every ~30 minutes.
   if (!st.labelsAt || Date.now() - st.labelsAt > 30 * 60_000) { await syncLabels(db, acct, token).catch(() => {}); st.labelsAt = Date.now() }
   return { st, added, changed, removed }
@@ -165,7 +170,14 @@ async function syncOutlook(db: SupabaseClient, acct: Account, token: string, dea
 }
 
 // ---------- One account ----------
-export async function syncAccount(db: SupabaseClient, acct: Account, trigger: string, budgetMs = 45_000) {
+// `gapMs` above zero means "skip if a sync started that recently": the scheduled job and open tabs ask often, and two
+// runs on one account at once would write over each other's position. The update is the claim, so only one wins.
+export async function syncAccount(db: SupabaseClient, acct: Account, trigger: string, budgetMs = 45_000, gapMs = 0) {
+  if (gapMs > 0) {
+    const { data: got, error } = await db.from('mail_accounts').update({ last_sync_at: new Date().toISOString() }).eq('id', acct.id)
+      .or(`last_sync_at.is.null,last_sync_at.lt.${new Date(Date.now() - gapMs).toISOString()}`).select('id')
+    if (!error && !got?.length) return { ok: true, skipped: true, added: 0, changed: 0, removed: 0 }
+  }
   const deadline = Date.now() + budgetMs
   const { data: run } = await db.from('mail_sync_runs').insert({ user_id: acct.user_id, account_id: acct.id, trigger }).select('id').single()
   const finish = (patch: Record<string, unknown>) => run && db.from('mail_sync_runs').update({ finished_at: new Date().toISOString(), ...patch }).eq('id', run.id)
@@ -179,7 +191,11 @@ export async function syncAccount(db: SupabaseClient, acct: Account, trigger: st
   } catch (e) {
     const msg = clip(e instanceof Error ? e.message : String(e), 500)
     const reauth = e instanceof ProviderError && e.auth
-    await db.from('mail_accounts').update({ last_sync_at: new Date().toISOString(), last_error: msg, ...(reauth ? {} : { status: 'error', status_detail: 'Sync is failing: ' + msg }) }).eq('id', acct.id).neq('status', 'reauth')
+    // One hiccup (a rate limit, a provider outage) is retried by the next run. It only counts as failing after
+    // ten minutes without a successful sync.
+    const { data: was } = await db.from('mail_accounts').select('last_sync_ok_at').eq('id', acct.id).maybeSingle()
+    const failing = !reauth && (!was?.last_sync_ok_at || Date.now() - new Date(was.last_sync_ok_at).getTime() > 10 * 60_000)
+    await db.from('mail_accounts').update({ last_sync_at: new Date().toISOString(), last_error: msg, ...(failing ? { status: 'error', status_detail: 'Sync is failing: ' + msg } : {}) }).eq('id', acct.id).neq('status', 'reauth')
     await finish({ ok: false, error: msg })
     return { ok: false, error: msg, reauth, added: 0, changed: 0, removed: 0 }
   }

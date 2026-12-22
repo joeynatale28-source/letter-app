@@ -88,16 +88,17 @@ export class ProviderError extends Error {
   constructor(status: number, body: string, auth = false) { super(`Provider error ${status}: ${body.slice(0, 300)}`); this.status = status; this.body = body; this.auth = auth }
 }
 export async function fetchJson(url: string, init: RequestInit = {}, tries = 3): Promise<any> {
+  const read = !init.method || init.method === 'GET'
+  const wait = (s: number) => new Promise((res) => setTimeout(res, Math.min(s, 8) * 1000))
   for (let i = 0; ; i++) {
-    const r = await fetch(url, init)
-    if (r.status === 204) return null
-    const text = await r.text()
+    let r: Response, text: string
+    // A read that hangs or drops is tried again. Writes are not: they may already have happened.
+    try { r = await fetch(url, read ? { ...init, signal: AbortSignal.timeout(20_000) } : init); if (r.status === 204) return null; text = await r.text() }
+    catch (e) { if (read && i < tries - 1) { await wait((i + 1) * 1.5); continue } throw e }
     if (r.ok) return text ? JSON.parse(text) : null
-    // Throttled or a provider hiccup: wait and retry (Retry-After when given).
-    if ((r.status === 429 || r.status >= 500) && i < tries - 1) {
-      const ra = Number(r.headers.get('retry-after')) || (i + 1) * 1.5
-      await new Promise((res) => setTimeout(res, Math.min(ra, 8) * 1000)); continue
-    }
+    // Throttled (Gmail also says this with 403) or a provider hiccup: wait and retry (Retry-After when given).
+    const throttled = r.status === 429 || (r.status === 403 && /rateLimitExceeded|userRateLimitExceeded|Quota exceeded/i.test(text))
+    if ((throttled || r.status >= 500) && i < tries - 1) { await wait(Number(r.headers.get('retry-after')) || (i + 1) * (throttled ? 4 : 1.5)); continue }
     throw new ProviderError(r.status, text, r.status === 401)
   }
 }

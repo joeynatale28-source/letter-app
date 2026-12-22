@@ -438,7 +438,7 @@ async function cron(db: ReturnType<typeof admin>) {
   const out: any[] = []
   for (const a of accts || []) {
     if (Date.now() > stop - 5_000) break
-    out.push({ id: a.id, ...(await syncAccount(db, a as Account, 'cron', Math.min(40_000, stop - Date.now()))) })
+    out.push({ id: a.id, ...(await syncAccount(db, a as Account, 'cron', Math.min(40_000, stop - Date.now()), 25_000)) })
   }
   const sent = await sendDue(db, stop - 3_000)
   if (Date.now() < stop - 30_000) { try { await verify(db, undefined, Math.min(25_000, stop - 20_000 - Date.now())) } catch (e) { console.error('verify', e) } }
@@ -499,9 +499,12 @@ Deno.serve(async (req) => {
         let q = db.from('mail_accounts').select(ACCT_COLS).eq('user_id', uid).neq('status', 'reauth')
         if (b.account_id) q = q.eq('id', b.account_id)
         const { data } = await q
-        const res = await Promise.all((data || []).map((a) => syncAccount(db, a as Account, 'manual', 40_000)))
-        try { await triage(db, modifyFor(db), uid, 300) } catch (e) { console.error('triage', e) }
-        waitUntil(verify(db, uid, 60_000).catch((e) => console.error('verify', e)))
+        // `auto` is an open tab checking by itself: it skips accounts synced moments ago and does no extra work when nothing came in.
+        const res = await Promise.all((data || []).map((a) => syncAccount(db, a as Account, b.auto ? 'auto' : 'manual', 40_000, b.auto ? 25_000 : 0)))
+        if (!b.auto || res.some((r) => r.added || r.changed)) {
+          try { await triage(db, modifyFor(db), uid, 300) } catch (e) { console.error('triage', e) }
+          waitUntil(verify(db, uid, 60_000).catch((e) => console.error('verify', e)))
+        }
         return json({ ok: res.every((r) => r.ok), results: res.map((r) => ({ ok: r.ok, error: r.error, added: r.added, changed: r.changed, removed: r.removed })) })
       }
       case 'body': need('core'); return json(await body(db, uid, String(b.id || '')))
