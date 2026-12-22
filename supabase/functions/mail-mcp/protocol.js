@@ -12,10 +12,10 @@ const opt = (name, description, inputSchema, scope) => ({
 const folder = { type: 'string', enum: ['inbox', 'starred', 'snoozed', 'sent', 'drafts', 'archive', 'spam', 'trash'] };
 export const tools = [
   opt('list_accounts', 'List Joey\'s connected mail accounts (id, provider gmail/outlook, email, label, status).', object(), 'read'),
-  opt('list_threads', 'List conversations newest first. folder defaults to inbox. Optional unread_only, account_id, category (primary, updates, promotions, social) and limit (default 25, max 100).', object({ folder, unread_only: bool, account_id: str, category: { type: 'string', enum: ['primary', 'updates', 'promotions', 'social'] }, limit: num }), 'read'),
-  opt('search_mail', 'Search all of Joey\'s mail in Letter (sender, subject, preview text). Supports from:, to:, subject:, is:unread, has:attachment. Returns matching messages.', object({ query: str, limit: num }, ['query']), 'read'),
+  opt('list_threads', 'List conversations newest first. folder defaults to inbox. Optional unread_only, account_id, category (primary, updates, promotions, social) and limit (default 25, max 100). For the next page pass before = next_before. sender_check says whether the sender passed their domain’s check.', object({ folder, unread_only: bool, account_id: str, category: { type: 'string', enum: ['primary', 'updates', 'promotions', 'social'] }, limit: num, before: str }), 'read'),
+  opt('search_mail', 'Search all of Joey\'s mail in Letter (sender, subject, preview text). Supports from:, to:, subject:, is:unread, has:attachment. Returns matching messages; for more pass before = next_before.', object({ query: str, limit: num, before: str }, ['query']), 'read'),
   opt('read_thread', 'Read a whole conversation: every message with sender, recipients, date, plain text body and attachment names. Pass a message id from any list.', object({ message_id: str }, ['message_id']), 'read'),
-  opt('triage_summary', 'A morning triage of the Inbox: unread from people (not newsletters), likely needs a reply, flagged as possible spam or phishing, and counts by category.', object(), 'read'),
+  opt('triage_summary', 'A morning triage of the Inbox: unread from people (not newsletters), likely needs a reply, flagged as possible spam or phishing, mail that looks like it holds an event, and counts by category.', object(), 'read'),
   opt('list_labels', 'List labels (Gmail labels and Outlook categories) per account.', object(), 'read'),
   opt('list_rules', 'List Joey\'s filter rules and blocked / unsubscribed senders.', object(), 'read'),
   opt('list_drafts', 'List drafts waiting in Letter, including the ones you wrote (source muse).', object({ limit: num }), 'read'),
@@ -34,6 +34,8 @@ export const tools = [
   opt('attach_from_shelf', 'Attach a Shelf file (file_id from list_shelf_files) to a draft you wrote.', object({ draft_id: str, file_id: str }, ['draft_id', 'file_id']), 'draft'),
   opt('create_rule', 'Create a filter rule for new mail. Match on from (address or @domain), subject and/or to (contains). Actions: label (name), archive, read, star, spam.', object({ name: str, from: str, subject: str, to: str, label: str, archive: bool, read: bool, star: bool, spam: bool }), 'organize'),
   opt('block_sender', 'Block a sender (email or @domain): their Inbox mail moves to Spam and future mail goes there too. Reversible.', object({ address: str }, ['address']), 'organize'),
+  opt('unblock_sender', 'Remove a block on a sender (email or @domain).', object({ address: str }, ['address']), 'organize'),
+  opt('unsubscribe', 'Unsubscribe from the mailing list a message came from, using the list’s own unsubscribe link. It never sends mail: if the list only takes email, or needs a web page, the result says what Joey has to do. cleanup: keep (default), archive or trash older mail from that sender. Reversible in Letter.', object({ message_id: str, cleanup: { type: 'string', enum: ['keep', 'archive', 'trash'] } }, ['message_id']), 'organize'),
   opt('create_daylight_event', 'Add an event to Joey\'s Daylight calendar, for example from an invitation in an email. Timed: starts_at/ends_at ISO date-times (America/New_York unless an offset is given). All-day: all_day true with dates. Optional location, description, message_id (the email it came from).', object({ title: str, starts_at: str, ends_at: str, all_day: bool, location: str, description: str, message_id: str }, ['title', 'starts_at']), 'organize'),
 ];
 const publicTool = ({ scope, ...rest }) => rest;

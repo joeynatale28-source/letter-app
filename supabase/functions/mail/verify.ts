@@ -1,0 +1,131 @@
+// Sender verification. For each message: what the receiving provider (Gmail or Microsoft) found for SPF, DKIM and
+// DMARC, read from the Authentication-Results header that provider added. For each sender domain whose mail passes
+// DMARC: its DMARC policy and BIMI logo from DNS, or its site icon, fetched here so the browser never contacts senders.
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import * as P from './providers.ts'
+import { accessToken, type Account } from './sync.ts'
+import { OFFICIAL, orgDomain, lookalike, FREEMAIL_DOMAIN } from './brands.ts'
+
+export type Auth = { dmarc: string; spf: string; dkim: string; domain: string }
+
+// Only the first Authentication-Results header counts: the receiving provider adds it above anything the sender wrote.
+export function parseAuth(headers: { name: string; value: string }[], provider: 'gmail' | 'outlook', fromEmail: string): Auth {
+  const all = (headers || []).filter((h) => h.name.toLowerCase() === 'authentication-results').map((h) => h.value)
+  const top = (provider === 'gmail' ? all.find((v) => /^\s*mx\.google\.com\s*;/i.test(v)) : all[0]) || ''
+  const get = (k: string) => (top.match(new RegExp('\\b' + k + '=([a-z]+)', 'i')) || [])[1]?.toLowerCase() || ''
+  const domain = String(fromEmail || '').toLowerCase().split('@')[1] || ''
+  let dmarc = get('dmarc')
+  // The result must be about the domain shown in From.
+  const hf = (top.match(/header\.from=([^\s;]+)/i) || [])[1]?.toLowerCase().replace(/^.*@/, '')
+  if (dmarc === 'pass' && hf && domain !== hf && !domain.endsWith('.' + hf)) dmarc = 'none'
+  return { dmarc, spf: get('spf'), dkim: get('dkim'), domain }
+}
+
+async function dnsTxt(name: string): Promise<string[]> {
+  const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=TXT`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(5000) })
+  if (!r.ok) throw new Error('dns ' + r.status)
+  const j = await r.json()
+  return (j.Answer || []).filter((a: any) => a.type === 16).map((a: any) => String(a.data).replace(/"\s*"/g, '').replace(/^"|"$/g, ''))
+}
+const safeHost = (h: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(h) && !/\.(local|internal|localhost)$/i.test(h)
+const MAX_LOGO = 90_000
+async function image(url: string): Promise<string | null> {
+  try {
+    const u = new URL(url)
+    if (u.protocol !== 'https:' || u.port || !safeHost(u.hostname)) return null
+    const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(6000) })
+    if (!r.ok || !safeHost(new URL(r.url).hostname)) return null
+    const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    if (Number(r.headers.get('content-length') || 0) > MAX_LOGO) return null
+    const bytes = new Uint8Array(await r.arrayBuffer())
+    if (bytes.length < 70 || bytes.length > MAX_LOGO) return null
+    const mime = /^image\/(png|jpeg|gif|webp|svg\+xml|x-icon|vnd\.microsoft\.icon)$/.test(type) ? type : null
+    if (!mime) return null
+    let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return `data:${mime};base64,${btoa(s)}`
+  } catch { return null }
+}
+
+export async function lookupDomain(domain: string) {
+  const org = orgDomain(domain)
+  const out = { domain, dmarc: null as string | null, bimi: false, official: OFFICIAL.has(org), logo: null as string | null, logo_source: null as string | null }
+  if (!safeHost(domain) || FREEMAIL_DOMAIN.test(domain)) return out      // a person at gmail.com is not Google
+  const rec = async (d: string) => (await dnsTxt('_dmarc.' + d)).find((t) => /^v=DMARC1/i.test(t))
+  let dm = await rec(domain), sub = false
+  if (!dm && org !== domain) { dm = await rec(org); sub = true }
+  if (dm) out.dmarc = ((sub && dm.match(/;\s*sp=(\w+)/i)) || dm.match(/;\s*p=(\w+)/i) || [])[1]?.toLowerCase() || null
+  if (lookalike(domain)) return out                                        // e.g. amazon-support.example: never a logo
+  if (out.dmarc === 'quarantine' || out.dmarc === 'reject') {
+    let b = (await dnsTxt('default._bimi.' + domain)).find((t) => /^v=BIMI1/i.test(t))
+    if (!b && org !== domain) b = (await dnsTxt('default._bimi.' + org)).find((t) => /^v=BIMI1/i.test(t))
+    const l = b && (b.match(/;\s*l=\s*(https:\/\/[^;\s]+)/i) || [])[1]
+    if (l) { const img = await image(l); if (img) { out.bimi = true; out.logo = img; out.logo_source = 'bimi' } }
+  }
+  if (!out.logo) {
+    for (const url of [`https://${org}/apple-touch-icon.png`, `https://www.${org}/apple-touch-icon.png`, `https://www.${org}/favicon.ico`, `https://icons.duckduckgo.com/ip3/${org}.ico`]) {
+      const img = await image(url)
+      if (img) { out.logo = img; out.logo_source = 'icon'; break }
+    }
+  }
+  return out
+}
+
+async function headersOf(token: string, a: Account, providerId: string): Promise<{ name: string; value: string }[]> {
+  if (a.provider === 'gmail') return (await P.gmailAuthMeta(token, providerId)).payload?.headers || []
+  return (await P.graphGet(token, `/me/messages/${providerId}?$select=internetMessageHeaders`)).internetMessageHeaders || []
+}
+
+// Checks messages that haven't been looked at yet, then any sender domain not looked up in the last week.
+export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 30_000, limit = 200) {
+  const stop = Date.now() + budgetMs
+  let q = db.from('mail_messages').select('id,user_id,account_id,provider_id,folder,from_email,risk').is('auth', null).order('received_at', { ascending: false }).limit(limit)
+  if (onlyUser) q = q.eq('user_id', onlyUser)
+  const { data: rows, error } = await q
+  if (error) throw error
+  let checked = 0
+  const accts = new Map<string, { a: Account; token: string } | null>()
+  const list = rows || []
+  for (let i = 0; i < list.length && Date.now() < stop; i += 8) {
+    for (const m of list.slice(i, i + 8)) {
+      if (accts.has(m.account_id)) continue
+      const { data: a } = await db.from('mail_accounts').select('id,user_id,provider,email,status,sync_state,scopes').eq('id', m.account_id).single()
+      try { accts.set(m.account_id, a && a.status !== 'reauth' ? { a: a as Account, token: await accessToken(db, a as Account) } : null) } catch { accts.set(m.account_id, null) }
+    }
+    await Promise.all(list.slice(i, i + 8).map(async (m) => {
+      const c = accts.get(m.account_id); if (!c) return
+      let auth: Auth
+      // Mail you wrote has nothing to verify.
+      if (m.folder === 'sent' || m.folder === 'drafts') auth = { dmarc: '', spf: '', dkim: '', domain: '' }
+      else {
+        try { auth = parseAuth(await headersOf(c.token, c.a, m.provider_id), c.a.provider, m.from_email) }
+        catch (e) { if ((e as { status?: number }).status !== 404) return; auth = { dmarc: '', spf: '', dkim: '', domain: '' } }
+      }
+      const upd: Record<string, unknown> = { auth }
+      if (auth.dmarc === 'fail') {
+        const why = `Failed ${auth.domain}’s sender check (DMARC), so it may not really be from them`
+        upd.risk = { score: 1, why: [why, ...((m.risk?.why as string[]) || []).filter((w) => w !== why)] }
+      }
+      const { error } = await db.from('mail_messages').update(upd).eq('id', m.id)
+      if (!error) checked++
+    }))
+  }
+  // Domains: only those with mail that passed DMARC.
+  let looked = 0
+  let uq = db.from('mail_messages').select('user_id,auth').eq('auth->>dmarc', 'pass').order('received_at', { ascending: false }).limit(1000)
+  if (onlyUser) uq = uq.eq('user_id', onlyUser)
+  const { data: passed } = await uq
+  const want = new Map<string, Set<string>>()
+  for (const m of passed || []) { const d = (m.auth as Auth)?.domain; if (d) (want.get(m.user_id) || want.set(m.user_id, new Set()).get(m.user_id)!).add(d) }
+  for (const [uid, set] of want) {
+    const { data: have } = await db.from('mail_domains').select('domain,checked_at').eq('user_id', uid).limit(5000)
+    const fresh = new Set((have || []).filter((d) => Date.now() - new Date(d.checked_at).getTime() < 7 * 864e5).map((d) => d.domain))
+    const todo = [...set].filter((d) => !fresh.has(d))
+    for (let i = 0; i < todo.length && Date.now() < stop; i += 6) {
+      await Promise.all(todo.slice(i, i + 6).map(async (d) => {
+        try { const r = await lookupDomain(d); await db.from('mail_domains').upsert({ user_id: uid, ...r, checked_at: new Date().toISOString() }, { onConflict: 'user_id,domain' }); looked++ }
+        catch (e) { console.warn('domain', d, (e as Error).message) }
+      }))
+    }
+  }
+  return { checked, looked }
+}

@@ -49,12 +49,13 @@ const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- Icons (Shelf/Daylight set, plus study icons) ----------
 const P = {
+  promo: '<path d="M3.5 12.2V5a1.5 1.5 0 0 1 1.5-1.5h7.2a1.5 1.5 0 0 1 1 .4l7.4 7.4a1.5 1.5 0 0 1 0 2.1l-7 7a1.5 1.5 0 0 1-2.1 0l-7.6-7.4a1.5 1.5 0 0 1-.4-.8z"/><path d="m9 15 6-6"/><circle cx="9.5" cy="9.5" r="1"/><circle cx="14.5" cy="14.5" r="1"/>',
   inbox: '<path d="M3.5 13.5 6 5.5A2 2 0 0 1 7.9 4h8.2A2 2 0 0 1 18 5.5l2.5 8"/><path d="M3.5 13.5V18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4.5H16l-1.5 2.5h-5L8 13.5z"/>',
   send: '<path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/>',
   sent: '<path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/>',
   draft: '<path d="M14.5 5.5l4 4M4 20l1-4.5L16 4.5a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19z"/>',
   archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
-  spam: '<path d="M8.6 3h6.8L21 8.6v6.8L15.4 21H8.6L3 15.4V8.6z"/><path d="M12 8v4.5M12 16h.01"/>',
+  spam: '<path d="M21 12.5V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h8"/><path d="m4 7 8 6 8-6"/><path d="m16 15.5 5 5M21 15.5l-5 5"/>',
   star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7.9-5.6-4-3.9 5.6-.8z"/>',
   snooze: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M5 3.5 2.5 6M19 3.5 21.5 6"/>',
   label: '<path d="M3.5 12.2V5a1.5 1.5 0 0 1 1.5-1.5h7.2a1.5 1.5 0 0 1 1 .4l7.4 7.4a1.5 1.5 0 0 1 0 2.1l-7 7a1.5 1.5 0 0 1-2.1 0l-7.6-7.4a1.5 1.5 0 0 1-.4-.8z"/><circle cx="8" cy="8" r="1.5"/>',
@@ -213,13 +214,51 @@ function applyTheme(pref) {
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
   if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
-  [16, 32, 192, 180].forEach((n) => {
-    const l = document.getElementById('fav-' + n); if (!l) return;
-    const href = `assets/favicon-${light ? 'light' : 'dark'}-${n}.png`;
-    if (l.getAttribute('href') === href) return;
-    const c = l.cloneNode(); c.setAttribute('href', href); l.replaceWith(c);
-  });
 }
+// ---------- Browser tab: what you're looking at, the unread count, and the mark with a badge ----------
+// The icon follows the browser's own light or dark setting (that is what the tab bar is), not Letter's theme.
+const darkTabs = matchMedia('(prefers-color-scheme: dark)');
+let favKey = '';
+function favicon(n) {
+  const scheme = darkTabs.matches ? 'dark' : 'light', label = n > 99 ? '99+' : n ? String(n) : '';
+  if (favKey === scheme + label) return; favKey = scheme + label;
+  const put = (size, href) => { const l = document.getElementById('fav-' + size); if (!l || l.getAttribute('href') === href) return; const c = l.cloneNode(); c.setAttribute('href', href); l.replaceWith(c); };
+  const plain = (size) => `assets/favicon-${scheme}-${size}.png`;
+  put(180, plain(180));
+  if (!label) return [16, 32, 192].forEach((s) => put(s, plain(s)));
+  const img = new Image();
+  img.onload = () => {
+    if (favKey !== scheme + label) return;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    const g = cv.getContext('2d'); g.drawImage(img, 0, 0, 64, 64);
+    g.font = `700 ${label.length > 2 ? 24 : 30}px Inter, system-ui, sans-serif`;
+    const w = Math.min(64, Math.max(36, g.measureText(label).width + 12)), x = 64 - w, y = 26;
+    g.fillStyle = '#d93025'; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, 38, 19) : g.rect(x, y, w, 38); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, x + w / 2, y + 20);
+    const url = cv.toDataURL('image/png');
+    [16, 32, 192].forEach((s) => put(s, url));
+  };
+  img.src = plain(192);
+}
+function updateTitle() {
+  const M = R.MAIL || {}, route = (R.route || {}).name, n = S.loaded ? (S.counts.inbox || 0) : 0;
+  let title = 'Letter';
+  if (S.loaded) {
+    const head = M.open && M.open.msgs && M.open.msgs.length ? M.open.msgs[M.open.msgs.length - 1] : null;
+    let view;
+    if (route === 'contacts') view = 'Contacts';
+    else if (route === 'mail' && head) view = head.subject || '(no subject)';
+    else if (M.q) view = 'Search: ' + M.q;
+    else if (M.label) view = ((S.labels || []).find((l) => l.id === M.label) || {}).name || 'Label';
+    else view = ((R.FOLDERS || []).find((f) => f[0] === M.folder) || [0, 'Inbox'])[1];
+    const count = view === 'Inbox' && route === 'mail' && !head && n ? ` (${n})` : '';
+    title = `${view}${count} - Letter`;
+  }
+  if (document.title !== title) document.title = title;
+  favicon(n);
+}
+R.updateTitle = updateTitle;
+darkTabs.addEventListener('change', () => updateTitle());
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if ((R.draftTheme || S.cfg.theme) === 'system') applyTheme('system'); });
 
 // ---------- Toasts ----------
@@ -247,6 +286,10 @@ function closeMenu() {
   if (calmMotion()) return m.remove();
   m.classList.add('out'); m.style.pointerEvents = 'none'; setTimeout(() => m.remove(), 140);
 }
+// The providers' marks, small enough to sit on an account row or a list line.
+const provLogo = (p) => p === 'gmail'
+  ? '<svg class="plogo" viewBox="0 0 24 24" aria-label="Gmail" role="img"><path fill="#4285F4" d="M2 18.5V8l4 3v9H3.5A1.5 1.5 0 0 1 2 18.5z"/><path fill="#34A853" d="M18 20v-9l4-3v10.5a1.5 1.5 0 0 1-1.5 1.5z"/><path fill="#EA4335" d="M6 11V5.5l6 4.5 6-4.5V11l-6 4.5z"/><path fill="#C5221F" d="M2 6.6V8l4 3V5.5L4.9 4.7C3.7 3.8 2 4.7 2 6.6z"/><path fill="#FBBC04" d="M22 6.6V8l-4 3V5.5l1.1-.8c1.2-.9 2.9 0 2.9 1.9z"/></svg>'
+  : '<svg class="plogo" viewBox="0 0 24 24" aria-label="Outlook" role="img"><rect x="9" y="4" width="13" height="16" rx="1.5" fill="#28A8EA"/><path fill="#0A64AD" d="M9 12l6.5 4.5L22 12v7a1.5 1.5 0 0 1-1.5 1.5H10.5A1.5 1.5 0 0 1 9 19z"/><rect x="2" y="6.5" width="11" height="11" rx="1.8" fill="#0F6CBD"/><ellipse cx="7.5" cy="12" rx="2.6" ry="3" fill="none" stroke="#fff" stroke-width="1.6"/></svg>';
 const meAv = (cls) => S.me.avatarUrl ? `<span class="av ${cls} pic"><img src="${esc(S.me.avatarUrl)}" alt=""></span>` : `<span class="av ${cls}">${esc(initials(S.me.name || S.me.email))}</span>`;
 function openMenu(at, items, opts = {}) {
   if (menuEl && at && menuEl._anchor === at) return closeMenu();
@@ -267,7 +310,7 @@ function openMenu(at, items, opts = {}) {
     const b = document.createElement('button'); b.className = `mi ${o.danger ? 'danger' : ''} ${o.sub ? 'two' : ''}`; b.setAttribute('role', 'check' in o ? 'menuitemradio' : 'menuitem'); if ('check' in o) b.setAttribute('aria-checked', !!o.check);
     if (o.disabled) b.disabled = true;
     b.dataset.text = String(o.label + ' ' + (o.sub || '')).toLowerCase();
-    const lead = o.acc ? `<i class="acc-av" style="--c:${o.acc.color}">${esc(o.acc.initial)}</i>` : o.av ? o.av : o.dot ? `<i class="cdot" style="--c:${o.dot}"></i>` : o.icon ? ic(o.icon, 'sm') : '';
+    const lead = o.prov ? provLogo(o.prov) : o.acc ? `<i class="acc-av" style="--c:${o.acc.color}">${esc(o.acc.initial)}</i>` : o.av ? o.av : o.dot ? `<i class="cdot" style="--c:${o.dot}"></i>` : o.icon ? ic(o.icon, 'sm') : '';
     b.innerHTML = `<span class="mic">${lead}</span><span class="ml">${esc(o.label)}${o.sub ? `<span class="msub">${esc(o.sub)}</span>` : ''}</span>${o.hint ? hintHtml(o.hint) : ''}${o.check ? `<span class="mck">${ic('check', 'sm')}</span>` : checks ? '<span class="mck" aria-hidden="true"></span>' : ''}`;
     b.onclick = (e) => { e.stopPropagation(); closeMenu(); o.run && o.run(); };
     m.appendChild(b);
@@ -294,6 +337,8 @@ function openMenu(at, items, opts = {}) {
   // The New menu opens next to the sidebar, level with its button, so it never covers the nav or the Review badge.
   if (opts.besideTop && side && innerWidth > 860) { const sbr = col.getBoundingClientRect(); x = Math.min(sbr.right + 8, innerWidth - mw - 8); y = Math.max(8, Math.min(r.top, vh - mh - 8)); up = false; }
   if (opts.beside && side && innerWidth > 860) { const sbr = col.getBoundingClientRect(); x = Math.min(sbr.right + 8, innerWidth - mw - 8); y = Math.max(8, Math.min(r.bottom - mh, vh - mh - 8)); up = true; }
+  // Above its trigger and exactly as wide (the profile menu sits on the profile block).
+  if (opts.above && isEl && r.width >= 200) { m.style.width = m.style.maxWidth = m.style.minWidth = Math.round(r.width) + 'px'; x = r.left; y = Math.max(8, r.top - m.offsetHeight - 6); up = true; }
   m.style.left = Math.round(x) + 'px'; m.style.top = Math.round(y) + 'px';
   const ox = Math.max(0, Math.min(mw, (isEl ? (r.left + r.right) / 2 : r.left) - x));
   m.style.transformOrigin = `${Math.round(ox)}px ${up ? '100%' : '0'}`;
@@ -413,7 +458,7 @@ Object.assign(R, {
   P, ic, folderIc,
   SB_URL, SB_KEY, MISSING, sb, errMsg, fail, q, authHeaders, FN, api, mailApi, ApiError,
   S, DEF, saveLocal, themeOf, applyTheme, toast, menu: { open: openMenu, close: closeMenu, drop: dropMenus, get el() { return menuEl; } },
-  openMenu, closeMenu, dropMenus, layers, openDialog, confirmDialog, tog, seg, emptyHtml, meAv, saveSettingsRow,
+  openMenu, closeMenu, dropMenus, layers, openDialog, confirmDialog, tog, seg, emptyHtml, meAv, provLogo, saveSettingsRow,
   sharedName, sharedAvatar, applyProfile, applyAccountProfile, startProfileSync, stopProfileSync, setAvatar, removeAvatar, pickFile,
 });
 })();

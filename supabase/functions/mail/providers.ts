@@ -80,6 +80,7 @@ export const gmailLabels = (t: string) => gget(t, '/labels')
 export const gmailList = (t: string, q: string, pageToken?: string) => gget(t, `/messages?maxResults=100&q=${encodeURIComponent(q)}${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`)
 const META_HEADERS = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Date', 'Message-ID', 'In-Reply-To', 'References', 'Content-Type', 'List-Unsubscribe', 'List-Unsubscribe-Post']
 export const gmailMeta = (t: string, id: string) => gget(t, `/messages/${id}?format=metadata&${META_HEADERS.map((h) => 'metadataHeaders=' + h).join('&')}`)
+export const gmailAuthMeta = (t: string, id: string) => gget(t, `/messages/${id}?format=metadata&metadataHeaders=Authentication-Results`)
 export const gmailFull = (t: string, id: string) => gget(t, `/messages/${id}?format=full`)
 export const gmailAttachment = (t: string, mid: string, aid: string) => gget(t, `/messages/${mid}/attachments/${aid}`)
 export const gmailHistory = (t: string, start: string, pageToken?: string) => gget(t, `/history?startHistoryId=${start}&maxResults=500&historyTypes=messageAdded&historyTypes=messageDeleted&historyTypes=labelAdded&historyTypes=labelRemoved${pageToken ? '&pageToken=' + pageToken : ''}`)
@@ -134,10 +135,14 @@ export function gmailRow(m: any) {
 // Walks a Gmail full payload: the best HTML and text bodies, attachments, inline images, calendar invites.
 type Part = { mimeType?: string; filename?: string; headers?: { name: string; value: string }[]; body?: { data?: string; attachmentId?: string; size?: number }; parts?: Part[] }
 const charsetOf = (h: Part['headers']) => (hdr(h, 'Content-Type').match(/charset="?([^";]+)"?/i) || [])[1] || 'utf-8'
+export function decodeBytes(bytes: Uint8Array, charset: string) {
+  // Valid UTF-8 is UTF-8, whatever the header claims: decoding it as Latin-1 is what turns spaces into "Â".
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { /* not UTF-8 */ }
+  try { return new TextDecoder(charset === 'utf-8' ? 'windows-1252' : charset).decode(bytes) } catch { return new TextDecoder().decode(bytes) }
+}
 function decodePart(p: Part) {
   if (!p.body?.data) return ''
-  const bytes = fromB64url(p.body.data)
-  try { return new TextDecoder(charsetOf(p.headers)).decode(bytes) } catch { return new TextDecoder().decode(bytes) }
+  return decodeBytes(fromB64url(p.body.data), charsetOf(p.headers).toLowerCase())
 }
 export function gmailWalk(payload: Part) {
   let html = '', text = '', ics = ''

@@ -401,18 +401,47 @@ R.listNotes = () => {
 };
 
 // ---------- Contacts view ----------
-const CX = { q: '', sel: null };
+const CX = { q: '', sel: null, auto: false };
+// Automated senders are hidden until asked for; companies are listed apart from people.
+const AUTO_RE = /^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|mailer(-daemon)?|bounce|auto(mated)?|updates?|news(letter)?)([+._-]|@)|no-?reply|[._-]noreply@/i;
+const BIZ_RE = /^(info|hello|team|support|help|billing|sales|marketing|contact|service|accounts?|orders?|receipts?|security|feedback|store|shop|careers|jobs|admin|trips|track)([+._-]|@)/i;
+const FREE_RE = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\./i;
+const nameOf = (x) => x.custom_name || x.name || x.email;
+const isAuto = (x) => !x.custom_name && AUTO_RE.test(x.email);
+const isCompany = (x) => !FREE_RE.test(x.email) && (AUTO_RE.test(x.email) || BIZ_RE.test(x.email) || !!R.brandOf(x.email));
+// One row per person or company: the same company name at the same domain is one entry, with its other addresses.
+function entries(list) {
+  const map = new Map();
+  for (const x of [...list].sort((a, b) => (b.messages || 0) - (a.messages || 0))) {
+    const key = isCompany(x) ? nameOf(x).toLowerCase() + '|' + x.email.split('@')[1].split('.').slice(-2).join('.') : x.email.toLowerCase();
+    const e = map.get(key);
+    if (e) { e.more.push(x.email); e.messages += x.messages || 0; } else map.set(key, { x, more: [], messages: x.messages || 0, company: isCompany(x) });
+  }
+  return [...map.values()].sort((a, b) => nameOf(a.x).localeCompare(nameOf(b.x), undefined, { sensitivity: 'base' }));
+}
+const tick = (email) => { const b = R.brandOf(email); return b && b.verified ? `<span class="vtick" title="Verified sender: ${esc(b.domain)}">${ic('check', 'xs')}</span>` : ''; };
 async function contactsView(c) {
   R.title = 'Contacts';
-  R.renderToolbar('Contacts', `<button class="btn sm outline" data-cx="new">${ic('plus', 'sm')}New contact</button>`, { q: CX.q, ph: 'Search contacts', onSearch: (v) => { CX.q = v.trim().toLowerCase(); draw(); }, sub: S.contacts ? String(S.contacts.length) : '' });
+  const acct = S.accounts.find((a) => a.id === (R.MAIL && R.MAIL.account));
+  R.renderToolbar('Contacts', `<button class="btn sm outline" data-cx="new">${ic('plus', 'sm')}<span>New contact</span></button>`, { q: CX.q, ph: 'Search contacts', onSearch: (v) => { CX.q = v.trim().toLowerCase(); draw(); }, sub: acct ? acct.email : S.accounts.length > 1 ? 'All accounts' : '' });
   const skel = () => Array.from({ length: 8 }, () => `<div class="cx-row"><span class="av s36 sk"></span><span class="t"><span class="sk sk-line" style="width:50%"></span></span></div>`).join('');
-  c.innerHTML = `<div class="cx"><div class="cx-list"><div class="cx-scroll">${skel()}</div></div><div class="cx-detail"></div></div>`;
-  await loadContacts();
+  c.innerHTML = `<div class="cx"><div class="cx-list"><div class="cx-scroll" aria-label="Loading contacts">${skel()}</div></div><div class="cx-detail"></div></div>`;
+  let only = null;
+  const [, emails] = await Promise.all([loadContacts(), acct && R.D.accountEmails && R.P4 ? R.D.accountEmails(acct.id).catch(() => null) : null]);
+  if (emails) only = new Set(emails);
   const draw = () => {
     if (R.route.name !== 'contacts') return;
-    const list = (S.contacts || []).filter((x) => !CX.q || (x.email + ' ' + (x.custom_name || '') + ' ' + (x.name || '')).toLowerCase().includes(CX.q)).sort((a, b) => (b.messages || 0) - (a.messages || 0));
+    const all = (S.contacts || []).filter((x) => !only || only.has(x.email));
+    const match = all.filter((x) => !CX.q || (x.email + ' ' + (x.custom_name || '') + ' ' + (x.name || '')).toLowerCase().includes(CX.q));
+    const hidden = match.filter(isAuto).length;
+    const list = entries(CX.auto || CX.q ? match : match.filter((x) => !isAuto(x)));
     const box = c.querySelector('.cx-scroll'); if (!box) return;
-    box.innerHTML = list.length ? list.map((x) => `<button class="cx-row ${CX.sel === x.email ? 'sel' : ''}" data-cx-open="${esc(x.email)}">${R.personAv(x.custom_name || x.name, x.email, 's36')}<span class="t"><b>${esc(x.custom_name || x.name || x.email)}</b><span>${esc(x.email)}</span></span><span class="n">${x.messages || ''}</span></button>`).join('') : `<div class="mx-empty">${R.emptyHtml('contact', CX.q ? 'No matches' : 'No contacts yet', CX.q ? 'Try another name or address.' : 'People you email with appear here, with the names their providers send.')}</div>`;
+    box.removeAttribute('aria-label');
+    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(nameOf(e.x), e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(nameOf(e.x))}</b>${tick(e.x.email)}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` +${e.more.length}` : ''}</span></span></button>`;
+    const group = (title, xs) => xs.length ? `<div class="grp">${title} <span>${xs.length}</span></div>${xs.map(rowOf).join('')}` : '';
+    box.innerHTML = (list.length ? group('People', list.filter((e) => !e.company)) + group('Companies', list.filter((e) => e.company))
+      : `<div class="mx-empty">${R.emptyHtml('contact', CX.q ? 'No matches' : 'No contacts yet', CX.q ? 'Try another name or address.' : 'People you email with appear here, with the names their providers send.')}</div>`)
+      + (hidden && !CX.q ? `<button class="cx-auto" data-cx="auto">${CX.auto ? 'Hide' : 'Show'} ${hidden} automated sender${hidden === 1 ? '' : 's'}</button>` : '');
     c.querySelector('.cx').classList.toggle('open', !!CX.sel);
     detail();
   };
@@ -420,11 +449,12 @@ async function contactsView(c) {
     const box = c.querySelector('.cx-detail'); const x = (S.contacts || []).find((y) => y.email === CX.sel);
     if (!x) { box.innerHTML = `<div class="rd-empty" style="height:100%">${R.emptyHtml('contact', 'Choose a contact', 'See their recent conversations, rename them, or write to them.')}</div>`; return; }
     const nm = x.custom_name || x.name || x.email;
-    box.innerHTML = `<div class="cx-card"><button class="icon-btn rd-back" data-cx="back" aria-label="Back" style="display:none">${ic('chevL')}</button><div class="cx-top">${R.personAv(nm, x.email, 's56')}<div><h2>${esc(nm)}</h2><div class="em">${esc(x.email)}${x.custom_name && x.name && x.name !== x.custom_name ? ` · their name: ${esc(x.name)}` : ''}</div></div></div>
+    box.innerHTML = `<div class="cx-card"><button class="icon-btn rd-back" data-cx="back" aria-label="Back" style="display:none">${ic('chevL')}</button><div class="cx-top">${R.personAv(nm, x.email, 's56')}<div><h2>${esc(nm)}${tick(x.email)}</h2><div class="em">${esc(x.email)}${x.custom_name && x.name && x.name !== x.custom_name ? ` · their name: ${esc(x.name)}` : ''}</div></div></div>
       <div class="cx-acts"><button class="btn primary sm" data-cx="write">${ic('pen', 'sm')}Write</button><button class="btn outline sm" data-cx="rename">${ic('pencil', 'sm')}Rename</button>${R.P3 ? `<button class="btn outline sm" data-cx="merge">${ic('people', 'sm')}Merge with…</button>` : ''}<button class="btn ghost sm" data-cx="search">${ic('search', 'sm')}All mail</button></div>
       <div class="cx-sec">Recent conversations</div><div data-cx-threads>${Array.from({ length: 4 }, () => '<div class="cx-th"><span class="sk sk-line" style="width:70%"></span></div>').join('')}</div></div>`;
     try {
-      const rows = R.demo ? R.MAIL.list.filter((m) => m.from_email === x.email || (m.to_addrs || []).some((t) => t.email === x.email)).slice(0, 12) : await q(sb.from('mail_messages').select('id,subject,received_at,folder,from_email').or(`from_email.eq.${x.email},to_addrs.cs.${JSON.stringify([{ email: x.email }])}`).neq('folder', 'trash').order('received_at', { ascending: false }).limit(12));
+      const inAcct = (qy) => (acct ? qy.eq('account_id', acct.id) : qy);
+      const rows = R.demo ? R.MAIL.list.filter((m) => m.from_email === x.email || (m.to_addrs || []).some((t) => t.email === x.email)).slice(0, 12) : await q(inAcct(sb.from('mail_messages').select('id,subject,received_at,folder,from_email')).or(`from_email.eq.${x.email},to_addrs.cs.${JSON.stringify([{ email: x.email }])}`).neq('folder', 'trash').order('received_at', { ascending: false }).limit(12));
       const tb = box.querySelector('[data-cx-threads]'); if (!tb) return;
       tb.innerHTML = rows.length ? rows.map((m) => `<button class="cx-th" data-cx-msg="${m.id}" data-folder="${m.folder}">${ic(m.folder === 'sent' ? 'send' : 'mail', 'sm')}<span class="s">${esc(m.subject || '(no subject)')}</span><time>${esc(R.when(m.received_at))}</time></button>`).join('') : '<p class="muted" style="font-size:13px">No conversations in the last 60 days.</p>';
     } catch (e) { const tb = box.querySelector('[data-cx-threads]'); if (tb) tb.innerHTML = `<p class="muted">${esc(errMsg(e))}</p>`; }
@@ -435,10 +465,11 @@ async function contactsView(c) {
     const b = e.target.closest('[data-cx]'); if (!b) return;
     const x = (S.contacts || []).find((y) => y.email === CX.sel);
     const k = b.dataset.cx;
+    if (k === 'auto') { CX.auto = !CX.auto; return draw(); }
     if (k === 'new') return X.addContact('', '');
     if (k === 'back') { CX.sel = null; return draw(); }
     if (k === 'write') return R.compose({ to: [{ name: x.custom_name || x.name || '', email: x.email }] });
-    if (k === 'search') return R.showMail({ folder: 'inbox', account: null, label: null, q: 'from:' + x.email });
+    if (k === 'search') return R.showMail({ folder: 'inbox', account: (R.MAIL || {}).account || null, label: null, q: 'from:' + x.email });
     if (k === 'rename') return openDialog({ title: 'Rename contact', body: `<div class="field"><label for="rn">Name in Letter</label><input class="inp" id="rn" value="${esc(x.custom_name || x.name || '')}"></div><p class="dlg-note">${x.name ? `Their provider calls them “${esc(x.name)}”. ` : ''}Leave empty to use the provider’s name.</p>`, foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Save</button>',
       onMount: (dl, close) => { dl.querySelector('[data-ok]').onclick = async () => { const v = dl.querySelector('#rn').value.trim(); try { if (R.P3 && !R.demo) await R.D.saveContact({ email: x.email, custom_name: v || null }); x.custom_name = v || null; close(); S.contactMap[x.email] = x; draw(); toast('Contact renamed'); } catch (er) { fail(er, 'Couldn’t rename'); } }; } });
     if (k === 'merge') return openMenu(b, (S.contacts || []).filter((y) => y.email !== x.email).slice(0, 200).map((y) => ({ label: y.custom_name || y.name || y.email, sub: y.email, run: async () => { try { if (!R.demo) { await q(sb.from('mail_contacts').update({ merged_into: x.id }).eq('id', y.id)); await R.D.saveContact({ email: x.email, messages: (x.messages || 0) + (y.messages || 0) }); } await loadContacts(); draw(); toast(`Merged ${y.email} into ${x.custom_name || x.name || x.email}`, async () => { await q(sb.from('mail_contacts').update({ merged_into: null }).eq('id', y.id)); await loadContacts(); draw(); }); } catch (er) { fail(er, 'Couldn’t merge'); } } })), { filter: 'Find a contact…' });

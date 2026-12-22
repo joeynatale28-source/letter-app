@@ -66,6 +66,8 @@ const OLDER = [
   msg('a3', 'o3', 210 * D, ['Sam Ortiz', 'sam.ortiz@mail.example'], 'Invoice question', 'Quick one: which invoice number should I put on the reimbursement form?', { read: true, folder: 'archive' }),
 ];
 if (EMPTY_STATE) rows.length = 0;
+// Sender checks: everything passes except the two scams. Sample logos are plain shapes, not the companies' marks.
+[...rows, ...OLDER].forEach((m) => { m.auth = { dmarc: m.risk ? 'fail' : 'pass', spf: 'pass', dkim: 'pass', domain: (m.from_email.split('@')[1] || '') }; });
 const BODIES = Object.fromEntries([...rows, ...OLDER].map((m) => [m.id, { html: m.body || P(m.snippet), text: '', attachments: m.attachments }]));
 [...rows, ...OLDER].forEach((m) => { delete m.body; });
 const nowIso = () => new Date().toISOString();
@@ -163,12 +165,24 @@ R.demoApi = async (path, b) => {
   if (b.action === 'triage') return { triaged: 0, moved: 0 };
   return baseApi(path, b);
 };
+const mark = (bg, ch) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="${bg}"/><text x="32" y="43" font-family="Arial" font-size="32" font-weight="700" text-anchor="middle" fill="#fff">${ch}</text></svg>`);
+const DOMAINS = [['northwind.example', '#1f4fa3', '✈', true], ['github.example', '#24292f', 'G', true], ['figma.example', '#7b4bd6', 'F', true], ['coastbank.example', '#0f766e', '◆', true], ['bloomco.example', '#c2557a', '✿', false]]
+  .map(([domain, bg, ch, official]) => ({ domain, official, logo: mark(bg, ch), logo_source: 'icon' }));
+const live = (m) => visibleInbox(m) && !m.is_read;
 Object.assign(R.D, {
+  async p4() { return true; },
+  async domains() { return DOMAINS; },
+  async counts() {
+    return Object.fromEntries(accounts.map((a) => { const x = rows.filter((m) => m.account_id === a.id), n = (f) => x.filter(f).length, cat = (m) => (m.category === 'social' ? 'updates' : m.category || 'primary');
+      return [a.id, { inbox: n(live), primary: n((m) => live(m) && cat(m) === 'primary'), updates: n((m) => live(m) && cat(m) === 'updates'), promotions: n((m) => live(m) && cat(m) === 'promotions'),
+        starred: n((m) => m.is_starred && m.folder !== 'trash' && m.folder !== 'spam'), snoozed: n((m) => m.snoozed_until > nowIso()), spam: n((m) => m.folder === 'spam' && !m.is_read), trash: n((m) => m.folder === 'trash' && !m.is_read) }]; }));
+  },
+  async accountEmails(id) { return rows.filter((m) => m.account_id === id).flatMap((m) => [m.from_email, ...(m.folder === 'sent' ? m.to_addrs.map((x) => x.email) : [])]); },
   async p3() { return true; },
   async letterDrafts() { return drafts.filter((d) => d.status !== 'sent').map((d) => ({ ...d })); },
   async saveDraft(d) { await new Promise((r) => setTimeout(r, 120)); let x = d.id && drafts.find((y) => y.id === d.id); if (!x) { x = { id: uid(), status: 'draft', source: 'user', attachments: [] }; drafts.unshift(x); } Object.assign(x, d, { id: x.id, updated_at: nowIso() }); return { ...x }; },
   async deleteDraft(id) { const i = drafts.findIndex((d) => d.id === id); if (i >= 0) drafts.splice(i, 1); },
-  async drafts() { return drafts.filter((d) => ['draft', 'scheduled', 'failed'].includes(d.status)).length; },
+  async drafts(id) { return drafts.filter((d) => ['draft', 'scheduled', 'failed'].includes(d.status) && (!id || d.account_id === id)).length; },
   async senders() { return senders.map((x) => ({ ...x })); },
   async rules() { return rules.map((x) => ({ ...x })); },
   async saveRule(r) { let x = r.id && rules.find((y) => y.id === r.id); if (!x) { x = { id: uid(), enabled: true, hits: 0, created_by: 'user', created_at: nowIso() }; rules.push(x); } Object.assign(x, r, { id: x.id }); return { ...x }; },

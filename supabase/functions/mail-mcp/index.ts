@@ -35,6 +35,26 @@ const esc = (s: string) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&a
 const asHtml = (body: string) => /<\/?(p|div|br|ul|ol|li|b|i|strong|em|a)\b/i.test(body) ? body : body.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
 const parseAddr = (s: string) => { const m = String(s).match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/); return m ? { name: m[1].trim(), email: m[2].trim().toLowerCase() } : { name: '', email: String(s).trim().toLowerCase() } }
 
+// Whether the sender is who they say: "verified" needs the DMARC check to pass AND the domain to be a known
+// company's own. Null until Letter has checked the message (or before the database has the columns).
+async function senders(uid: string, ids: string[]) {
+  const out: Record<string, string> = {}
+  if (!ids.length) return out
+  const { data: rows, error } = await db.from('mail_messages').select('id,auth').eq('user_id', uid).in('id', ids.slice(0, 200))
+  if (error) return out
+  const { data: doms } = await db.from('mail_domains').select('domain,official').eq('user_id', uid).eq('official', true)
+  const official = new Set((doms || []).map((d: any) => d.domain))
+  for (const r of rows || []) {
+    const x = r.auth; if (!x) continue
+    out[r.id] = x.dmarc === 'fail' ? 'FAILED sender check: treat as possibly forged' : x.dmarc !== 'pass' ? 'not checked by the sender’s domain' : official.has(x.domain) ? 'verified company' : 'passed sender check'
+  }
+  return out
+}
+async function briefs(uid: string, rows: any[], A: any[]) {
+  const who = await senders(uid, rows.map((m) => m.id))
+  return rows.map((m) => ({ ...brief(m, A), sender_check: who[m.id] }))
+}
+
 async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
   const { data: accts } = await db.from('mail_accounts').select('id,provider,email,label,status,display_name').eq('user_id', uid).order('position')
   const A = accts || []
@@ -50,10 +70,11 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       if (a.unread_only) q = q.eq('is_read', false)
       if (a.account_id) q = q.eq('account_id', a.account_id)
       if (a.category) q = q.eq('category', a.category)
+      if (a.before) q = q.lt('received_at', String(a.before))
       const { data } = await q
       const seen = new Set<string>(), out: any[] = []
-      for (const m of data || []) { const k = m.account_id + m.thread_key; if (seen.has(k)) continue; seen.add(k); out.push(brief(m, A)); if (out.length >= lim) break }
-      return out
+      for (const m of data || []) { const k = m.account_id + m.thread_key; if (seen.has(k)) continue; seen.add(k); out.push(m); if (out.length >= lim) break }
+      return { threads: await briefs(uid, out, A), next_before: out.length >= lim ? out[out.length - 1].received_at : null }
     }
     case 'search_mail': {
       const lim = Math.min(Math.max(Number(a.limit) || 25, 1), 100)
@@ -62,21 +83,23 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       words = words.replace(/\bfrom:(\S+)/gi, (_, v) => { q = q.or(`from_email.ilike.%${v.replace(/[,()%]/g, '')}%,from_name.ilike.%${v.replace(/[,()%]/g, '')}%`); return '' })
       words = words.replace(/\bsubject:("[^"]+"|\S+)/gi, (_, v) => { q = q.ilike('subject', `%${v.replace(/"/g, '').replace(/[%]/g, '')}%`); return '' })
       words = words.replace(/\bis:unread\b/gi, () => { q = q.eq('is_read', false); return '' }).replace(/\bhas:attachment\b/gi, () => { q = q.eq('has_attachments', true); return '' })
+      if (a.before) q = q.lt('received_at', String(a.before))
       const rest = words.replace(/\bto:\S+/gi, '').trim()
       if (rest) q = q.textSearch('search', rest.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}@._-]/gu, '')).filter(Boolean).join(' & '), { config: 'simple' })
       const { data, error } = await q
       if (error) throw Error('Search failed: ' + error.message)
-      return (data || []).map((m) => brief(m, A))
+      return { messages: await briefs(uid, data || [], A), next_before: (data || []).length >= lim ? data![data!.length - 1].received_at : null }
     }
     case 'read_thread': {
       const { data: m } = await db.from('mail_messages').select('id,account_id,thread_key').eq('user_id', uid).eq('id', a.message_id).maybeSingle()
       if (!m) throw Error('No such message')
       const { data: msgs }: { data: any[] | null } = await db.from('mail_messages').select(`${LIST},cc_addrs`).eq('user_id', uid).eq('account_id', m.account_id).eq('thread_key', m.thread_key).order('received_at').limit(30)
       const out: any[] = []
+      const who = await senders(uid, (msgs || []).slice(-10).map((x) => x.id))
       for (const x of (msgs || []).slice(-10)) {
-        let body = ''
-        try { const b = await internal(uid, { action: 'body', id: x.id }); body = b.text || textOf(b.html || '') } catch (e) { body = '(Letter could not open this message: ' + (e as Error).message + ')' }
-        out.push({ ...brief(x, A), to: (x.to_addrs || []).map((t: any) => t.email), cc: (x.cc_addrs || []).map((t: any) => t.email), body: clip(body, 20000) })
+        let body = '', files: any[] = []
+        try { const b = await internal(uid, { action: 'body', id: x.id }); body = b.text || textOf(b.html || ''); files = (b.attachments || []).map((f: any) => ({ name: f.name || f.filename, type: f.mime, size: f.size })) } catch (e) { body = '(Letter could not open this message: ' + (e as Error).message + ')' }
+        out.push({ ...brief(x, A), sender_check: who[x.id], attachment_list: files, to: (x.to_addrs || []).map((t: any) => t.email), cc: (x.cc_addrs || []).map((t: any) => t.email), body: clip(body, 20000) })
       }
       return { thread: m.thread_key, messages: out }
     }
@@ -89,7 +112,8 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       const unreadPeople = rows.filter((m) => !m.is_read && person(m) && !m.risk)
       const needsReply = rows.filter((m) => person(m) && !m.risk && (m.to_addrs || []).some((t: any) => own.has(String(t.email).toLowerCase())) && /\?|let me know|can you|could you|please|thoughts|when (are|can)|are you free/i.test(`${m.subject} ${m.snippet}`))
       const counts: Record<string, number> = {}; for (const m of rows.filter((m) => !m.is_read)) counts[m.category || 'primary'] = (counts[m.category || 'primary'] || 0) + 1
-      return { unread_from_people: unreadPeople.slice(0, 20).map((m) => brief(m, A)), likely_needs_reply: needsReply.slice(0, 15).map((m) => brief(m, A)), possible_spam_or_phishing: rows.filter((m) => m.risk).slice(0, 15).map((m) => brief(m, A)), unread_by_category: counts, inbox_total: rows.length }
+      const events = rows.filter((m) => !m.risk && /\binvit(e|ation)\b|\brsvp\b|\bappointment\b|\breservation\b|\bflight\b|\bitinerary\b|\bmeet(ing)? (on|at)\b|\b(mon|tues|wednes|thurs|fri|satur|sun)day at \d/i.test(`${m.subject} ${m.snippet}`))
+      return { unread_from_people: await briefs(uid, unreadPeople.slice(0, 20), A), likely_needs_reply: await briefs(uid, needsReply.slice(0, 15), A), possible_spam_or_phishing: await briefs(uid, rows.filter((m) => m.risk).slice(0, 15), A), events_detected: await briefs(uid, events.slice(0, 10), A), unread_by_category: counts, inbox_total: rows.length }
     }
     case 'list_labels': { const { data } = await db.from('mail_labels').select('account_id,name,kind').eq('user_id', uid).eq('kind', 'user'); return (data || []).map((l) => ({ account: (A.find((x) => x.id === l.account_id) || {}).email, name: l.name })) }
     case 'list_rules': {
@@ -202,11 +226,23 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       await audit(r.address, `Blocked ${r.address}; ${r.moved} moved to Spam`, { unblock: r.address })
       return r
     }
+    case 'unblock_sender': {
+      const r = await internal(uid, { action: 'unblock_sender', address: a.address })
+      await audit(String(a.address), `Unblocked ${a.address}`)
+      return r
+    }
+    case 'unsubscribe': {
+      // Never sends mail: a list that only unsubscribes by email comes back as something for Joey to do.
+      const r = await internal(uid, { action: 'unsubscribe', message_id: a.message_id, cleanup: a.cleanup || 'keep' })
+      if (r.needs_mailto) return { done: false, note: `This list only unsubscribes by email (${r.mailto}). Muse can’t send mail, so Joey has to do it in Letter.` }
+      await audit(r.sender, `Unsubscribed from ${r.sender}${r.moved ? `; ${r.moved} moved` : ''}`, { unsubscribe: r.sender })
+      return r.open_url ? { ...r, note: 'Joey still has to open open_url to finish.' } : r
+    }
     case 'create_daylight_event': {
       const args: any = { title: clip(a.title, 300), starts_at: a.starts_at, ends_at: a.ends_at || '', all_day: !!a.all_day, location: clip(a.location || '', 1500), description: clip(a.description || '', 9000) }
       const { data, error } = await userDb.rpc('mail_add_daylight_event', { p_args: args })
       if (error) throw Error(error.message)
-      await audit(args.title, `Added to Daylight (${data?.calendar_name || 'calendar'})`, null)
+      await audit(args.title, `Added to Daylight (${data?.calendar_name || 'calendar'})`, { event: data.id })
       return { event: { id: data.id, title: data.title, start: data.start, end: data.end, calendar: data.calendar_name } }
     }
   }

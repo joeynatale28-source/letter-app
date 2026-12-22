@@ -40,8 +40,8 @@ R.connectAccount = async (provider, reconnectId) => {
     } });
 };
 R.addAccountDialog = () => openDialog({ title: 'Add an account', cls: 'pick-dlg',
-  body: `<div class="pick-prov"><button class="prov" data-p="gmail"><span class="prov-ic g">${ic('mail')}</span><span><b>Gmail</b><small>Personal Gmail or Google Workspace</small></span>${ic('chevR', 'sm')}</button>
-    <button class="prov" data-p="outlook"><span class="prov-ic o">${ic('mail')}</span><span><b>Outlook</b><small>Outlook.com, Hotmail, Live, work or school</small></span>${ic('chevR', 'sm')}</button></div>`,
+  body: `<div class="pick-prov"><button class="prov" data-p="gmail"><span class="prov-ic">${R.provLogo('gmail')}</span><span><b>Gmail</b><small>Personal Gmail or Google Workspace</small></span>${ic('chevR', 'sm')}</button>
+    <button class="prov" data-p="outlook"><span class="prov-ic">${R.provLogo('outlook')}</span><span><b>Outlook</b><small>Outlook.com, Hotmail, Live, work or school</small></span>${ic('chevR', 'sm')}</button></div>`,
   onMount: (d, close) => { $$('[data-p]', d).forEach((b) => { b.onclick = () => { close(); setTimeout(() => R.connectAccount(b.dataset.p), 180); }; }); } });
 
 // ---------- Settings ----------
@@ -76,12 +76,12 @@ R.applyDensity = applyDensity;
 function acctCard(a) {
   const bad = a.status !== 'active' || R.isStale(a);
   return `<div class="set-group acct-card" data-acct="${a.id}">
-    <div class="set-row acct-head"><span class="prov-ic sm ${a.provider === 'gmail' ? 'g' : 'o'}">${ic('mail', 'sm')}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a.provider)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
+    <div class="set-row acct-head"><span class="prov-ic sm">${R.provLogo(a.provider)}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a.provider)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
       ${a.status === 'reauth' ? `<button class="btn sm primary" data-s="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm outline" data-s="sync" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>
     ${bad ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('warn', 'sm')}</span><div class="k"><span>${esc(R.acctProblem(a))}${a.last_error && a.status !== 'reauth' ? ' · ' + esc(a.last_error) : ''}</span></div></div>` : ''}
     <div class="set-row"><div class="k"><b>Name in Letter</b><span>Shown in the sidebar instead of the address</span></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || '')}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
-    <div class="set-row"><div class="k"><b>Color</b><span>The dot on this account’s mail</span></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}"></button>`).join('')}</div></div>
-    <div class="set-row"><div class="k"><b>Remove from Letter</b><span>Signs Letter out of this account and deletes Letter’s copy of its mail. Nothing changes in ${provName(a.provider)}.</span></div><button class="btn sm danger" data-s="remove" data-id="${a.id}">Remove</button></div>
+    <div class="set-row"><div class="k"><b>Color</b><span>The dot on this account’s mail</span></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
+    <div class="set-row"><div class="k"><b>Remove from Letter</b><span>Signs Letter out of this account and deletes Letter’s copy of its mail. Nothing changes in ${provName(a.provider)}.</span></div><button class="link subtle-danger" data-s="remove" data-id="${a.id}">Remove</button></div>
   </div>`;
 }
 const tc = (v) => v === 'system' ? `<div class="tc system"><div class="tc light"><div class="tc-s"><i class="a"></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i></div></div><div class="tc dark"><div class="tc-s"><i class="a"></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i></div></div></div>` : `<div class="tc ${v}"><div class="tc-s"><i class="a"></i><i></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i><i class="r"></i></div></div>`;
@@ -91,22 +91,22 @@ const reload = (k) => { delete LOAD[k]; draw(); };
 const loading = (k, fn) => { if (!LOAD[k]) { need(k, fn).then(() => SET && draw()); return '<div class="list-ed"><div class="empty"><span class="spin sm"></span></div></div>'; } return null; };
 const p3Note = '<div class="set-group"><div class="set-row"><span class="n-ic" style="color:var(--warn)">' + ic('info', 'sm') + '</span><div class="k"><b>Waiting for the server update</b><span>This turns on once Letter’s December database update is applied in Supabase.</span></div></div></div>';
 const MCP_URL = () => `${R.SB_URL}/functions/v1/mail-mcp`;
-const SCOPES = [['can_read', 'Read', 'List, search and read conversations'], ['can_triage', 'Triage', 'Archive, mark read, star, snooze, label, spam'], ['can_draft', 'Draft', 'Write drafts for you to review and send'], ['can_organize', 'Organize', 'Rules, block senders, Daylight events']];
+const SCOPES = [['can_read', 'Read', 'List, search and read conversations'], ['can_triage', 'Triage', 'Archive, mark read, star, snooze, label, spam'], ['can_draft', 'Draft', 'Write drafts for you to review and send'], ['can_organize', 'Organize', 'Rules, block and unsubscribe senders, Daylight events']];
 const scopeOn = (g, k) => k === 'can_read' ? !!g.can_read : !!(g[k] ?? g.can_write);
 const SEC = {
   general: () => `<h2>Profile</h2><p class="lede">One account for Letter, Daylight, Shelf and Recall. Changes show up in all four.</p>
-    <div class="set-group"><div class="set-row">${R.meAv('s56')}<div class="k"><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></div>
+    <div class="set-group"><div class="set-group-title">Profile</div><div class="set-row">${R.meAv('s56')}<div class="k"><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></div>
       <button class="btn sm outline" data-s="avatar">${S.me.avatarUrl ? 'Change photo' : 'Upload photo'}</button>${S.me.avatarUrl ? '<button class="btn sm ghost" data-s="avatar-remove">Remove</button>' : ''}</div>
       <div class="set-row"><div class="k"><b>Display name</b><span>How you appear across your apps</span></div><input class="inp inline" data-cfg="name" value="${esc(DRAFT.name)}" maxlength="60" aria-label="Display name"></div>
       <div class="set-row"><div class="k"><b>Log out</b><span>Signs you out of Letter on this device</span></div><button class="btn sm outline" data-s="signout">${ic('signout', 'sm')}Log out</button></div></div>`,
   appearance: () => `<h2>Appearance</h2><p class="lede">Theme changes apply right away.</p>
     <div class="theme-cards" role="radiogroup" aria-label="Theme">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="theme-card ${S.cfg.theme === v ? 'on' : ''}" data-seg="theme" data-v="${v}" role="radio" aria-checked="${S.cfg.theme === v}">${tc(v)}<span>${l}</span></button>`).join('')}</div>
-    <div class="set-group">
+    <div class="set-group"><div class="set-group-title">Display</div>
       <div class="set-row"><div class="k"><b>Density</b><span>Comfortable shows a preview line under each subject</span></div>${R.seg('rows', DRAFT.cfg.rows, [['two', 'Comfortable'], ['one', 'Compact']])}</div>
       <div class="set-row"><div class="k"><b>Unread count</b><span>The small number next to Inbox. Hide it if it’s distracting.</span></div>${R.seg('unreadCount', DRAFT.cfg.unreadCount || 'show', [['show', 'Show'], ['hide', 'Hide']])}</div>
       <div class="set-row"><div class="k"><b>Designed emails in dark mode</b><span>Dark keeps newsletters and receipts easy on the eyes. Original shows the sender’s colors on light paper.</span></div>${R.seg('darkMail', DRAFT.cfg.darkMail || 'dark', [['dark', 'Dark'], ['original', 'Original']])}</div></div>`,
   reading: () => `<h2>Inbox & reading</h2><p class="lede">How your inbox is arranged and how conversations open.</p>
-    <div class="set-group">
+    <div class="set-group"><div class="set-group-title">Inbox</div>
       <div class="set-row"><div class="k"><b>Group by category</b><span>Primary, Updates and Promotions tabs at the top of the Inbox</span></div>${R.tog('categories', DRAFT.cfg.categories !== false, R.P3 ? '' : 'disabled')}</div>
       <div class="set-row"><div class="k"><b>Reading pane</b><span>Side by side, or the conversation takes the whole page</span></div>${R.seg('readingPane', DRAFT.cfg.readingPane || 'right', [['right', 'Side by side'], ['off', 'Full page']])}</div>
       <div class="set-row"><div class="k"><b>Mark as read</b><span>When a conversation counts as read</span></div>${R.seg('markRead', DRAFT.cfg.markRead, [['open', 'When opened'], ['manual', 'Only when I say']])}</div></div>
@@ -115,7 +115,7 @@ const SEC = {
       <div class="set-row"><div class="k"><b>After unsubscribing</b><span>What happens to mail you already have from that sender. You can change it each time.</span></div>${R.seg('unsubCleanup', DRAFT.cfg.unsubCleanup || 'trash', [['trash', 'Trash'], ['archive', 'Archive'], ['keep', 'Keep']])}</div></div>`,
   accounts: () => `<h2>Accounts</h2><p class="lede">Gmail and Outlook accounts in your unified inbox. Sign-ins stay encrypted on Letter’s server, never in this browser.</p>
     ${S.accounts.map(acctCard).join('')}
-    <div class="set-group"><div class="set-row"><span class="prov-ic sm g">${ic('mail', 'sm')}</span><div class="k"><b>Add an account</b><span>Gmail, Google Workspace, Outlook.com, work or school</span></div><button class="btn sm outline" data-s="add" data-p="gmail">Gmail</button><button class="btn sm outline" data-s="add" data-p="outlook">Outlook</button></div></div>`,
+    <div class="set-group"><div class="set-row"><span class="prov-ic sm">${ic('plus', 'sm')}</span><div class="k"><b>Add an account</b><span>Gmail, Google Workspace, Outlook.com, work or school</span></div><button class="btn sm outline" data-s="add" data-p="gmail">Gmail</button><button class="btn sm outline" data-s="add" data-p="outlook">Outlook</button></div></div>`,
   labels: () => { const uls = (S.labels || []).filter((l) => l.kind === 'user'); return `<h2>Labels</h2><p class="lede">Gmail labels and Outlook categories. Labels with the same name in different accounts show as one.</p>
     <div class="set-group"><div class="list-ed">${uls.length ? uls.map((l) => { const a = S.accounts.find((x) => x.id === l.account_id) || {}; return `<div class="li"><span class="tag-ic" style="color:${l.color || a.color || 'var(--ink3)'}">${ic('label', 'sm')}</span><div class="t"><b>${esc(l.name)}</b><span>${esc(a.email || '')} · ${a.provider === 'outlook' ? 'Outlook category' : 'Gmail label'}</span></div><button class="btn sm ghost" data-s="label-open" data-id="${l.id}">Show mail</button></div>`; }).join('') : '<div class="empty">No labels yet. Add one from any conversation’s … menu.</div>'}</div></div>`; },
   rules: () => { if (!R.P3) return '<h2>Rules</h2><p class="lede">Sort new mail automatically.</p>' + p3Note; const l = loading('rules', R.D.rules); const rules = LOAD.rules && LOAD.rules.v || [];

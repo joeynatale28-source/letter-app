@@ -12,6 +12,7 @@ import { syncAccount, accessToken, pruneRuns, type Account } from './sync.ts'
 import * as P from './providers.ts'
 import { sendMail, oneClick, parseListUnsub, type Outgoing } from './send.ts'
 import { triage } from './triage.ts'
+import { verify } from './verify.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
 const waitUntil = (p: Promise<unknown>) => { try { EdgeRuntime.waitUntil(p) } catch { /* local */ } }
@@ -38,7 +39,9 @@ async function ownMessage(db: ReturnType<typeof admin>, uid: string, id: string)
 // ---------- Opening a message: body, attachments, inline images ----------
 const INLINE_BUDGET = 3 * 1024 * 1024
 async function body(db: ReturnType<typeof admin>, uid: string, id: string) {
-  const { data: cached } = await db.from('mail_bodies').select('html,text').eq('message_id', id).eq('user_id', uid).maybeSingle()
+  let { data: cached } = await db.from('mail_bodies').select('html,text').eq('message_id', id).eq('user_id', uid).maybeSingle()
+  // A copy saved with the wrong character set is fetched again.
+  if (cached && /Â[\s\u00a0©®·»«]|â€|Ã[©¨¢¼¶±]/.test((cached.html || '') + (cached.text || ''))) cached = null
   const { m, a } = await ownMessage(db, uid, id)
   if (cached) return { html: cached.html, text: cached.text, attachments: m.attachments }
   const token = await accessToken(db, a)
@@ -48,7 +51,7 @@ async function body(db: ReturnType<typeof admin>, uid: string, id: string) {
     const w = P.gmailWalk(full.payload || {})
     html = w.html; text = w.text
     for (const part of w.atts.filter((x: any) => x.bodyPart)) {
-      const d = await P.gmailAttachment(token, m.provider_id, part.id); const s = new TextDecoder().decode(fromB64url(d.data || ''))
+      const d = await P.gmailAttachment(token, m.provider_id, part.id); const s = P.decodeBytes(fromB64url(d.data || ''), 'utf-8')
       if (part.mime === 'text/html' && !html) html = s; else if (!text) text = s
     }
     let used = 0
@@ -359,6 +362,15 @@ async function undoMcp(db: ReturnType<typeof admin>, uid: string, id: string) {
   if (u.draft_prev) await db.from('mail_drafts').update({ subject: u.draft_prev.subject, html: u.draft_prev.html, attachments: u.draft_prev.attachments || [] }).eq('user_id', uid).eq('id', u.draft_prev.id).in('status', ['draft', 'failed'])
   if (u.rule) await db.from('mail_rules').delete().eq('user_id', uid).eq('id', u.rule)
   if (u.unblock) await unblockSender(db, uid, String(u.unblock))
+  if (u.unsubscribe) await undoUnsubscribe(db, uid, String(u.unsubscribe))
+  if (u.event) {
+    // Takes back the one event Muse added to Daylight, leaving the rest of the calendar as it is.
+    const { data: w } = await db.from('workspace_snapshots').select('payload,revision').eq('user_id', uid).maybeSingle()
+    if (!w) throw new HttpError(404, 'no_calendar', 'Daylight has no calendar to remove it from')
+    const events = ((w.payload as any)?.events || []).filter((x: any) => String(x.id) !== String(u.event))
+    const { data: saved, error } = await db.from('workspace_snapshots').update({ payload: { ...(w.payload as any), events }, revision: w.revision + 1, updated_at: new Date().toISOString() }).eq('user_id', uid).eq('revision', w.revision).select('user_id')
+    if (error || !saved?.length) throw new HttpError(409, 'busy', 'Daylight changed just now. Try Undo again.')
+  }
   await db.from('mail_mcp_audit').update({ undone_at: new Date().toISOString() }).eq('id', e.id)
   return { ok: true }
 }
@@ -392,6 +404,7 @@ async function cron(db: ReturnType<typeof admin>) {
     out.push({ id: a.id, ...(await syncAccount(db, a as Account, 'cron', Math.min(40_000, stop - Date.now()))) })
   }
   const sent = await sendDue(db, stop - 3_000)
+  if (Date.now() < stop - 30_000) { try { await verify(db, undefined, Math.min(25_000, stop - 20_000 - Date.now())) } catch (e) { console.error('verify', e) } }
   let tri: any = { triaged: 0 }
   if (Date.now() < stop - 15_000) { try { tri = await triage(db, modifyFor(db)) } catch (e) { console.error('triage', e) } }
   if (Math.random() < 0.05) await pruneRuns(db)
@@ -432,6 +445,8 @@ Deno.serve(async (req) => {
         case 'create_label': return json(await createLabel(db, iu, String(ib.account_id || ''), String(ib.name || '')))
         case 'block_sender': return json(await blockSender(db, iu, ib))
         case 'unblock_sender': return json(await unblockSender(db, iu, String(ib.address || '')))
+        case 'unsubscribe': return json(await unsubscribe(db, iu, { message_id: ib.message_id, cleanup: ib.cleanup, scope: ib.scope, send_mailto: false }))
+        case 'undo_unsubscribe': return json(await undoUnsubscribe(db, iu, String(ib.address || '')))
         case 'not_spam': return json(await notSpam(db, iu, Array.isArray(ib.ids) ? ib.ids.slice(0, 200) : []))
         default: return json({ error: 'bad_action' }, 400)
       }
@@ -449,6 +464,7 @@ Deno.serve(async (req) => {
         const { data } = await q
         const res = await Promise.all((data || []).map((a) => syncAccount(db, a as Account, 'manual', 40_000)))
         try { await triage(db, modifyFor(db), uid, 300) } catch (e) { console.error('triage', e) }
+        waitUntil(verify(db, uid, 60_000).catch((e) => console.error('verify', e)))
         return json({ ok: res.every((r) => r.ok), results: res.map((r) => ({ ok: r.ok, error: r.error, added: r.added, changed: r.changed, removed: r.removed })) })
       }
       case 'body': need('core'); return json(await body(db, uid, String(b.id || '')))
@@ -463,6 +479,7 @@ Deno.serve(async (req) => {
       case 'block_sender': need('core'); return json(await blockSender(db, uid, b))
       case 'unblock_sender': need('core'); return json(await unblockSender(db, uid, String(b.address || '')))
       case 'not_spam': need('core'); return json(await notSpam(db, uid, Array.isArray(b.ids) ? b.ids.slice(0, 200) : []))
+      case 'verify': need('core'); return json(await verify(db, uid, 100_000, 400))
       case 'triage': need('core'); return json(await triage(db, modifyFor(db), uid, 500))
       case 'undo_mcp': need('core'); return json(await undoMcp(db, uid, String(b.id || '')))
       default: return json({ error: 'bad_action', message: 'Unknown action' }, 400)

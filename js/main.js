@@ -67,7 +67,7 @@ function route() {
   R.title = '';
   hit.fn(c, ...m.slice(1));
   renderSide();
-  document.title = (R.title ? R.title + ' · ' : '') + 'Letter';
+  R.updateTitle();
 }
 R.routeNow = route;
 R.rerender = () => { if (S.loaded) { const r = ROUTES.find((x) => x.name === R.route.name); if (r) r.fn($('#content'), ...R.route.params); } };
@@ -81,21 +81,57 @@ function renderToolbar(title, actions = '', opts = {}) {
   tb.classList.add('lx');
   const keep = document.activeElement && document.activeElement.id === 'tb-q';
   const qv = opts.q != null ? opts.q : (R.MAIL ? R.MAIL.q : '');
-  tb.innerHTML = `<button class="icon-btn menu-btn" data-act="side" aria-label="Open navigation">${ic('menu')}</button>
-    <h1 class="tb-title">${esc(title || '')}${opts.sub ? `<small>${esc(opts.sub)}</small>` : ''}</h1>
-    <span class="tb-fill"></span>
-    ${opts.noSearch ? '' : `<label class="tb-search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="${esc(opts.ph || 'Search mail')}" autocomplete="off" spellcheck="false" aria-label="${esc(opts.ph || 'Search mail')}" value="${esc(qv)}"><button type="button" class="x" data-search-x aria-label="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label>`}
-    <div class="tb-group tb-tools">${opts.tools || ''}</div>${actions ? `<div class="tb-group">${actions}</div>` : ''}`;
+  closePop();
+  tb.innerHTML = `<div class="tb-left"><button class="icon-btn menu-btn" data-act="side" aria-label="Open navigation">${ic('menu')}</button>
+    <h1 class="tb-title">${esc(title || '')}${opts.sub ? `<small>${esc(opts.sub)}</small>` : ''}</h1></div>
+    <div class="tb-mid">${opts.noSearch ? '' : `<label class="tb-search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="${esc(opts.ph || 'Search mail')}" autocomplete="off" spellcheck="false" aria-label="${esc(opts.ph || 'Search mail')}" value="${esc(qv)}"><button type="button" class="x" data-search-x aria-label="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label>`}</div>
+    <div class="tb-right">${actions || ''}</div>`;
   const qi = $('#tb-q'); if (!qi) return;
   const qx = tb.querySelector('[data-search-x]'), kb = tb.querySelector('.tb-search kbd');
   let t = 0;
   const onQ = opts.onSearch || ((v) => R.search && R.search(v));
   const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : 240); };
-  qi.oninput = () => setQ(qi.value);
-  qi.onkeydown = (e) => { if (e.key === 'Enter') setQ(qi.value, true); if (e.key === 'Escape') { e.stopPropagation(); if (qi.value) { qi.value = ''; setQ('', true); } else qi.blur(); } if (e.key === 'ArrowDown') { e.preventDefault(); qi.blur(); R.MAIL && (R.MAIL.kb = true); } };
+  qi.oninput = () => { setQ(qi.value); if (opts.popup) openPop(qi, setQ); };
+  if (opts.popup) { qi.onfocus = () => openPop(qi, setQ); qi.onclick = () => openPop(qi, setQ); qi.onblur = () => setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }
+  qi.onkeydown = (e) => {
+    const its = POP ? [...POP.querySelectorAll('[data-pi]')] : [], cur = its.findIndex((x) => x.classList.contains('kb'));
+    const mark = (n) => its.forEach((x, i) => x.classList.toggle('kb', i === n));
+    if (its.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); return mark(e.key === 'ArrowDown' ? (cur + 1) % its.length : (cur <= 0 ? its.length - 1 : cur - 1)); }
+    if (e.key === 'Enter') { if (cur >= 0) { e.preventDefault(); return its[cur].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); } remember(qi.value); closePop(); setQ(qi.value, true); }
+    if (e.key === 'Escape') { e.stopPropagation(); if (POP) return closePop(); if (qi.value) { qi.value = ''; setQ('', true); } else qi.blur(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); qi.blur(); R.MAIL && (R.MAIL.kb = true); }
+  };
   qx.onclick = (e) => { e.preventDefault(); qi.value = ''; setQ('', true); qi.focus(); };
   if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
 }
+// ---------- Search popup: recent searches, one-tap filters, operator hints ----------
+const RECENT = 'letter.recent';
+const recents = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch (e) { return []; } };
+function remember(v) { v = String(v || '').trim(); if (!v) return; try { localStorage.setItem(RECENT, JSON.stringify([v, ...recents().filter((x) => x !== v)].slice(0, 5))); } catch (e) {} }
+let POP = null;
+function closePop() { if (POP) { POP.remove(); POP = null; } }
+function openPop(qi, setQ) {
+  const has = qi.value.trim();
+  const chips = [['From', 'from:'], ['To', 'to:'], ['Subject', 'subject:'], ['Has attachment', 'has:attachment'], ['Unread', 'is:unread'], ['Starred', 'is:starred'], ['Past 7 days', 'newer_than:7d'], ['Past 30 days', 'newer_than:30d']];
+  const rec = recents().filter((x) => x !== has);
+  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accName(a))}</span></button>`).join('') : '';
+  if (!POP) { POP = document.createElement('div'); POP.className = 'spop'; POP.setAttribute('role', 'listbox'); POP.setAttribute('aria-label', 'Search suggestions'); document.body.appendChild(POP); }
+  POP.innerHTML = `${rec.length ? `<div class="mh">Recent</div>${rec.map((x) => `<button class="sp-rec" data-pi data-set="${esc(x)}">${ic('clock', 'sm')}<span>${esc(x)}</span></button>`).join('')}` : ''}
+    <div class="mh">Filters</div><div class="sp-chips">${chips.map(([l, v]) => `<button data-pi data-add="${v}">${l}</button>`).join('')}</div>
+    ${accts ? `<div class="mh">In one account</div><div class="sp-chips">${accts}</div>` : ''}
+    <div class="sp-hint">Also <code>in:spam</code> <code>label:travel</code> <code>before:2026-12-01</code> <code>older_than:1y</code></div>`;
+  const box = qi.closest('.tb-search').getBoundingClientRect();
+  POP.style.left = box.left + 'px'; POP.style.top = box.bottom + 6 + 'px'; POP.style.width = box.width + 'px';
+  POP.onmousedown = (e) => {
+    e.preventDefault(); const b = e.target.closest('[data-pi]'); if (!b) return;
+    if (b.dataset.set != null) { qi.value = b.dataset.set; closePop(); remember(qi.value); return setQ(qi.value, true); }
+    const v = b.dataset.add; qi.value = (qi.value.trim() + ' ' + v).trim(); qi.focus();
+    if (v.endsWith(':')) { qi.setSelectionRange(qi.value.length, qi.value.length); return; }
+    closePop(); remember(qi.value); setQ(qi.value, true);
+  };
+}
+R.closeSearchPop = closePop;
+addEventListener('resize', closePop);
 R.renderToolbar = renderToolbar;
 $('#toolbar').addEventListener('click', (e) => {
   if (!e.target.closest('button, a') || e.target.closest('[data-act], [data-go], [data-back], .search')) return;
@@ -118,6 +154,15 @@ const FOLDERS = R.FOLDERS;
 R.accInitial = (a) => (String(a.label || a.display_name || a.email || '?').replace(/[^\p{L}\p{N}]/gu, '')[0] || '?').toUpperCase();
 R.accName = (a) => a.label && a.label !== S.me.name ? a.label : a.email;
 R.accAv = (a, cls = '') => `<i class="acc-av ${cls}" style="--c:${a.color}" aria-hidden="true">${esc(R.accInitial(a))}</i>`;
+const num = (n) => (n > 999 ? '999+' : String(n));
+// Profile block line: how fresh the mail is, or what needs attention.
+function syncStatus() {
+  if (!S.accounts.length) return '';
+  const bad = S.accounts.filter((a) => a.status !== 'active' || R.isStale(a));
+  if (bad.length) return `<span class="st warn">${bad.length === 1 ? '1 account needs attention' : bad.length + ' accounts need attention'}</span>`;
+  const last = S.accounts.map((a) => a.last_sync_ok_at).filter(Boolean).sort()[0];
+  return `<span class="st">${last ? 'Synced ' + esc(R.fmtAgo(last)) : 'Syncing…'}</span>`;
+}
 function renderSide() {
   const rail = railOn(); document.documentElement.classList.toggle('side-rail', rail);
   const side = $('#side'); side.classList.add('lx');
@@ -126,44 +171,74 @@ function renderSide() {
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
   const showCount = S.cfg.unreadCount !== 'hide';
-  const row = (attrs, icon, label, sel, extra = '') => `<button class="s-row ${sel ? 'sel' : ''}" ${attrs} ${sel ? 'aria-current="page"' : ''} title="${esc(label)}">${icon}<span class="lbl">${esc(label)}</span>${extra}</button>`;
+  const cur = S.accounts.find((a) => a.id === M.account);
+  const scrolled = (side.querySelector('.s-scroll') || {}).scrollTop || 0;
+  const row = (attrs, icon, label, sel, extra = '', tip = label) => `<button class="s-row ${sel ? 'sel' : ''}" ${attrs} ${sel ? 'aria-current="page"' : ''} title="${esc(tip)}">${icon}<span class="lbl">${esc(label)}</span>${extra}</button>`;
+  const WHAT = { inbox: 'unread', starred: 'starred', snoozed: 'snoozed', drafts: 'drafts', spam: 'unread', trash: 'unread' };
   const nav = ([key, label, icon]) => {
-    const sel = curFolder === key && !M.account && !M.label;
-    const n = key === 'inbox' ? (S.counts.inbox || 0) : key === 'drafts' ? (S.counts.drafts || 0) : 0;
-    const cnt = n && (key === 'drafts' || showCount) ? `<span class="s-count" aria-label="${n} ${key === 'inbox' ? 'unread' : 'drafts'}">${n > 999 ? '999+' : n}</span>` : '';
-    return row(`data-go="${key === 'inbox' ? '' : key}"`, ic(icon), label, sel, cnt + (key === 'inbox' && n && showCount ? '<i class="dotc"></i>' : ''));
+    const sel = curFolder === key && !M.label;
+    const n = WHAT[key] ? (S.counts[key] || 0) : 0;
+    const cnt = n && (key !== 'inbox' || showCount) ? `<span class="s-count ${key === 'inbox' ? 'strong' : ''}" aria-label="${n} ${WHAT[key]}">${num(n)}</span>` : '';
+    return row(`data-act="folder" data-f="${key}"`, ic(icon), label, sel, cnt);
   };
-  const sec = (k, title, body, add = '') => `<div class="s-sec ${closed.includes(k) ? 'closed' : ''}" data-sec="${k}"><div class="s-head"><button class="s-tgl" data-act="sec" data-k="${k}" aria-expanded="${!closed.includes(k)}">${esc(title)}<span class="chev">${ic('chevD', 'xs')}</span></button>${add}</div><div class="s-body">${body}</div></div>`;
-  const accts = S.accounts.map((a) => {
-    const sel = onMail && M.account === a.id && !M.label;
-    const warn = a.status !== 'active' || R.isStale(a);
-    return row(`data-act="account" data-id="${a.id}"`, R.accAv(a), R.accName(a), sel, warn ? `<span class="warn-ic" title="${esc(R.acctProblem(a))}">${ic('warn', 'xs')}</span>` : '');
-  }).join('') + (S.accounts.length ? '' : row('data-act="add-account"', ic('plus'), 'Add account', false));
-  const uls = (S.labels || []).filter((l) => l.kind === 'user');
+  const sec = (k, title, body) => `<div class="s-sec ${closed.includes(k) ? 'closed' : ''}" data-sec="${k}"><div class="s-head"><button class="s-tgl" data-act="sec" data-k="${k}" aria-expanded="${!closed.includes(k)}">${esc(title)}<span class="chev">${ic('chevD', 'xs')}</span></button></div><div class="s-body">${body}</div></div>`;
+  const acctRow = (a) => {
+    const sel = onMail && M.account === a.id;
+    const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
+    const domain = a.email.split('@')[1] || '', named = a.label && a.label !== S.me.name;
+    return `<button class="s-row s-acct ${sel ? 'sel' : ''}" data-act="account" data-id="${a.id}" ${sel ? 'aria-current="true"' : ''} title="${esc(a.email)}${warn ? ' · ' + esc(R.acctProblem(a)) : ''}${n ? ' · ' + n + ' unread' : ''}">
+      <span class="s-prov" style="--c:${a.color}">${R.provLogo(a.provider)}<i></i></span>
+      <span class="lbl two"><b>${esc(named ? a.label : a.email.split('@')[0])}</b><span>${esc(named ? a.email : '@' + domain)}</span></span>
+      ${warn ? `<span class="warn-ic">${ic('warn', 'xs')}</span>` : ''}${n && showCount ? `<span class="s-count">${num(n)}</span>` : ''}</button>`;
+  };
+  const accts = (S.accounts.length > 1 ? row('data-act="account" data-id=""', ic('layers'), 'All accounts', onMail && !M.account && M.folder === 'inbox' && !M.label) : '')
+    + S.accounts.map(acctRow).join('') + row('data-act="add-account"', ic('plus'), 'Add account', false).replace('s-row ', 's-row s-addrow ');
+  const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
-  const shown = labelsAll ? byName : byName.slice(0, 8);
+  const shown = labelsAll ? byName : byName.slice(0, 6);
   const labels = shown.map((l) => {
     const sel = onMail && M.label === l.id; const a = S.accounts.find((x) => x.id === l.account_id);
     return row(`data-act="label" data-id="${l.id}"`, `<span class="tag-ic" style="--c:${l.color || (a ? a.color : 'var(--ink3)')}">${ic('label', 'sm')}</span>`, l.name, sel);
-  }).join('') + (byName.length > 8 ? `<button class="s-row s-more" data-act="labels-more">${ic(labelsAll ? 'chevU' : 'chevD', 'sm')}<span class="lbl">${labelsAll ? 'Show fewer' : `Show ${byName.length - 8} more`}</span></button>` : '');
+  }).join('') + (byName.length > 6 ? `<button class="s-row s-more" data-act="labels-more">${ic(labelsAll ? 'chevU' : 'chevD', 'sm')}<span class="lbl">${labelsAll ? 'Show fewer' : `Show ${byName.length - 6} more`}</span></button>` : '')
+    + row('data-act="add-label"', ic('plus'), 'Add label', false).replace('s-row ', 's-row s-addrow ');
   side.innerHTML = `
     <div class="s-top">
       <div class="s-brand">
-        <button class="s-home" data-go="" aria-label="Letter, go to Inbox"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="s-name"><b>Letter</b><span>Unified inbox</span></span></button>
+        <button class="s-home" data-act="account" data-id="" aria-label="Letter, go to the Inbox of every account"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="s-name"><b>Letter</b><span>${esc(cur ? cur.email : S.accounts.length > 1 ? 'All inboxes' : 'Mail')}</span></span></button>
         <button class="icon-btn sm s-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" data-tip="Collapse sidebar">${ic('sidebar', 'sm')}</button>
       </div>
+      <button class="icon-btn s-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('sidebar')}</button>
       <button class="s-compose" data-act="compose" title="Compose (c)">${ic('plus', 'sm')}<span>Compose</span></button>
     </div>
     <nav class="s-scroll" aria-label="Mailboxes">
       <div class="s-mail">${FOLDERS.map(nav).join('')}</div>
-      ${row('data-go="contacts"', ic('contact'), 'Contacts', R.route.name === 'contacts' && !setOpen)}
-      ${sec('accounts', 'Accounts', accts, `<button class="icon-btn s-add" data-act="add-account" aria-label="Add account" title="Add account">${ic('plus', 'xs')}</button>`)}
-      ${labels ? `<div class="s-labels">${sec('labels', 'Labels', labels)}</div>` : ''}
+      ${sec('accounts', 'Accounts', accts)}
+      <div class="s-labels">${sec('labels', 'Labels', labels)}</div>
     </nav>
+    <div class="s-contacts">${row('data-go="contacts"', ic('contact'), 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
     <div class="s-bottom">
-      <button class="s-row s-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('sidebar')}<span class="lbl">Expand</span></button>
-      <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}">${R.meAv('s32')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span>${esc(S.me.email)}</span>` : ''}</span><span class="updown">${ic('updown', 'sm')}</span></button>
+      <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}" title="${esc(S.me.email)}">${R.meAv('s36')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span class="em">${esc(S.me.email)}</span>` : ''}${syncStatus()}</span><span class="updown">${ic('updown', 'sm')}</span></button>
     </div>`;
+  side.querySelector('.s-scroll').scrollTop = scrolled;
+  R.updateTitle();
+}
+// A label made from the sidebar is created in the chosen account, or in each of them.
+function newLabelDialog() {
+  const M = R.MAIL || {};
+  openDialog({ title: 'Add label',
+    body: `<div class="field"><label for="al-n">Name</label><input class="inp" id="al-n" maxlength="100" autocomplete="off"></div><div class="field"><span class="lab">Create in</span>${S.accounts.map((a) => `<label class="check-line"><input type="checkbox" data-a="${a.id}" ${!M.account || M.account === a.id ? 'checked' : ''}><span>${esc(a.email)}<small>${a.provider === 'gmail' ? 'Gmail label' : 'Outlook category'}</small></span></label>`).join('')}</div>`,
+    foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Add label</button>',
+    onMount: (dl, close) => {
+      const inp = dl.querySelector('#al-n'), ok = dl.querySelector('[data-ok]'); setTimeout(() => inp.focus(), 30);
+      const run = async () => {
+        const nm = inp.value.trim(), ids = [...dl.querySelectorAll('[data-a]:checked')].map((x) => x.dataset.a);
+        if (!nm || !ids.length) return inp.focus();
+        ok.disabled = true;
+        try { for (const id of ids) if (!S.labels.some((l) => l.account_id === id && l.name === nm)) S.labels.push(await R.mailApi('create_label', { account_id: id, name: nm })); close(); renderSide(); toast(`Added “${nm}”`); }
+        catch (e) { ok.disabled = false; R.fail(e, 'Couldn’t add that label'); }
+      };
+      ok.onclick = run; inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } };
+    } });
 }
 R.renderSide = renderSide;
 // Fade the bottom of the sidebar list only when more rows are hidden below.
@@ -177,8 +252,10 @@ const ACT = {
   side: () => document.body.classList.toggle('side-open'),
   rail: (b) => setRail(b.dataset.v === '1'),
   settings: (b) => { document.body.classList.remove('side-open'); R.openSettings((b && b.dataset.sec) || 'general'); },
-  account: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: 'inbox', account: b.dataset.id, label: null, q: '' }); },
-  label: (b) => { document.body.classList.remove('side-open'); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: null, label: b.dataset.id, q: '' }); },
+  account: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
+  folder: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },
+  'add-label': () => { document.body.classList.remove('side-open'); if (S.accounts.length) newLabelDialog(); else R.addAccountDialog(); },
+  label: (b) => { document.body.classList.remove('side-open'); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: (R.MAIL || {}).account || null, label: b.dataset.id, q: '' }); },
   'add-account': () => { document.body.classList.remove('side-open'); R.addAccountDialog(); },
   compose: () => { document.body.classList.remove('side-open'); R.compose(); },
   search: () => { const i = $('#tb-q'); if (i) i.focus(); },
@@ -187,12 +264,12 @@ const ACT = {
     const setTheme = (v) => { S.cfg = { ...S.cfg, theme: v }; R.saveLocal(); R.applyTheme(); R.saveSettingsRow({ ...S.cfg }).catch(() => {}); R.paintMail && R.paintMail(); R.redrawSettings && R.redrawSettings(); };
     openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true },
       { label: 'Settings', icon: 'gear', hint: ',', run: () => R.openSettings() },
-      { label: 'Add account', icon: 'plus', run: () => R.addAccountDialog() },
+      { label: 'Add mail account', icon: 'plus', run: () => R.addAccountDialog() },
       { label: 'AI access', icon: 'sparkle', run: () => R.openSettings('ai') },
       { label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?', run: () => R.shortcutsDialog() },
       { sep: true }, { head: 'Theme' },
       { inline: [{ label: 'System', on: th === 'system', run: () => setTheme('system') }, { label: 'Light', icon: 'sun', on: th === 'light', run: () => setTheme('light') }, { label: 'Dark', icon: 'moon', on: th === 'dark', run: () => setTheme('dark') }], keep: true, label: 'Theme' },
-      { sep: true }, { label: 'Log out', icon: 'signout', run: signOut }], { beside: true });
+      { sep: true }, { label: 'Log out', icon: 'signout', run: signOut }], railOn() ? { beside: true } : { above: true });
   },
   sec: (b) => toggleSec(b.dataset.k),
   'labels-more': () => { labelsAll = !labelsAll; renderSide(); },
@@ -530,7 +607,7 @@ function onAuth(ev, session) {
   if (session && session.user) { if (ev !== 'TOKEN_REFRESHED') enterApp(session.user); return; }
   if (ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') {
     const wasIn = !!S.me.id;
-    showAuth('in'); clearData(); hideBoot();
+    showAuth('in'); clearData(); hideBoot(); R.updateTitle();
     if (wasIn) { history.replaceState(null, '', BASE); toast('Signed out'); }
   }
 }

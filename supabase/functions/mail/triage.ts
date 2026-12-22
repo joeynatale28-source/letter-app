@@ -65,7 +65,7 @@ export function ruleMatches(rule: any, m: any) {
 
 type Modify = (uid: string, b: any) => Promise<{ done: string[]; failed: any[] }>
 export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: string, limit = 400) {
-  let q = db.from('mail_messages').select('id,user_id,account_id,folder,subject,snippet,from_name,from_email,to_addrs,cc_addrs,reply_to,received_at,labels,list_unsub,category,is_read,is_starred').eq('triaged', false).order('received_at', { ascending: false }).limit(limit)
+  let q = db.from('mail_messages').select('id,user_id,account_id,folder,subject,snippet,from_name,from_email,to_addrs,cc_addrs,reply_to,received_at,labels,list_unsub,category,is_read,is_starred,auth').eq('triaged', false).order('received_at', { ascending: false }).limit(limit)
   if (onlyUser) q = q.eq('user_id', onlyUser)
   const { data: rows, error } = await q
   if (error || !rows?.length) return { triaged: 0, moved: 0 }
@@ -99,6 +99,8 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
       const upd: any = { triaged: true, category: categoryOf(m) }
       const fromMe = own.has(String(m.from_email).toLowerCase())
       if (!fromMe && !isIn(allowed, m.from_email)) upd.risk = riskOf(m); else upd.risk = null
+      // A failed DMARC check stays flagged whatever else the message looks like.
+      if (!fromMe && (m as any).auth?.dmarc === 'fail') upd.risk = { score: 1, why: [`Failed ${(m as any).auth.domain}’s sender check (DMARC), so it may not really be from them`, ...(upd.risk?.why || [])] }
       await db.from('mail_messages').update(upd).eq('id', m.id)
       if (fromMe) for (const a of [...(m.to_addrs || []), ...(m.cc_addrs || [])]) see(a, m.received_at)
       else see({ email: m.from_email, name: m.from_name }, m.received_at)
