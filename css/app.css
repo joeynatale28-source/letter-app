@@ -838,3 +838,45 @@ html, body { overflow: hidden; } .mx-read, .rd-col, .bn { min-width: 0; } .bn .e
 :root .ai-tile.shelf, :root[data-theme="light"] .ai-tile.shelf { background: none; box-shadow: none; }
 .ai-tile.shelf img { opacity: 1; }
 :root .ai-tile.other, :root[data-theme="light"] .ai-tile.other { background: var(--field); color: var(--ink2); }
+
+/* ======================================================================= the sidebar, measured off Daylight:
+   320px, 20px sides, a 38px mark, a create pill that hugs its label, 46px rows, the profile pinned to the foot */
+:root { --side-w: 320px; }
+@media (max-width: 1199px) { :root { --side-w: 288px; } }
+.lx .s-top { padding: 14px 20px 0; gap: 0; }
+.lx .s-brand { gap: 12px; padding: 2px 4px 20px; min-height: 0; }
+.lx .s-home { gap: 12px; padding: 0; }
+.lx .s-logo, .lx .s-logo img { width: 38px; height: 38px; }
+.lx .s-name b { font-size: 16px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; }
+.lx .s-name span { font-size: 12px; line-height: 1.2; }
+.lx .s-brand .icon-btn { width: 36px; height: 36px; border-radius: 50%; }
+.lx .s-compose { align-self: flex-start; justify-self: start; justify-content: flex-start; gap: 10px; height: 50px; padding: 0 22px 0 18px; margin: 4px 0 18px; border-radius: 16px; font-size: 14.5px; font-weight: 500; background: var(--sel-side); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.lx .s-compose:hover { background: var(--hover); }
+.lx .s-scroll { flex: 1 1 0; min-height: 0; padding: 0 20px 12px; }
+.lx .s-row { height: 44px; gap: 12px; padding: 0 10px; border-radius: 10px; color: var(--ink); font-size: 14px; }
+.lx .s-row > .svg { color: var(--ink3); }
+.lx .s-row.sel { font-weight: 600; }
+.lx .s-row.sel > .svg { color: var(--ink); }
+.lx .s-sec { margin-top: 0; }
+.lx .s-head { height: auto; padding: 24px 4px 8px 10px; font-size: 14px; font-weight: 500; color: var(--ink); }
+.lx .s-bottom { margin: 0 20px; padding: 12px 0 14px; }
+.lx .s-prof { gap: 12px; min-height: 0; padding: 8px; border-radius: 10px; }
+.lx .s-prof .av { --s: 38px; width: 38px; height: 38px; }
+.lx .s-prof .who b { font-size: 14px; line-height: 1.2; }
+.lx .s-prof .who .st:not(.warn) { display: none; }
+.lx .s-prof .updown .svg { transform: rotate(90deg); }
+@media (max-height: 960px) and (min-width: 861px) {
+  .lx .s-brand { padding-bottom: 14px; }
+  .lx .s-compose { height: 44px; margin-bottom: 12px; border-radius: 14px; }
+  .lx .s-row { height: 38px; }
+  .lx .s-acct { height: 42px; }
+  .lx .s-head { padding-top: 16px; }
+}
+:root.side-rail .lx .s-top { padding: 9px 8px 0; }
+:root.side-rail .lx .s-compose { align-self: center; justify-self: center; justify-content: center; width: 44px; height: 44px; padding: 0; margin: 0 0 8px; border-radius: 14px; }
+:root.side-rail .lx .s-scroll { padding: 4px 1px; }
+:root.side-rail .lx .s-bottom { margin: 0 8px; }
+@media (max-width: 860px) { .side.lx { width: 300px; } }
+/* the sections below carry the sidebar's 20px sides; the shell itself adds none */
+#side.side.lx { padding: 0; }
+@media (max-width: 860px) { #side.side.lx { padding-top: env(safe-area-inset-top); width: 300px; } }

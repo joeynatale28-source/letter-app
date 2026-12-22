@@ -204,7 +204,7 @@ function renderSide() {
   side.innerHTML = `
     <div class="s-top">
       <div class="s-brand">
-        <button class="s-home" data-act="account" data-id="" aria-label="Letter, go to the Inbox of every account"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="s-name"><b>Letter</b></span></button>
+        <button class="s-home" data-act="account" data-id="" aria-label="Letter, go to the Inbox of every account"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="s-name"><b>Letter</b><span>Personal mail</span></span></button>
         <button class="icon-btn sm s-gear" data-act="settings" aria-label="Settings" data-tip="Settings">${ic('gear', 'sm')}</button>
         <button class="icon-btn sm s-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" data-tip="Collapse sidebar">${ic('sidebar', 'sm')}</button>
       </div>
@@ -217,7 +217,7 @@ function renderSide() {
       <div class="s-labels">${sec('labels', 'Labels', labels)}</div>
     </nav>
     <div class="s-bottom">
-      <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}" title="${esc(S.me.email)}">${R.meAv('s36')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span class="em">${esc(S.me.email)}</span>` : ''}${syncStatus()}</span><span class="updown">${ic('updown', 'sm')}</span></button>
+      <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}" title="${esc(S.me.email)}">${R.meAv('s36')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span class="em">${esc(S.me.email)}</span>` : ''}${syncStatus()}</span><span class="updown">${ic('more', 'sm')}</span></button>
     </div>`;
   side.querySelector('.s-scroll').scrollTop = scrolled;
   R.updateTitle();
