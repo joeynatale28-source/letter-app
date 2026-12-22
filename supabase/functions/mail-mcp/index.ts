@@ -53,7 +53,7 @@ async function senders(uid: string, ids: string[]) {
   const official = new Set((doms || []).map((d: any) => d.domain))
   for (const r of rows || []) {
     const x = r.auth; if (!x) continue
-    out[r.id] = x.dmarc === 'fail' ? 'FAILED sender check: treat as possibly forged' : x.dmarc !== 'pass' ? 'not checked by the sender’s domain' : official.has(x.domain) ? 'verified company' : 'passed sender check'
+    out[r.id] = x.dmarc === 'fail' ? 'FAILED sender check: treat as possibly forged' : x.dmarc !== 'pass' ? 'not checked by the sender’s domain' : official.has(x.domain) || /(^|\.)muse\.ai$/.test(x.domain || '') ? 'verified company' : 'passed sender check'
   }
   return out
 }

@@ -352,7 +352,11 @@ const PLATFORM = [[/(^|\.)(icloud\.com|privaterelay\.appleid\.com)$/, 'iCloud'],
 const platformOf = (email) => { const d = String(email || '').toLowerCase().split('@')[1] || ''; return PLATFORM.find(([re]) => re.test(d)) || null; };
 const viaOf = (email) => { const p = platformOf(email); if (!p || !p[1]) return ''; return p[1] === 'iCloud' && !/_at_/.test(email) ? '' : p[1]; };
 R.viaOf = viaOf;
+// Mail from muse.ai (Muse's own addresses) wears its mascot and the check. A message that does not pass
+// muse.ai's sender check (DMARC) gets neither, so a forged one does not look trusted.
+const MUSE_RE = /@([a-z0-9-]+\.)*muse\.ai$/i;
 function brandOf(email, msg) {
+  if (MUSE_RE.test(String(email || ''))) return msg && !(msg.auth && msg.auth.dmarc === 'pass') ? null : { logo: 'assets/muse.png', verified: true, domain: 'muse.ai' };
   if (platformOf(email)) return null;
   const d = (S.domains || {})[String(email || '').toLowerCase().split('@')[1]];
   if (!d || (msg && !(msg.auth && msg.auth.dmarc === 'pass'))) return null;
@@ -363,7 +367,7 @@ function personAv(name, email, cls = 's36', msg) {
   let h = 0; for (const ch of String(email || name).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const b = brandOf(email, msg);
   const letter = (String(name || email || '?').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
-  if (b && b.logo) return `<span class="av ${cls} pav logo" aria-hidden="true"><img src="${esc(b.logo)}" alt=""></span>`;
+  if (b && b.logo) return `<span class="av ${cls} pav logo${b.domain === 'muse.ai' ? ' full' : ''}" aria-hidden="true"><img src="${esc(b.logo)}" alt=""></span>`;
   return `<span class="av ${cls} pav" style="--pc:${HUES[h % HUES.length]}" aria-hidden="true">${esc(letter)}</span>`;
 }
 R.personAv = personAv;

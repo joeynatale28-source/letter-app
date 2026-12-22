@@ -294,7 +294,7 @@ function openMenu(at, items, opts = {}) {
     const b = document.createElement('button'); b.className = `mi ${o.danger ? 'danger' : ''} ${o.sub ? 'two' : ''}`; b.setAttribute('role', 'check' in o ? 'menuitemradio' : 'menuitem'); if ('check' in o) b.setAttribute('aria-checked', !!o.check);
     if (o.disabled) b.disabled = true;
     b.dataset.text = String(o.label + ' ' + (o.sub || '')).toLowerCase();
-    const lead = o.prov ? provLogo(o.prov) : o.acc ? `<i class="acc-av" style="--c:${o.acc.color}">${esc(o.acc.initial)}</i>` : o.av ? o.av : o.dot ? `<i class="cdot" style="--c:${o.dot}"></i>` : o.icon ? ic(o.icon, 'sm') : '';
+    const lead = o.lead ? o.lead : o.prov ? provLogo(o.prov) : o.acc ? `<i class="acc-av" style="--c:${o.acc.color}">${esc(o.acc.initial)}</i>` : o.av ? o.av : o.dot ? `<i class="cdot" style="--c:${o.dot}"></i>` : o.icon ? ic(o.icon, 'sm') : '';
     b.innerHTML = `<span class="mic">${lead}</span><span class="ml">${esc(o.label)}${o.sub ? `<span class="msub">${esc(o.sub)}</span>` : ''}</span>${o.hint ? hintHtml(o.hint) : ''}${o.check ? `<span class="mck">${ic('check', 'sm')}</span>` : checks ? '<span class="mck" aria-hidden="true"></span>' : ''}`;
     b.onclick = (e) => { e.stopPropagation(); closeMenu(); o.run && o.run(); };
     m.appendChild(b);

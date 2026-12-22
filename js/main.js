@@ -248,6 +248,13 @@ document.addEventListener('scroll', (e) => { if (e.target && e.target.classList 
 addEventListener('resize', sideFade);
 new MutationObserver(sideFade).observe($('#side'), { childList: true });
 
+// Daylight's sun and Shelf's shelf, drawn in the text colour of the theme (#111 on light, white on dark).
+const APP_LOGOS = {
+  daylight: '<path d="M96 336a160 160 0 0 1 320 0z"/><rect x="64" y="368" width="384" height="24"/>',
+  shelf: '<rect x="136" y="120" width="240" height="56" rx="8"/><rect x="112" y="200" width="288" height="56" rx="8"/><rect x="136" y="280" width="240" height="56" rx="8"/><rect x="64" y="368" width="384" height="24"/>',
+};
+const appLogo = (app) => `<svg class="app-logo" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">${APP_LOGOS[app]}</svg>`;
+
 // ---------- Global actions ----------
 const ACT = {
   side: () => document.body.classList.toggle('side-open'),
@@ -261,16 +268,12 @@ const ACT = {
   compose: () => { document.body.classList.remove('side-open'); R.compose(); },
   search: () => { const i = $('#tb-q'); if (i) i.focus(); },
   profile: (b) => {
-    const th = S.cfg.theme || 'system';
-    const setTheme = (v) => { S.cfg = { ...S.cfg, theme: v }; R.saveLocal(); R.applyTheme(); R.saveSettingsRow({ ...S.cfg }).catch(() => {}); R.paintMail && R.paintMail(); R.redrawSettings && R.redrawSettings(); };
+    const open = (url) => window.open(url, '_blank', 'noopener');
     openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true },
-      { label: 'Settings', icon: 'gear', hint: ',', run: () => R.openSettings() },
-      { label: 'Add mail account', icon: 'plus', run: () => R.addAccountDialog() },
-      { label: 'AI access', icon: 'sparkle', run: () => R.openSettings('ai') },
-      { label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?', run: () => R.shortcutsDialog() },
-      { sep: true }, { head: 'Theme' },
-      { inline: [{ label: 'System', on: th === 'system', run: () => setTheme('system') }, { label: 'Light', icon: 'sun', on: th === 'light', run: () => setTheme('light') }, { label: 'Dark', icon: 'moon', on: th === 'dark', run: () => setTheme('dark') }], keep: true, label: 'Theme' },
-      { sep: true }, { label: 'Log out', icon: 'signout', run: signOut }], railOn() ? { beside: true } : { above: true });
+      { label: 'Settings', icon: 'gear', run: () => R.openSettings() },
+      { label: 'Open Daylight', lead: appLogo('daylight'), run: () => open('https://calendar.joeynatale.com/') },
+      { label: 'Open Shelf', lead: appLogo('shelf'), run: () => open('https://drive.joeynatale.com/') },
+      { label: 'Log out', icon: 'signout', danger: true, run: signOut }], railOn() ? { beside: true } : { above: true });
   },
   sec: (b) => toggleSec(b.dataset.k),
   'labels-more': () => { labelsAll = !labelsAll; renderSide(); },
