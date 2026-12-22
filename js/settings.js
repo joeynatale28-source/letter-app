@@ -79,9 +79,9 @@ function acctCard(a) {
     <div class="set-row acct-head"><span class="prov-ic sm">${R.provLogo(a.provider)}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a.provider)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
       ${a.status === 'reauth' ? `<button class="btn sm primary" data-s="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm outline" data-s="sync" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>
     ${bad ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('warn', 'sm')}</span><div class="k"><span>${esc(R.acctProblem(a))}${a.last_error && a.status !== 'reauth' ? ' · ' + esc(a.last_error) : ''}</span></div></div>` : ''}
-    <div class="set-row"><div class="k"><b>Name in Letter</b><span>Shown in the sidebar instead of the address</span></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || '')}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
-    <div class="set-row"><div class="k"><b>Color</b><span>The dot on this account’s mail</span></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
-    <div class="set-row"><div class="k"><b>Remove from Letter</b><span>Signs Letter out of this account and deletes Letter’s copy of its mail. Nothing changes in ${provName(a.provider)}.</span></div><button class="link subtle-danger" data-s="remove" data-id="${a.id}">Remove</button></div>
+    <div class="set-row"><div class="k"><b>Name in Letter</b></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || '')}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
+    <div class="set-row"><div class="k"><b>Color</b></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
+    <div class="set-row"><div class="k"><b>Remove from Letter</b><span>Deletes Letter’s copy. Nothing changes in ${provName(a.provider)}.</span></div><button class="link subtle-danger" data-s="remove" data-id="${a.id}">Remove</button></div>
   </div>`;
 }
 const tc = (v) => v === 'system' ? `<div class="tc system"><div class="tc light"><div class="tc-s"><i class="a"></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i></div></div><div class="tc dark"><div class="tc-s"><i class="a"></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i></div></div></div>` : `<div class="tc ${v}"><div class="tc-s"><i class="a"></i><i></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i><i class="r"></i></div></div>`;
@@ -140,9 +140,8 @@ const SEC = {
     <div class="set-group"><div class="kbd-list">${R.SHORTCUTS.map(([k, l]) => l ? `<div class="kbd-row"><span>${esc(l)}</span>${R.keysHtml(k)}</div>` : `<div class="kbd-group">${esc(k)}</div>`).join('')}</div></div>`,
   ai: () => {
     const head = `<h2>AI access</h2><p class="lede">Let Muse or another assistant read, triage, draft and organize your mail. It can never send: drafts wait in Letter, marked “Drafted by Muse”, for you to send yourself.</p>`;
-    const conn = `<div class="set-group"><div class="set-group-title">Connect in under a minute</div>
-      <ol class="steps-mini" style="padding-top:6px"><li>Copy Letter’s connector address.</li><li>In Claude, open Settings → Connectors → Add custom connector, and paste it.</li><li>Sign in, then choose Allow in Letter’s popup. That’s it.</li></ol>
-      <div class="mcp-url"><code>${esc(MCP_URL())}</code><button class="btn sm primary" data-s="copy-mcp">${ic('copy', 'sm')}Copy</button></div></div>`;
+    const conn = `<div class="set-group"><div class="set-group-title">Connect an assistant</div>
+      <div class="set-row"><div class="k"><b>Letter’s connector address</b><span>Paste it into your assistant as a custom connector, sign in, and choose Allow.</span></div><button class="btn sm primary" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div></div>`;
     if (!R.P3) return head + conn + p3Note;
     const l = loading('grants', R.D.grants), l2 = loading('audit', R.D.audit);
     // Reconnecting registers an assistant afresh, so one assistant can hold several grants. They show and change as one.
@@ -168,7 +167,12 @@ const SEC = {
 function draw() {
   if (!SET) return;
   const { wrap, sec } = SET;
-  wrap.querySelector('.settings-rail').innerHTML = `<div class="sr-title">Settings</div>` + SECTIONS.map(([k, l, i]) => `<button class="nav ${k === sec ? 'sel' : ''}" data-sec="${k}" title="${l}">${ic(i)}<span class="lbl">${l}</span></button>`).join('');
+  const rail = wrap.querySelector('.settings-rail');
+  if (!rail.querySelector('.sr-find')) {
+    rail.innerHTML = `<div class="sr-title">Settings</div><input class="sr-find" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><div class="sr-list"></div>`;
+    rail.querySelector('.sr-find').oninput = () => drawRail();
+  }
+  drawRail();
   const pane = wrap.querySelector('.settings-pane');
   const same = pane.dataset.sec === sec, keep = same ? pane.scrollTop : 0;
   pane.dataset.sec = sec;
@@ -176,6 +180,19 @@ function draw() {
   pane.scrollTop = keep;
 }
 R.redrawSettings = () => { if (SET) draw(); };
+// The rail, narrowed to the sections that mention what was typed (their names, row titles and descriptions).
+const words = {};
+function sectionText(k) {
+  if (words[k] == null) { const d = document.createElement('div'); try { d.innerHTML = SEC[k](); } catch (e) {} words[k] = d.textContent.toLowerCase(); }
+  return words[k];
+}
+function drawRail() {
+  if (!SET) return;
+  const rail = SET.wrap.querySelector('.settings-rail'), v = rail.querySelector('.sr-find').value.trim().toLowerCase();
+  const hits = SECTIONS.filter(([k, l]) => !v || l.toLowerCase().includes(v) || sectionText(k).includes(v));
+  rail.querySelector('.sr-list').innerHTML = hits.map(([k, l, i]) => `<button class="nav ${k === SET.sec ? 'sel' : ''}" data-sec="${k}" title="${l}">${ic(i)}<span class="lbl">${l}</span></button>`).join('') || '<p class="sr-none">Nothing matches.</p>';
+  if (v && hits.length && !hits.some(([k]) => k === SET.sec)) { SET.sec = hits[0][0]; draw(); }
+}
 let labelT = 0;
 async function act(a, b) {
   if (a === 'save') return save();

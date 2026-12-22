@@ -208,7 +208,7 @@ function renderSide() {
         <button class="icon-btn sm s-gear" data-act="settings" aria-label="Settings" data-tip="Settings">${ic('gear', 'sm')}</button>
         <button class="icon-btn sm s-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" data-tip="Collapse sidebar">${ic('sidebar', 'sm')}</button>
       </div>
-      <button class="icon-btn s-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('sidebar')}</button>
+      <button class="s-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span></button>
       <button class="s-compose" data-act="compose" title="Compose (c)">${ic('plus', 'sm')}<span>Compose</span></button>
     </div>
     <nav class="s-scroll" aria-label="Mailboxes">
@@ -216,6 +216,7 @@ function renderSide() {
       ${sec('accounts', 'Accounts', accts)}
       <div class="s-labels">${sec('labels', 'Labels', labels)}</div>
     </nav>
+    <button class="icon-btn s-gear-rail" data-act="settings" aria-label="Settings" title="Settings">${ic('gear')}</button>
     <div class="s-bottom">
       <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}" title="${esc(S.me.email)}">${R.meAv('s36')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span class="em">${esc(S.me.email)}</span>` : ''}${syncStatus()}</span><span class="updown">${ic('more', 'sm')}</span></button>
     </div>`;

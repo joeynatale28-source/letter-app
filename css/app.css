@@ -880,3 +880,99 @@ html, body { overflow: hidden; } .mx-read, .rd-col, .bn { min-width: 0; } .bn .e
 /* the sections below carry the sidebar's 20px sides; the shell itself adds none */
 #side.side.lx { padding: 0; }
 @media (max-width: 860px) { #side.side.lx { padding-top: env(safe-area-inset-top); width: 300px; } }
+
+/* unread is weight and brightness, never a dot; read mail steps back */
+.r-prov { display: grid; place-items: center; flex: none; } .r-prov .plogo { width: 13px; height: 13px; opacity: .8; }
+.row .r-who, .row .r-subj, .row .r-snip, .row .r-time { font-weight: 400; }
+.row .r-who { color: var(--ink2); } .row .r-subj { color: var(--ink2); } .row .r-snip, .row .r-time { color: var(--ink3); }
+.row.unread .r-who, .row.unread .r-subj { color: var(--unread); font-weight: 700; }
+.row.unread .r-time { color: var(--unread); font-weight: 650; } .row.unread .r-snip { color: var(--ink); font-weight: 500; }
+.row .r-prov .plogo { opacity: .55; } .row.unread .r-prov .plogo { opacity: 1; }
+:root { --unread: #fff; } :root[data-theme="light"] { --unread: #000; }
+
+/* ======================================================================= Daylight's tokens and components, copied
+   from dashboard/app.css so both apps are the same colours, corners and shadows */
+:root {
+  --side: #0f1011; --bg: #121212; --panel: #1e1e1e; --panel-2: #232323; --surface: #232323; --field: #282828; --field-hover: #2e2e2e;
+  --raised: #232323; --menu-bg: #282828; --sheet: #232323;
+  --ink: #e0e0e0; --ink2: #a0a0a0; --ink3: #8a8a8a; --ink4: #616161;
+  --line: #2c2c2c; --line2: #333333; --line3: #404040; --hover: #2e2e2e; --press: #383838; --sel: #232326; --sel-side: #232326; --side-hover: #191a1b; --side-line: #232326;
+  --fill: #282828; --selected: #383838;
+  --accent: #8ab4f8; --accent-ink: #aecbfa; --accent-soft: rgba(138,180,248,.16); --on-accent: #121212;
+  --primary: #e0e0e0; --on-primary: #121212; --primary-hover: #ffffff; --danger: #f28b82; --danger-soft: rgba(242,139,130,.12);
+  --scrim: rgba(0,0,0,.62);
+  --shadow-md: 0 12px 40px rgba(0,0,0,.28), 0 2px 8px rgba(0,0,0,.12);
+  --shadow-lg: 0 1px 2px rgba(0,0,0,.32), 0 8px 24px rgba(0,0,0,.32), 0 24px 56px rgba(0,0,0,.42);
+  --r-nav: 8px; --r-menu: 12px; --r-sm: 8px; --r-card: 16px; --av-ring: #121212;
+}
+:root[data-theme="light"] {
+  --side: #f0efeb; --bg: #f6f5f1; --panel: #f1f0ec; --panel-2: #fffefa; --surface: #fffefa; --field: #f7f6f2; --field-hover: #ecebe6;
+  --raised: #fffefa; --menu-bg: #fffefa; --sheet: #fffefa;
+  --ink: #191817; --ink2: #6c6a64; --ink3: #85827a; --ink4: #a3a19a;
+  --line: #ebe9e3; --line2: #e1dfd8; --line3: #d6d4cd; --hover: #ecebe6; --press: #e0ded8; --sel: #dedcd5; --sel-side: #dedcd5; --side-hover: #e8e6e0; --side-line: #e1dfd8;
+  --fill: #ecebe6; --selected: #e0ded8;
+  --accent: #1a73e8; --accent-ink: #1765cc; --accent-soft: rgba(26,115,232,.11); --on-accent: #ffffff;
+  --primary: #171717; --on-primary: #ffffff; --primary-hover: #2e2e2e; --danger: #b3261e; --danger-soft: rgba(179,38,30,.09);
+  --scrim: rgba(30,27,22,.34);
+  --shadow-md: 0 12px 40px rgba(42,38,29,.14), 0 2px 8px rgba(42,38,29,.08);
+  --shadow-lg: 0 1px 2px rgba(42,38,29,.06), 0 8px 24px rgba(42,38,29,.1), 0 24px 56px rgba(42,38,29,.14);
+  --av-ring: #f6f5f1;
+}
+#side.side.lx { border-right-color: var(--side-line); }
+.lx .s-row:hover { background: var(--side-hover); }
+.lx .s-row.sel, .lx .s-row.sel:hover { background: var(--sel-side); }
+.lx .s-bottom { border-top-color: var(--side-line); }
+.lx .s-compose { background: var(--side-hover); border-color: var(--side-line); }
+.lx .s-compose:hover { background: var(--sel-side); }
+:root[data-theme="light"] .lx .s-compose { background: #fffefa; }
+:root[data-theme="light"] .lx .s-compose:hover { background: #ecebe6; }
+/* rows are all one height: a long address is cut with an ellipsis, the whole of it in the tooltip */
+:root .lx .s-row.s-acct { height: 42px; min-height: 42px; padding-block: 0; }
+.lx .s-row.s-acct .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; font-size: 13px; }
+.lx .s-row.s-acct .lbl wbr { display: none; }
+/* menus */
+.menu { padding: 6px; border-radius: 12px; border: 1px solid var(--line2); box-shadow: var(--shadow-md); }
+.mi { min-height: 40px; border-radius: 8px; font-size: 14px; }
+.menu .msep { margin: 5px 4px; background: var(--line2); }
+.menu .mh { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+/* dialogs */
+.dialog { border-radius: 16px; background: var(--surface); border: 1px solid var(--line2); box-shadow: var(--shadow-lg); }
+.dlg-h { padding: 20px 14px 0 24px; } .dlg-h h2 { font-size: 18px; font-weight: 600; letter-spacing: -.012em; }
+.dlg-b { padding: 16px 24px 8px; } .dlg-f { padding: 14px 24px 22px; gap: 10px; }
+.dlg-f .btn { height: 36px; padding: 0 16px; border-radius: 8px; font-size: 14px; }
+.dlg-f .btn.ghost { background: var(--surface); border: 1px solid var(--line2); color: var(--ink); }
+.inp { height: 44px; border-radius: 12px; padding: 0 16px; }
+textarea.inp { height: auto; }
+/* switches */
+.tog { width: 42px; height: 24px; border-radius: 20px; background: var(--selected); box-shadow: none; flex: none; }
+.tog::after { width: 18px; height: 18px; top: 3px; left: 3px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.tog.on { background: var(--accent); } :root .tog.on::after, :root[data-theme="light"] .tog.on::after { background: #fff; transform: translateX(18px); }
+/* settings: one size, one place, whatever the section */
+.dialog.settings, .settings { width: min(900px, 94vw); height: min(660px, 92dvh); min-height: 0; max-height: 92dvh; border-radius: 20px; background: var(--surface); }
+.settings-rail { width: 236px; background: var(--panel); border-right: 1px solid var(--line); }
+.settings-rail .sr-list { display: flex; flex-direction: column; gap: 3px; }
+.settings-rail .sr-find { height: 36px; flex: none; margin: 0 0 10px; padding: 0 12px; border-radius: 999px; border: 1px solid transparent; background: var(--field); color: var(--ink); font-size: 13.5px; width: 100%; }
+.settings-rail .sr-find:focus { outline: none; border-color: var(--accent); }
+.sr-none { font-size: 13px; color: var(--ink3); padding: 6px 12px; }
+.settings-rail .nav.sel, .settings-rail .nav.sel:hover { background: var(--selected); box-shadow: inset 3px 0 0 var(--accent); }
+.settings-pane > .pane-inner { padding: 28px 36px; }
+.settings-pane .lede { margin-bottom: 18px; color: var(--ink2); }
+.set-group { margin-bottom: 16px; padding: 4px 26px 6px; border-radius: 16px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+:root[data-theme="light"] .settings { background: #f1f0ec; }
+:root[data-theme="light"] .settings-rail { background: transparent; }
+:root[data-theme="light"] .set-group { background: #fffefa; }
+.set-row { min-height: 0; padding: 12px 0; }
+.acct-card .set-row { padding: 9px 0; }
+.ai-acts { width: 100%; padding-left: 44px; }
+/* collapsed sidebar: the mark and Settings stay, counts sit under their icon rather than over it */
+.lx .s-gear-rail { display: none; }
+:root.side-rail .lx .s-expand { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; }
+:root.side-rail .lx .s-expand:hover { background: var(--side-hover); }
+:root.side-rail .lx .s-expand .s-logo, :root.side-rail .lx .s-expand .s-logo img { width: 32px; height: 32px; }
+:root.side-rail .lx .s-gear-rail { display: grid; place-items: center; align-self: center; width: 44px; height: 40px; flex: none; margin-bottom: 4px; }
+.lx .s-expand { display: none; }
+:root.side-rail .lx .s-row, :root.side-rail .lx .s-row.s-acct { flex-direction: column; justify-content: center; gap: 2px; height: 48px; min-height: 48px; width: 48px; }
+:root.side-rail .lx .s-count { display: block; position: static; height: auto; min-width: 0; padding: 0; background: none; box-shadow: none; font-size: 10.5px; line-height: 12px; }
+:root.side-rail .lx .s-row .dotc { display: none; }
+@media (max-width: 860px) { .lx .s-gear-rail, :root.side-rail .lx .s-gear-rail { display: none; } :root.side-rail .lx .s-expand { display: none; }
+  :root.side-rail .lx .s-row { flex-direction: row; width: 100%; } .dialog.settings, .settings { height: calc(100dvh - 16px); max-height: none; width: calc(100vw - 16px); } .settings-rail { width: 62px; } .settings-rail .sr-find { display: none; } }

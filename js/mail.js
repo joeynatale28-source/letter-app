@@ -250,7 +250,7 @@ function threadsOf(rows) {
     const who = m.folder === 'sent' ? 'me' : (m.from_name || m.from_email);
     if (who && !t.people.includes(who)) t.people.push(who);
   }
-  let list = [...map.values()];
+  let list = groupAlerts([...map.values()]);
   // Mail back from snooze goes to the top of the Inbox, like Gmail
   if (!MAIL.q && MAIL.folder === 'inbox') list.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
   if (MAIL.filter === 'unread') list = list.filter((t) => t.unread);
@@ -258,6 +258,22 @@ function threadsOf(rows) {
   if (MAIL.filter === 'attachments') list = list.filter((t) => t.att);
   if (tabsOn()) { MAIL.catCounts = {}; for (const t of list) if (t.unread) MAIL.catCounts[catOf(t)] = (MAIL.catCounts[catOf(t)] || 0) + 1; list = list.filter((t) => catOf(t) === MAIL.cat); }
   return list;
+}
+
+// The same automated alert sent again and again shows once, with a count. Opening it shows every copy.
+const AUTOMATED = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|auto[-_.]?reply|notifications?|alerts?|security[\w-]*|renewals?|receipts?)([-_.+@]|$)/i;
+function groupAlerts(list) {
+  const seen = new Map(), out = [];
+  for (const t of list) {
+    const m = t.last, subj = String(m.subject || '').trim().toLowerCase();
+    const k = subj && !m._draft && m.folder !== 'sent' && AUTOMATED.test(m.from_email || '') ? t.account_id + '|' + m.from_email + '|' + subj : null;
+    const first = k && seen.get(k);
+    if (!first) { if (k) seen.set(k, t); t.keys = [t.thread_key]; out.push(t); continue; }
+    first.keys.push(t.thread_key); first.ids.push(...t.ids); first.n += t.n;
+    first.unread = first.unread || t.unread; first.starred = first.starred || t.starred;
+    for (const l of t.labels) if (!first.labels.includes(l)) first.labels.push(l);
+  }
+  return out;
 }
 
 // Primary / Updates / Promotions (Settings → Inbox → Group by category). Social counts as Updates.
@@ -369,11 +385,11 @@ function rowHtml(t, i) {
   const labs = labelsOn(t).slice(0, 2).map((l) => `<span class="chip"><i style="--c:${l.color || a.color}"></i>${esc(l.name)}</span>`).join('');
   const woke = MAIL.folder === 'inbox' && !MAIL.q && t.at && t.at !== m.received_at;
   const snz = m.snoozed_until && new Date(m.snoozed_until) > new Date() ? `<span class="chip snz">${ic('snooze', 'xs')}${esc(when(m.snoozed_until))}</span>` : '';
-  const acc = S.accounts.length > 1 && !MAIL.account ? `<span class="r-acct" title="${esc(a.email)}">${R.provLogo(a.provider)}${esc(R.accName(a).split('@')[0])}</span>` : '';
+  const acc = a.email ? `<span class="r-prov" role="img" title="${esc(a.email)}" aria-label="${esc(a.email)}">${R.provLogo(a.provider)}</span>` : '';
   const risk = t.risk && MAIL.folder !== 'spam' ? `<span class="chip risk">${ic('shieldX', 'xs')}Suspicious</span>` : '';
   const dr = m._draft;
   const drChips = dr ? `${dr.source === 'muse' ? `<span class="chip muse">${ic('sparkle', 'xs')}Drafted by ${esc(dr.source_name || 'Muse')}</span>` : ''}${dr.status === 'scheduled' ? `<span class="chip snz">${ic('clock', 'xs')}Scheduled ${esc(when(dr.send_at))}</span>` : ''}${dr.status === 'failed' ? `<span class="chip risk">${ic('warn', 'xs')}Not sent</span>` : ''}${dr.status === 'sending' ? `<span class="chip">Sending…</span>` : ''}` : '';
-  const l3 = `${drChips}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}${acc}`;
+  const l3 = `${drChips}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}`;
   const arch = m.folder === 'archive' ? ['inbox', 'Move to Inbox'] : ['archive', 'Archive'];
   const hov = dr ? `<span class="r-acts"><button class="icon-btn" data-m="draft-del" data-k="${k}" data-tip="Discard draft" aria-label="Discard draft">${ic('trash', 'sm')}</button></span>` : `<span class="r-acts">
       <button class="icon-btn" data-m="${arch[0]}" data-k="${k}" data-tip="${arch[1]}" aria-label="${arch[1]}">${ic(arch[0], 'sm')}</button>
@@ -384,10 +400,9 @@ function rowHtml(t, i) {
   const av = MAIL.folder === 'sent' || MAIL.folder === 'drafts' ? personAv((m.to_addrs[0] || {}).name, (m.to_addrs[0] || {}).email) : personAv(R.nameFor(m.from_email, m.from_name), m.from_email, 's36', m);
   return `<div class="row ${t.unread ? 'unread' : ''} ${sel ? 'sel' : ''} ${picked ? 'picked' : ''} ${i === MAIL.sel && MAIL.kb ? 'kb' : ''}" data-open="${k}" role="option" aria-selected="${sel}">
     <button class="hit" data-open="${k}" aria-label="${esc(who)}: ${esc(subj)}${t.unread ? ', unread' : ''}"></button>
-    ${t.unread ? '<span class="udot" aria-hidden="true"></span>' : ''}
     <span class="r-av">${av}<button class="r-chk" data-m="pick" data-k="${k}" role="checkbox" aria-checked="${picked}" aria-label="Select">${ic('check', 'xs')}</button></span>
     <span class="r-main">
-      <span class="r-l1"><span class="r-who"><span class="nm">${esc(who)}</span>${tickFor(m)}${t.n > 1 ? `<span class="n">${t.n}</span>` : ''}</span><span class="r-icons">${t.att ? `<span title="Attachment">${ic('clip', 'xs')}</span>` : ''}${t.starred ? `<span class="on-star" title="Starred">${ic('star', 'xs filled')}</span>` : ''}</span><span class="r-time" title="${esc(fullWhen(m.received_at))}">${esc(rowWhen(t.at || m.received_at))}</span></span>
+      <span class="r-l1"><span class="r-who"><span class="nm">${esc(who)}</span>${tickFor(m)}${t.n > 1 ? `<span class="n">${t.n}</span>` : ''}</span><span class="r-icons">${t.att ? `<span title="Attachment">${ic('clip', 'xs')}</span>` : ''}${t.starred ? `<span class="on-star" title="Starred">${ic('star', 'xs filled')}</span>` : ''}</span>${acc}<span class="r-time" title="${esc(fullWhen(m.received_at))}">${esc(rowWhen(t.at || m.received_at))}</span></span>
       <span class="r-l2"><span class="r-subj ${m.subject ? '' : 'none'}">${esc(subj)}</span></span>
       <span class="r-l3"><span class="r-snip">${esc(snip || (m.from_email ? '' : 'This message has no sender address.'))}</span></span>
       ${l3 ? `<span class="r-l4">${l3}</span>` : ''}
@@ -512,13 +527,14 @@ function revealReader() {}
 async function openThread(key, opts = {}) {
   const t = MAIL.threads.find((x) => x.key === key);
   const [accountId, threadKey] = key.split('|');
-  const known = MAIL.list.filter((m) => m.account_id === accountId && m.thread_key === threadKey && !m._draft).sort((x, y) => (x.received_at < y.received_at ? -1 : 1));
+  const keys = (t && t.keys) || [threadKey];
+  const known = MAIL.list.filter((m) => m.account_id === accountId && keys.includes(m.thread_key) && !m._draft).sort((x, y) => (x.received_at < y.received_at ? -1 : 1));
   MAIL.open = { key, account_id: accountId, thread_key: threadKey, msgs: known.length ? known.map((m) => ({ ...m })) : null, expanded: new Set(known.length ? [known[known.length - 1].id] : []) };
   if (t) MAIL.sel = MAIL.threads.indexOf(t);
   if (!opts.noUrl) history.replaceState(null, '', BASE + urlFor(MAIL, t ? t.last.id : (opts.id || '')));
   paint();
   try {
-    const msgs = await R.D.thread(accountId, threadKey, MAIL.folder === 'trash' || MAIL.folder === 'spam');
+    const msgs = (await Promise.all(keys.slice(0, 20).map((k) => R.D.thread(accountId, k, MAIL.folder === 'trash' || MAIL.folder === 'spam')))).flat().sort((x, y) => (x.received_at < y.received_at ? -1 : 1));
     if (!MAIL.open || MAIL.open.key !== key) return;
     MAIL.open.msgs = msgs;
     msgs.forEach((m, i) => { if (i === msgs.length - 1 || !m.is_read) MAIL.open.expanded.add(m.id); });
@@ -810,7 +826,9 @@ function bumpCounts(before, change) {
 }
 // The preview line: drop a repeat of the subject or the sender at its start (common in notifications)
 function cleanSnip(m, subj) {
-  let x = String(m.snippet || '').replace(/\s+/g, ' ').trim();
+  // Invisible padding senders add to hide text, and image names that leak into the preview.
+  let x = String(m.snippet || '').replace(/&(zwnj|zwj|shy|#8203|#847);/gi, '').replace(/[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0]/g, '')
+    .replace(/\[(image|cid):[^\]]*\]/gi, '').replace(/\b[\w]+([-_][\w]+)*[-_](logo|icon|header|banner|spacer)([-_][\w]+)*(\.(png|jpe?g|gif|svg))?\b/gi, '').replace(/\s+/g, ' ').trim();
   const strip = (h) => { h = String(h || '').trim(); if (h.length > 3 && x.toLowerCase().startsWith(h.toLowerCase())) x = x.slice(h.length).replace(/^[\s:\-–—|·,.]+/, ''); };
   strip(subj); strip(m.from_name); strip(subj);
   return x.replace(/\.\.\.$|…$/, '').trim();
