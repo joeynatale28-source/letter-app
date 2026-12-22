@@ -314,9 +314,9 @@ $('#side-scrim').onclick = () => document.body.classList.remove('side-open');
 { let st = null; const c = $('#content'); c.addEventListener('scroll', () => { c.classList.add('scrolling'); clearTimeout(st); st = setTimeout(() => c.classList.remove('scrolling'), 900); }, { passive: true }); }
 
 // ---------- AI access (Daylight's Accept popup, for Letter) ----------
-// Two ways in: Supabase sends the person to <site>/oauth/consent?authorization_id=… (when Letter is the project's consent
-// page), or an assistant already connected to this account (Daylight/Shelf/Recall consent) has no Letter grant yet: Letter
-// asks once with the same popup. Allow writes mail_mcp_grants, which the mail-mcp function checks on every call.
+// Daylight, Shelf and Letter share one Supabase project with one consent address (Daylight's). That address hands each request
+// to the app whose MCP server it names, so a mail-mcp request arrives here as ?oauth_consent=1&authorization_id=…, and Letter
+// is the only place that asks about Letter. Allow writes mail_mcp_grants, which the mail-mcp function checks on every call.
 // Sending is never offered: the mail-mcp server has no send tool at all.
 const AIS = [
   { id: 'claude', name: 'Claude', re: /claude|anthropic/i, logo: 'assets/Claude_AI_symbol.svg' },
@@ -383,18 +383,27 @@ async function maybeConsent() {
   const id = sessionStorage.getItem(OAUTH_KEY); if (!id) return false;
   sessionStorage.removeItem(OAUTH_KEY);
   const problem = (msg) => openDialog({ title: 'Unable to authorize', body: `<p>${esc(msg)}</p><p>Start the connection again from your assistant.</p>`, foot: '<button class="btn primary" data-cancel>OK</button>' });
-  let d;
+  let info = {}; try { const r = await sb.rpc('mcp_consent_app', { p_authorization_id: id }); info = (!r.error && r.data) || {}; } catch (e) {}
+  const home = { daylight: 'https://calendar.joeynatale.com/dashboard/', shelf: 'https://drive.joeynatale.com/' }[info.app];
+  if (home) { location.replace(`${home}?oauth_consent=1&authorization_id=${encodeURIComponent(id)}`); return true; }
+  let d, ready = null;
   try { const r = await sb.auth.oauth.getAuthorizationDetails(id); if (r.error) throw r.error; d = r.data; if (!d) throw Error('Authorization request not found'); }
   catch (e) { problem(errMsg(e)); return true; }
-  if (!('authorization_id' in d)) { if (d.redirect_url) location.assign(d.redirect_url); return true; }
+  if (!('authorization_id' in d)) {
+    // Supabase approved an assistant it already knows. If that approval was for another app, Letter still has to ask.
+    if (!d.redirect_url) { problem('The request had nowhere to return to.'); return true; }
+    let has = true; if (info.client_id) { try { has = !!(await q(sb.from('mail_mcp_grants').select('client_id').eq('client_id', info.client_id).is('revoked_at', null).maybeSingle())); } catch (e) { problem(errMsg(e)); return true; } }
+    if (has) { location.assign(d.redirect_url); return true; }
+    ready = d.redirect_url; d = { client: { id: info.client_id, name: info.client_name }, redirect_uri: info.redirect_uri };
+  }
   const cid = String((d.client && (d.client.id || d.client.client_id)) || '');
   if (!cid) { problem('The requesting app could not be identified.'); return true; }
   const name = String((d.client && (d.client.name || d.client.client_name)) || 'Unknown application').slice(0, 80);
   let host = 'Unspecified redirect'; try { host = new URL(d.redirect_uri).host; } catch (e) {}
   let pref = {}; try { pref = (await q(sb.from('mail_mcp_grants').select('*').eq('client_id', cid).is('revoked_at', null).maybeSingle())) || {}; } catch (e) {}
   consentPopup({ name, host, cid, pref,
-    onAllow: async () => { const r = await sb.auth.oauth.approveAuthorization(id); if (r.error) throw r.error; if (!r.data || !r.data.redirect_url) throw Error('Approval did not return a client redirect'); return r.data.redirect_url; },
-    onDeny: async (quiet) => { const r = await sb.auth.oauth.denyAuthorization(id).catch(() => ({})); if (quiet) return null; return r && r.data && r.data.redirect_url; } });
+    onAllow: async () => { if (ready) return ready; const r = await sb.auth.oauth.approveAuthorization(id, { skipBrowserRedirect: true }); if (r.error) throw r.error; if (!r.data || !r.data.redirect_url) throw Error('Approval did not return a client redirect'); return r.data.redirect_url; },
+    onDeny: async (quiet) => { if (ready) return null; const r = await sb.auth.oauth.denyAuthorization(id, { skipBrowserRedirect: !quiet }).catch(() => ({})); if (quiet) return null; return r && r.data && r.data.redirect_url; } });
   return true;
 }
 // Assistants connected to this account that have no Letter access are offered in Settings → AI access, never in a popup.
