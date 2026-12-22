@@ -305,8 +305,8 @@ function openMenu(at, items, opts = {}) {
   // Type a letter to jump to the first item that starts with it (Notion, macOS menus)
   m.addEventListener('keydown', (e) => { if (e.target === fi || e.key.length !== 1 || e.metaKey || e.ctrlKey) return; const its = [...m.querySelectorAll('.mi:not([hidden]):not(:disabled)')]; const i = its.indexOf(document.activeElement); const nx = [...its.slice(i + 1), ...its.slice(0, i + 1)].find((x) => x.dataset.text.startsWith(e.key.toLowerCase())); if (nx) { e.preventDefault(); nx.focus(); } });
   const isEl = !!at.getBoundingClientRect;
-  const col = isEl && at.closest ? at.closest('.side, .main, .dialog, .cs') : null;
-  const side = !!col && col.classList.contains('side');
+  const col = isEl && at.closest ? at.closest('#sidebar, .main, .dialog, .cs') : null;
+  const side = !!col && col.id === 'sidebar';
   const cb = col && (side || col.classList.contains('main')) ? col.getBoundingClientRect() : { left: 0, right: innerWidth };
   const lo = Math.max(8, cb.left + 8), hi = Math.min(innerWidth - 8, cb.right - 8);
   m.style.maxWidth = Math.max(200, Math.min(300, hi - lo)) + 'px';

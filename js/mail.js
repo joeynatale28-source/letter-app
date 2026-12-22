@@ -1052,6 +1052,7 @@ document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const ae = document.activeElement || {};
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '') || ae.isContentEditable) return;
+  if ((e.key === 'Enter' || e.key === ' ') && ae.closest && ae.closest('#sidebar, .toolbar')) return;   // a focused button does its own job
   const k = e.key, cur = MAIL.threads[MAIL.sel];
   const key = cur ? cur.key : null, openKey = MAIL.open ? MAIL.open.key : key;
   if (gPending && Date.now() - gPending < 1200) {

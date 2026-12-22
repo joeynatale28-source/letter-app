@@ -50,7 +50,7 @@ R.go = go;
 R.renderRoute = (path, c) => { for (const r of ROUTES) { const mm = path.match(r.re); if (mm) { c.dataset.view = r.name; return r.fn(c, ...mm.slice(1)); } } };
 function route() {
   closeMenu(); R.dropMenus();
-  document.body.classList.remove('side-open');
+  closeDrawer();
   const p = curPath();
   let hit = null, m = null;
   for (const r of ROUTES) { m = p.match(r.re); if (m) { hit = r; break; } }
@@ -145,8 +145,18 @@ const railOn = () => { try { return localStorage.getItem(RAIL_KEY) === '1'; } ca
 function setRail(on) {
   try { localStorage.setItem(RAIL_KEY, on ? '1' : '0'); } catch (e) {}
   closeMenu(); document.documentElement.classList.toggle('side-rail', on); renderSide();
-  const f = $(on ? '#side .s-expand' : '#side .s-collapse'); if (f) f.focus({ preventScroll: true });
+  const f = $(on ? '#sidebar .sidebar-expand' : '#collapseBtn'); if (f) f.focus({ preventScroll: true });
 }
+// Phones (below 640px): the sidebar is Daylight's off-canvas drawer.
+function openDrawer() {
+  if (innerWidth >= 640) return;
+  if (railOn()) setRail(false);
+  $('#sidebar').classList.add('drawer-open');
+  if (!$('#drawerBackdrop')) { const bd = document.createElement('div'); bd.id = 'drawerBackdrop'; bd.onmousedown = closeDrawer; document.body.appendChild(bd); }
+}
+function closeDrawer() { const sb0 = $('#sidebar'); if (sb0) sb0.classList.remove('drawer-open'); const bd = $('#drawerBackdrop'); if (bd) bd.remove(); }
+const drawerOpen = () => !!$('#sidebar.drawer-open');
+addEventListener('resize', () => { if (innerWidth >= 640 && drawerOpen()) closeDrawer(); });
 const closedSecs = () => { try { return JSON.parse(localStorage.getItem(SEC_KEY) || '[]'); } catch (e) { return []; } };
 function toggleSec(k) { const c = closedSecs(); const i = c.indexOf(k); i > -1 ? c.splice(i, 1) : c.push(k); try { localStorage.setItem(SEC_KEY, JSON.stringify(c)); } catch (e) {} renderSide(); }
 let labelsAll = false;
@@ -155,72 +165,90 @@ R.accInitial = (a) => (String(a.label || a.display_name || a.email || '?').repla
 R.accName = (a) => a.label && a.label !== S.me.name ? a.label : a.email;
 R.accAv = (a, cls = '') => `<i class="acc-av ${cls}" style="--c:${a.color}" aria-hidden="true">${esc(R.accInitial(a))}</i>`;
 const num = (n) => (n > 999 ? '999+' : String(n));
-// Profile block line: how fresh the mail is, or what needs attention.
-function syncStatus() {
-  if (!S.accounts.length) return '';
-  const bad = S.accounts.filter((a) => a.status !== 'active' || R.isStale(a));
-  if (bad.length) return `<span class="st warn">${bad.length === 1 ? '1 account needs attention' : bad.length + ' accounts need attention'}</span>`;
-  const last = S.accounts.map((a) => a.last_sync_ok_at).filter(Boolean).sort()[0];
-  return `<span class="st">${last ? 'Synced ' + esc(R.fmtAgo(last)) : 'Syncing…'}</span>`;
-}
+// The sidebar is Daylight's, element for element (css/sidebar.css is copied from its stylesheet); only what's inside differs.
+// Daylight's icons and its icon() wrapper, so strokes and sizes match too.
+const DL_ICONS = {
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>', chevD: '<path d="m6 9 6 6 6-6"/>', chevU: '<path d="m18 15-6-6-6 6"/>',
+  collapse: '<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>', expand: '<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
+  switch: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+  dotsV: '<circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/>',
+};
+const dlIcon = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DL_ICONS[name]}</svg>`;
+const rowIcon = (name) => ic(name).replace('<svg class="', '<svg width="18" height="18" class="ic ');
+const sideCount = (n, what) => `<span class="rail-hide side-num" aria-label="${n} ${what}">${num(n)}</span>`;
+let sideHtml = '';
 function renderSide() {
   const rail = railOn(); document.documentElement.classList.toggle('side-rail', rail);
-  const side = $('#side'); side.classList.add('lx');
+  const side = $('#sidebar'); side.classList.toggle('rail', rail);
   const M = R.MAIL || {}, setOpen = R.settingsOpen && R.settingsOpen();
   const onMail = R.route.name === 'mail' && !setOpen;
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
   const showCount = S.cfg.unreadCount !== 'hide';
-  const cur = S.accounts.find((a) => a.id === M.account);
-  const scrolled = (side.querySelector('.s-scroll') || {}).scrollTop || 0;
-  const row = (attrs, icon, label, sel, extra = '', tip = label) => `<button class="s-row ${sel ? 'sel' : ''}" ${attrs} ${sel ? 'aria-current="page"' : ''} title="${esc(tip)}">${icon}<span class="lbl">${esc(label)}</span>${extra}</button>`;
   const WHAT = { inbox: 'unread', starred: 'starred', snoozed: 'snoozed', drafts: 'drafts', spam: 'unread', trash: 'unread' };
+  const sideRow = (attrs, icon, label, on, extra = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
-    const sel = curFolder === key && !M.label;
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
-    const cnt = n && (key !== 'inbox' || showCount) ? `<span class="s-count ${key === 'inbox' ? 'strong' : ''}" aria-label="${n} ${WHAT[key]}">${num(n)}</span>` : '';
-    return row(`data-act="folder" data-f="${key}"`, ic(icon), label, sel, cnt);
+    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '');
   };
-  const sec = (k, title, body) => `<div class="s-sec ${closed.includes(k) ? 'closed' : ''}" data-sec="${k}"><div class="s-head"><button class="s-tgl" data-act="sec" data-k="${k}" aria-expanded="${!closed.includes(k)}">${esc(title)}<span class="chev">${ic('chevD', 'xs')}</span></button></div><div class="s-body">${body}</div></div>`;
+  // Accounts and labels use Daylight's calendar rows: its section header with + and collapse, then one row each.
+  const section = (k, title, addAct, addTitle, rows) => {
+    const open = !closed.includes(k);
+    return `<div class="side-label rail-hide"><span>${title}</span><span class="side-label-actions"><button class="side-label-btn add" data-act="${addAct}" title="${addTitle}" aria-label="${addTitle}">${dlIcon('plus', 16)}</button><button class="side-label-btn" data-act="sec" data-k="${k}" title="${open ? 'Collapse section' : 'Expand section'}" aria-label="${open ? 'Collapse' : 'Expand'} ${title}" aria-expanded="${open}">${dlIcon(open ? 'chevU' : 'chevD', 16)}</button></span></div>`
+      + (rail || open ? `<div class="cal-list">${rows}</div>` : '');
+  };
   // The account filter. The mailbox above stays the one highlighted row; the chosen account gets a tick, and
   // choosing it again goes back to every account.
   const acctRow = (a) => {
     const on = M.account === a.id;
     const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
-    return `<button class="s-row s-acct ${on ? 'on' : ''}" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(a.email)}${warn ? ' · ' + esc(R.acctProblem(a)) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}">
-      <span class="s-prov">${R.provLogo(a.provider)}</span>
-      <span class="lbl">${esc(a.email).replace('@', '<wbr>@')}</span>
-      ${warn ? `<span class="warn-ic">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="s-on">${ic('check', 'xs')}</span>` : n && showCount ? `<span class="s-count">${num(n)}</span>` : ''}</button>`;
+    const tip = `${a.email}${warn ? ' · ' + R.acctProblem(a) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}`;
+    return `<button class="cal-row" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a.provider)}</span><span class="cal-name">${esc(a.email)}</span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : n && showCount ? `<span class="row-end side-num">${num(n)}</span>` : ''}</button>`;
   };
-  const accts = S.accounts.map(acctRow).join('') + row('data-act="add-account"', ic('plus'), 'Add account', false).replace('s-row ', 's-row s-addrow ');
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
-  const shown = labelsAll ? byName : byName.slice(0, 6);
-  const labels = shown.map((l) => {
-    const sel = onMail && M.label === l.id; const a = S.accounts.find((x) => x.id === l.account_id);
-    return row(`data-act="label" data-id="${l.id}"`, `<span class="tag-ic" style="--c:${l.color || (a ? a.color : 'var(--ink3)')}">${ic('label', 'sm')}</span>`, l.name, sel);
-  }).join('') + (byName.length > 6 ? `<button class="s-row s-more" data-act="labels-more">${ic(labelsAll ? 'chevU' : 'chevD', 'sm')}<span class="lbl">${labelsAll ? 'Show fewer' : `Show ${byName.length - 6} more`}</span></button>` : '')
-    + row('data-act="add-label"', ic('plus'), 'Add label', false).replace('s-row ', 's-row s-addrow ');
-  side.innerHTML = `
-    <div class="s-top">
-      <div class="s-brand">
-        <button class="s-home" data-act="account" data-id="" aria-label="Letter, go to the Inbox of every account"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="s-name"><b>Letter</b><span>Personal mail</span></span></button>
-        <button class="icon-btn sm s-gear" data-act="settings" aria-label="Settings" data-tip="Settings">${ic('gear', 'sm')}</button>
-        <button class="icon-btn sm s-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" data-tip="Collapse sidebar">${ic('sidebar', 'sm')}</button>
+  const labelRow = (l) => {
+    const sel = onMail && M.label === l.id, a = S.accounts.find((x) => x.id === l.account_id), c = esc(l.color || (a ? a.color : '#8a8a8a'));
+    return `<button class="cal-row" data-act="label" data-id="${l.id}" aria-pressed="${sel}" title="${esc(l.name)}"><span class="cal-check" style="background:${c};border-color:${c}"></span><span class="cal-name">${esc(l.name)}</span>${sel ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}</button>`;
+  };
+  const labels = (labelsAll ? byName : byName.slice(0, 6)).map(labelRow).join('')
+    + (byName.length > 6 ? `<button class="cal-row" data-act="labels-more"><span class="cal-check row-prov">${dlIcon(labelsAll ? 'chevU' : 'chevD', 16)}</span><span class="cal-name off">${labelsAll ? 'Show fewer' : `Show ${byName.length - 6} more`}</span></button>` : '');
+  const mark = '<span class="logo-tile"><img class="daylight-mark daylight-mark-light" src="assets/letter-light.svg" alt="" width="38" height="38"><img class="daylight-mark daylight-mark-dark" src="assets/letter-dark.svg" alt="" width="38" height="38"></span>';
+  const create = rail
+    ? `<button class="sidebar-add-rail" data-act="compose" title="Compose (c)" aria-label="Compose">${dlIcon('plus', 20)}</button>`
+    : `<div class="create-pill"><button class="create-main" data-act="compose" title="Compose (c)" aria-label="Compose">${dlIcon('plus', 20)}<span class="create-label">Compose</span></button></div>`;
+  const who = S.me.name || S.me.email || '';
+  const initials = who.trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase()).slice(0, 2).join('') || '?';
+  const html = `<div class="side-top">
+      <div class="brand-row">
+        <button type="button" class="brand-home" data-act="account" data-id="" aria-label="Letter home" title="Letter home">${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span></button>
+        <button type="button" class="app-switch" data-act="apps" title="Switch app" aria-label="Switch app" aria-haspopup="menu" aria-expanded="false">${dlIcon('switch', 16)}</button>
+        ${rail ? '' : `<button class="icon-btn" id="collapseBtn" data-act="rail" data-v="1" title="Collapse sidebar" aria-label="Collapse sidebar">${dlIcon('collapse', 16)}</button>`}
       </div>
-      <button class="s-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span></button>
-      <button class="s-compose" data-act="compose" title="Compose (c)">${ic('plus', 'sm')}<span>Compose</span></button>
+      ${create}
     </div>
-    <nav class="s-scroll" aria-label="Mailboxes">
-      <div class="s-mail">${FOLDERS.map(nav).join('')}${row('data-go="contacts"', ic('contact'), 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
-      ${sec('accounts', 'Accounts', accts)}
-      <div class="s-labels">${sec('labels', 'Labels', labels)}</div>
+    <nav class="side-scroll" aria-label="Mailboxes">
+      <div class="side-nav">${FOLDERS.map(nav).join('')}${sideRow('data-go="contacts"', 'contact', 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
+      ${section('accounts', 'Accounts', 'add-account', 'Add account', S.accounts.map(acctRow).join(''))}
+      ${rail ? '' : section('labels', 'Labels', 'add-label', 'Add label', labels)}
     </nav>
-    <button class="icon-btn s-gear-rail" data-act="settings" aria-label="Settings" title="Settings">${ic('gear')}</button>
-    <div class="s-bottom">
-      <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}" title="${esc(S.me.email)}">${R.meAv('s36')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span class="em">${esc(S.me.email)}</span>` : ''}${syncStatus()}</span><span class="updown">${ic('more', 'sm')}</span></button>
+    <div class="side-bottom">
+      ${rail ? `<button class="side-row sidebar-expand" data-act="rail" data-v="0" title="Expand sidebar" aria-label="Expand sidebar">${dlIcon('expand', 18)}<span class="rail-hide">Expand sidebar</span></button>` : ''}
+      <div class="profile-wrap"><button class="profile-row" data-act="profile" title="Account" aria-haspopup="menu" aria-label="Account menu: ${esc(who)}">
+        <span class="avatar">${S.me.avatarUrl ? `<img src="${esc(S.me.avatarUrl)}" alt="">` : esc(initials)}</span>
+        <span class="rail-hide" style="min-width:0"><span class="profile-name">${esc(who)}</span><br><span class="profile-email">${esc(S.me.email || '')}</span></span>
+        <span class="icon-btn rail-hide" style="pointer-events:none">${dlIcon('dotsV', 17)}</span>
+      </button></div>
     </div>`;
-  side.querySelector('.s-scroll').scrollTop = scrolled;
+  // Written only when something in it changed: background checks no longer redraw it under the pointer.
+  if (html !== sideHtml || !side.firstElementChild) {
+    const top = (side.querySelector('.side-scroll') || {}).scrollTop || 0;
+    const had = side.contains(document.activeElement) && document.activeElement.closest('[data-act],[data-go]');
+    const key = had ? ['act', 'f', 'id', 'k', 'go', 'v'].filter((n) => had.dataset[n] != null).map((n) => `[data-${n}="${CSS.escape(had.dataset[n])}"]`).join('') : '';
+    side.innerHTML = sideHtml = html;
+    side.querySelector('.side-scroll').scrollTop = top;
+    if (key) { const again = side.querySelector(key); if (again) again.focus({ preventScroll: true }); }
+  }
   R.updateTitle();
 }
 // A label made from the sidebar is created in the chosen account, or in each of them.
@@ -242,37 +270,36 @@ function newLabelDialog() {
     } });
 }
 R.renderSide = renderSide;
-// Fade the bottom of the sidebar list only when more rows are hidden below.
-function sideFade() {}
-document.addEventListener('scroll', (e) => { if (e.target && e.target.classList && e.target.classList.contains('side-scroll')) sideFade(); }, true);
-addEventListener('resize', sideFade);
-new MutationObserver(sideFade).observe($('#side'), { childList: true });
-
-// Daylight's sun and Shelf's shelf, drawn in the text colour of the theme (#111 on light, white on dark).
+// The three apps' marks, drawn in the text colour of the theme (#111 on light, white on dark).
 const APP_LOGOS = {
+  letter: '<mask id="app-letter-m"><rect width="512" height="512" fill="white"/><path d="M112 176l144 104 144-104v36L256 316 112 212z" fill="black"/></mask><rect x="96" y="152" width="320" height="208" rx="12" mask="url(#app-letter-m)"/><rect x="64" y="392" width="384" height="24"/>',
   daylight: '<path d="M96 336a160 160 0 0 1 320 0z"/><rect x="64" y="368" width="384" height="24"/>',
   shelf: '<rect x="136" y="120" width="240" height="56" rx="8"/><rect x="112" y="200" width="288" height="56" rx="8"/><rect x="136" y="280" width="240" height="56" rx="8"/><rect x="64" y="368" width="384" height="24"/>',
 };
 const appLogo = (app) => `<svg class="app-logo" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">${APP_LOGOS[app]}</svg>`;
 
 // ---------- Global actions ----------
+const APPS = [['letter', 'Letter', ''], ['daylight', 'Daylight', 'https://calendar.joeynatale.com/'], ['shelf', 'Shelf', 'https://drive.joeynatale.com/']];
 const ACT = {
-  side: () => document.body.classList.toggle('side-open'),
+  // The switcher beside the logo: a menu over the page, with the app you're in ticked.
+  apps: (b) => {
+    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); } })), { left: true });
+    const cur = R.menu.el && R.menu.el.querySelector('[aria-checked="true"]');
+    if (cur) { R.menu.el.classList.add('app-menu'); cur.focus({ preventScroll: true }); }
+  },
+  side: () => (drawerOpen() ? closeDrawer() : openDrawer()),
   rail: (b) => setRail(b.dataset.v === '1'),
-  settings: (b) => { document.body.classList.remove('side-open'); R.openSettings((b && b.dataset.sec) || 'general'); },
-  account: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: R.route.name === 'mail' && !(R.MAIL || {}).label && !(R.MAIL || {}).q ? (R.MAIL || {}).folder || 'inbox' : 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
-  folder: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },
-  'add-label': () => { document.body.classList.remove('side-open'); if (S.accounts.length) newLabelDialog(); else R.addAccountDialog(); },
-  label: (b) => { document.body.classList.remove('side-open'); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: (R.MAIL || {}).account || null, label: b.dataset.id, q: '' }); },
-  'add-account': () => { document.body.classList.remove('side-open'); R.addAccountDialog(); },
-  compose: () => { document.body.classList.remove('side-open'); R.compose(); },
+  settings: (b) => { closeDrawer(); R.openSettings((b && b.dataset.sec) || 'general'); },
+  account: (b) => { closeDrawer(); R.showMail({ folder: R.route.name === 'mail' && !(R.MAIL || {}).label && !(R.MAIL || {}).q ? (R.MAIL || {}).folder || 'inbox' : 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
+  folder: (b) => { closeDrawer(); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },
+  'add-label': () => { closeDrawer(); if (S.accounts.length) newLabelDialog(); else R.addAccountDialog(); },
+  label: (b) => { closeDrawer(); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: (R.MAIL || {}).account || null, label: b.dataset.id, q: '' }); },
+  'add-account': () => { closeDrawer(); R.addAccountDialog(); },
+  compose: () => { closeDrawer(); R.compose(); },
   search: () => { const i = $('#tb-q'); if (i) i.focus(); },
   profile: (b) => {
-    const open = (url) => window.open(url, '_blank', 'noopener');
     openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true },
       { label: 'Settings', icon: 'gear', run: () => R.openSettings() },
-      { label: 'Open Daylight', lead: appLogo('daylight'), run: () => open('https://calendar.joeynatale.com/') },
-      { label: 'Open Shelf', lead: appLogo('shelf'), run: () => open('https://drive.joeynatale.com/') },
       { label: 'Log out', icon: 'signout', danger: true, run: signOut }], railOn() ? { beside: true } : { above: true });
   },
   sec: (b) => toggleSec(b.dataset.k),
@@ -309,12 +336,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (menuEl) { const a = menuEl._anchor; closeMenu(); if (a && a.isConnected && a.focus) a.focus({ preventScroll: true }); return; }
     const top = layers[layers.length - 1]; if (top && !top.sticky) return top.close();
-    if (document.body.classList.contains('side-open')) return document.body.classList.remove('side-open');
+    if (drawerOpen()) return closeDrawer();
   }
 });
 document.addEventListener('scroll', (e) => { if (R.menu.el && !(e.target.closest && e.target.closest('.menu'))) closeMenu(); }, true);
 addEventListener('resize', closeMenu);
-$('#side-scrim').onclick = () => document.body.classList.remove('side-open');
 { let st = null; const c = $('#content'); c.addEventListener('scroll', () => { c.classList.add('scrolling'); clearTimeout(st); st = setTimeout(() => c.classList.remove('scrolling'), 900); }, { passive: true }); }
 
 // ---------- AI access (Daylight's Accept popup, for Letter) ----------
@@ -561,7 +587,7 @@ function clearData() {
   R.stopProfileSync && R.stopProfileSync();
   Object.assign(S, { me: { id: null, email: '', name: '', avatarUrl: null }, meta: {}, accounts: [], labels: [], counts: {}, config: null, loaded: false });
   R.stopLive && R.stopLive();
-  $('#side').innerHTML = ''; $('#content').innerHTML = '';
+  $('#sidebar').innerHTML = ''; $('#content').innerHTML = '';
 }
 // One loading screen for the whole start: the page paints once, with real data, in its final place.
 async function enterApp(user) {
