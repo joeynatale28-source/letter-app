@@ -78,7 +78,7 @@ const gpost = (token: string, path: string, body: unknown) => fetchJson(GMAIL + 
 export const gmailProfile = (t: string) => gget(t, '/profile')
 export const gmailLabels = (t: string) => gget(t, '/labels')
 export const gmailList = (t: string, q: string, pageToken?: string) => gget(t, `/messages?maxResults=100&q=${encodeURIComponent(q)}${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`)
-const META_HEADERS = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Date', 'Message-ID', 'In-Reply-To', 'References', 'Content-Type']
+const META_HEADERS = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Date', 'Message-ID', 'In-Reply-To', 'References', 'Content-Type', 'List-Unsubscribe', 'List-Unsubscribe-Post']
 export const gmailMeta = (t: string, id: string) => gget(t, `/messages/${id}?format=metadata&${META_HEADERS.map((h) => 'metadataHeaders=' + h).join('&')}`)
 export const gmailFull = (t: string, id: string) => gget(t, `/messages/${id}?format=full`)
 export const gmailAttachment = (t: string, mid: string, aid: string) => gget(t, `/messages/${mid}/attachments/${aid}`)
@@ -87,6 +87,16 @@ export const gmailModify = (t: string, id: string, add: string[], remove: string
 export const gmailCreateLabel = (t: string, name: string) => gpost(t, '/labels', { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' })
 export const gmailTrash = (t: string, id: string) => gpost(t, `/messages/${id}/trash`, {})
 export const gmailUntrash = (t: string, id: string) => gpost(t, `/messages/${id}/untrash`, {})
+// Sends raw RFC 5322 bytes. Multipart upload (metadata + message/rfc822) allows up to 35 MB and keeps the threadId,
+// so a reply lands in its conversation. Gmail files the sent copy under SENT itself.
+export async function gmailSendRaw(t: string, raw: Uint8Array, threadId?: string | null) {
+  const boundary = 'letter' + crypto.randomUUID().replace(/-/g, '')
+  const meta = JSON.stringify(threadId ? { threadId } : {})
+  const head = new TextEncoder().encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`)
+  const tail = new TextEncoder().encode(`\r\n--${boundary}--`)
+  const body: Uint8Array<ArrayBuffer> = new Uint8Array(head.length + raw.length + tail.length); body.set(head, 0); body.set(raw, head.length); body.set(tail, head.length + raw.length)
+  return fetchJson('https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart', { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': `multipart/related; boundary=${boundary}` }, body }, 1)
+}
 
 const hdr = (headers: { name: string; value: string }[] = [], name: string) => (headers.find((h) => h.name.toLowerCase() === name.toLowerCase()) || {}).value || ''
 export function gmailFolder(labels: string[]) {
@@ -115,6 +125,9 @@ export function gmailRow(m: any) {
     is_read: !labels.includes('UNREAD'), is_starred: labels.includes('STARRED'), is_important: labels.includes('IMPORTANT'),
     has_attachments: ctype.startsWith('multipart/mixed'),
     is_invite: /text\/calendar/.test(ctype),
+    list_unsub: clip(hdr(H, 'List-Unsubscribe'), 2000) || null,
+    list_unsub_post: /one-click/i.test(hdr(H, 'List-Unsubscribe-Post')),
+    category: labels.includes('CATEGORY_PROMOTIONS') ? 'promotions' : labels.includes('CATEGORY_SOCIAL') ? 'social' : (labels.includes('CATEGORY_UPDATES') || labels.includes('CATEGORY_FORUMS')) ? 'updates' : labels.includes('CATEGORY_PERSONAL') ? 'primary' : null,
   }
 }
 

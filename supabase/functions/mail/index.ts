@@ -10,6 +10,8 @@ import { admin, json, CORS, HttpError, ConfigError, ProviderError, env, missing,
 import * as OAuth from './oauth.ts'
 import { syncAccount, accessToken, pruneRuns, type Account } from './sync.ts'
 import * as P from './providers.ts'
+import { sendMail, oneClick, parseListUnsub, type Outgoing } from './send.ts'
+import { triage } from './triage.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
 const waitUntil = (p: Promise<unknown>) => { try { EdgeRuntime.waitUntil(p) } catch { /* local */ } }
@@ -229,6 +231,146 @@ async function removeAccount(db: ReturnType<typeof admin>, uid: string, id: stri
   return { removed: a.email }
 }
 
+// ---------- Sending ----------
+const OUT_COLS = 'id,user_id,account_id,mode,ref_message_id,to_addrs,cc_addrs,bcc_addrs,subject,html,text,attachments,status,updated_at,send_at,source'
+const fromDraft = (d: any): Outgoing => ({ account_id: d.account_id, mode: d.mode, ref_message_id: d.ref_message_id, to: d.to_addrs || [], cc: d.cc_addrs || [], bcc: d.bcc_addrs || [], subject: d.subject || '', html: d.html || '', text: d.text || '', attachments: d.attachments || [] })
+async function sendDraft(db: ReturnType<typeof admin>, uid: string, draftId: string) {
+  const { data: d } = await db.from('mail_drafts').select(OUT_COLS).eq('id', draftId).eq('user_id', uid).maybeSingle()
+  if (!d) throw new HttpError(404, 'no_draft', 'That draft is gone. It may have been sent or deleted on another device.')
+  if (d.status === 'sent') return { ok: true, already: true }
+  // Claim it: only one send per draft, even with two tabs or the scheduler racing.
+  const stale = new Date(Date.now() - 3 * 60_000).toISOString()
+  const { data: claimed } = await db.from('mail_drafts').update({ status: 'sending', error: null, updated_at: new Date().toISOString() }).eq('id', d.id).or(`status.in.(draft,scheduled,failed),and(status.eq.sending,updated_at.lt.${stale})`).select('id')
+  if (!claimed?.length) throw new HttpError(409, 'already_sending', 'This message is already being sent.')
+  try {
+    const r = await sendMail(db, uid, fromDraft(d))
+    await db.from('mail_drafts').update({ status: 'sent', sent_at: new Date().toISOString(), sent_provider_id: r.id, error: null }).eq('id', d.id)
+    waitUntil(syncAccount(db, r.account, 'send', 30_000).then(() => triage(db, modifyFor(db), uid)).catch(() => null))
+    return { ok: true, id: r.id, thread: r.thread }
+  } catch (e) {
+    const msg = e instanceof HttpError ? e.message : e instanceof ProviderError ? (e.auth ? 'The account asked for a new sign-in. Sign in again, then send.' : 'Gmail or Outlook refused the message: ' + clip(e.message.replace(/\s+/g, ' '), 240)) : clip((e as Error).message, 240)
+    await db.from('mail_drafts').update({ status: 'failed', error: msg }).eq('id', d.id)
+    throw e
+  }
+}
+async function sendDue(db: ReturnType<typeof admin>, stop: number) {
+  const { data } = await db.from('mail_drafts').select('id,user_id').eq('status', 'scheduled').lte('send_at', new Date().toISOString()).order('send_at').limit(20)
+  let sent = 0
+  for (const d of data || []) { if (Date.now() > stop) break; try { await sendDraft(db, d.user_id, d.id); sent++ } catch (e) { console.error('scheduled send', d.id, (e as Error).message) } }
+  return sent
+}
+const modifyFor = (db: ReturnType<typeof admin>) => (uid: string, b: any) => modify(db, uid, b)
+
+// ---------- Unsubscribe that cleans up: leave the list, clear the sender's mail, send the rest to Spam ----------
+async function unsubscribe(db: ReturnType<typeof admin>, uid: string, b: any) {
+  const { m, a } = await ownMessage(db, uid, String(b.message_id || ''))
+  const sender = String(m.from_email || '').toLowerCase()
+  if (!sender) throw new HttpError(400, 'no_sender', 'This message has no sender address')
+  let header = m.list_unsub, post = m.list_unsub_post
+  if (!header && a.provider === 'outlook') {
+    try {
+      const token = await accessToken(db, a)
+      const h = (await P.graphGet(token, `/me/messages/${m.provider_id}?$select=internetMessageHeaders`)).internetMessageHeaders || []
+      header = (h.find((x: any) => /^list-unsubscribe$/i.test(x.name)) || {}).value || null
+      post = /one-click/i.test((h.find((x: any) => /^list-unsubscribe-post$/i.test(x.name)) || {}).value || '')
+    } catch { /* fall through to the link in the body */ }
+  }
+  const L = parseListUnsub(header)
+  let method = 'none', open_url: string | null = null, mailto: string | null = null
+  if (L.http && post) { try { if (await oneClick(L.http)) method = 'one_click' } catch { /* below */ } }
+  if (method === 'none' && L.mailto) {
+    if (b.send_mailto) {
+      const u = new URL(L.mailto.replace(/^mailto:/i, 'mailto://'))
+      const to = decodeURIComponent(L.mailto.replace(/^mailto:/i, '').split('?')[0])
+      await sendMail(db, uid, { account_id: a.id, to: [{ name: '', email: to }], subject: u.searchParams.get('subject') || 'unsubscribe', html: `<p>${(u.searchParams.get('body') || 'unsubscribe').replace(/[<>&]/g, '')}</p>` })
+      method = 'mailto'
+    } else mailto = decodeURIComponent(L.mailto.replace(/^mailto:/i, '').split('?')[0])
+  }
+  if (method === 'none' && L.http) { method = 'link'; open_url = L.http }
+  if (method === 'none' && b.link && /^https:\/\//i.test(String(b.link))) { method = 'link'; open_url = String(b.link) }
+  if (mailto && !b.send_mailto) return { needs_mailto: true, mailto, from: a.email }
+  const cleanup = ['trash', 'archive', 'keep'].includes(b.cleanup) ? b.cleanup : 'trash'
+  const { data: old } = await db.from('mail_messages').select('id,folder').eq('user_id', uid).ilike('from_email', sender).in('folder', ['inbox', 'archive', 'spam']).limit(2000)
+  let moved = 0
+  const undo = (old || []).map((r) => ({ id: r.id, folder: r.folder }))
+  if (cleanup !== 'keep' && undo.length) {
+    const targets = undo.filter((r) => r.folder !== cleanup).map((r) => r.id)
+    for (let i = 0; i < targets.length; i += 200) moved += (await modify(db, uid, { ids: targets.slice(i, i + 200), move: cleanup })).done.length
+  }
+  const { data: rule } = await db.from('mail_rules').insert({ user_id: uid, name: `Unsubscribed: ${sender}`, match: { from: sender }, actions: { spam: true }, created_by: 'unsubscribe' }).select('id').single()
+  await db.from('mail_senders').upsert({ user_id: uid, address: sender, kind: 'unsubscribed', name: clip(m.from_name, 200), rule_id: rule?.id || null, note: JSON.stringify({ method, cleanup, undo: cleanup === 'keep' ? [] : undo.slice(0, 2000) }) }, { onConflict: 'user_id,address,kind' })
+  return { ok: true, method, open_url, sender, moved, cleanup }
+}
+async function undoUnsubscribe(db: ReturnType<typeof admin>, uid: string, address: string) {
+  const addr = address.toLowerCase().trim()
+  const { data: row } = await db.from('mail_senders').select('*').eq('user_id', uid).eq('address', addr).eq('kind', 'unsubscribed').maybeSingle()
+  if (!row) throw new HttpError(404, 'not_found', 'That sender isn’t on your unsubscribed list')
+  let note: any = {}; try { note = JSON.parse(row.note || '{}') } catch { /* none */ }
+  let restored = 0
+  const byFolder = new Map<string, string[]>()
+  for (const r of note.undo || []) byFolder.set(r.folder, [...(byFolder.get(r.folder) || []), r.id])
+  for (const [folder, ids] of byFolder) for (let i = 0; i < ids.length; i += 200) restored += (await modify(db, uid, { ids: ids.slice(i, i + 200), move: folder })).done.length
+  if (row.rule_id) await db.from('mail_rules').delete().eq('id', row.rule_id).eq('user_id', uid)
+  await db.from('mail_senders').delete().eq('user_id', uid).eq('address', addr).eq('kind', 'unsubscribed')
+  return { ok: true, restored }
+}
+// Block: future mail from this sender (or @domain) goes to Spam; existing Inbox mail from it moves there too (undo moves it back).
+async function blockSender(db: ReturnType<typeof admin>, uid: string, b: any) {
+  const addr = String(b.address || '').toLowerCase().trim()
+  if (!/^(@[^\s@]+\.[^\s@]+|[^\s@]+@[^\s@]+\.[^\s@]+)$/.test(addr)) throw new HttpError(400, 'bad_address', 'Give an email address or @domain')
+  const { data: rows } = await db.from('mail_messages').select('id,folder,from_email').eq('user_id', uid).eq('folder', 'inbox').limit(2000)
+  const ids = (rows || []).filter((r) => { const e = String(r.from_email).toLowerCase(); return addr.startsWith('@') ? e.endsWith(addr) : e === addr }).map((r) => r.id)
+  let moved = 0
+  for (let i = 0; i < ids.length; i += 200) moved += (await modify(db, uid, { ids: ids.slice(i, i + 200), move: 'spam' })).done.length
+  await db.from('mail_senders').delete().eq('user_id', uid).eq('address', addr).eq('kind', 'allow')
+  await db.from('mail_senders').upsert({ user_id: uid, address: addr, kind: 'block', name: clip(b.name || '', 200), note: JSON.stringify({ undo: ids }) }, { onConflict: 'user_id,address,kind' })
+  return { ok: true, address: addr, moved }
+}
+async function unblockSender(db: ReturnType<typeof admin>, uid: string, address: string) {
+  const addr = address.toLowerCase().trim()
+  const { data: row } = await db.from('mail_senders').select('note').eq('user_id', uid).eq('address', addr).eq('kind', 'block').maybeSingle()
+  let ids: string[] = []; try { ids = JSON.parse(row?.note || '{}').undo || [] } catch { /* none */ }
+  let restored = 0
+  for (let i = 0; i < ids.length; i += 200) restored += (await modify(db, uid, { ids: ids.slice(i, i + 200), move: 'inbox' })).done.length
+  await db.from('mail_senders').delete().eq('user_id', uid).eq('address', addr).eq('kind', 'block')
+  return { ok: true, restored }
+}
+// Not spam: back to the Inbox, and the sender goes on your allowed list so it isn't flagged again.
+// Undo one of Muse's logged actions (Settings → AI access → Activity).
+async function undoMcp(db: ReturnType<typeof admin>, uid: string, id: string) {
+  const { data: e } = await db.from('mail_mcp_audit').select('*').eq('user_id', uid).eq('id', id).maybeSingle()
+  if (!e) throw new HttpError(404, 'no_entry', 'No such activity entry')
+  if (e.undone_at) return { ok: true, already: true }
+  const u = e.undo || {}
+  if (!u || !Object.keys(u).length) throw new HttpError(400, 'no_undo', 'This action can’t be undone automatically')
+  if (u.moves) { const by: Record<string, string[]> = {}; for (const m of u.moves) (by[m.folder] ||= []).push(m.id); for (const [f, ids] of Object.entries(by)) if ((MOVES as readonly string[]).includes(f)) await modify(db, uid, { ids, move: f }) }
+  if (u.flags) for (const f of u.flags) await modify(db, uid, { ids: [f.id], ...('read' in f ? { read: !!f.read } : {}), ...('starred' in f ? { starred: !!f.starred } : {}) })
+  if (u.snooze) for (const s of u.snooze) await db.from('mail_messages').update({ snoozed_until: s.snoozed_until || null }).eq('user_id', uid).eq('id', s.id)
+  if (u.label) {
+    const { data: rows } = await db.from('mail_messages').select('id,account_id').eq('user_id', uid).in('id', u.label.ids || [])
+    const { data: labs } = await db.from('mail_labels').select('account_id,provider_id,name').eq('user_id', uid).ilike('name', u.label.name)
+    const byA: Record<string, string[]> = {}; for (const r of rows || []) (byA[r.account_id] ||= []).push(r.id)
+    for (const [aid, ids] of Object.entries(byA)) { const l = (labs || []).find((x) => x.account_id === aid); const lid = l?.provider_id || u.label.name; await modify(db, uid, { ids, [u.label.remove ? 'add_labels' : 'remove_labels']: [lid] }) }
+  }
+  if (u.draft) await db.from('mail_drafts').delete().eq('user_id', uid).eq('id', u.draft).in('status', ['draft', 'failed'])
+  if (u.draft_prev) await db.from('mail_drafts').update({ subject: u.draft_prev.subject, html: u.draft_prev.html, attachments: u.draft_prev.attachments || [] }).eq('user_id', uid).eq('id', u.draft_prev.id).in('status', ['draft', 'failed'])
+  if (u.rule) await db.from('mail_rules').delete().eq('user_id', uid).eq('id', u.rule)
+  if (u.unblock) await unblockSender(db, uid, String(u.unblock))
+  await db.from('mail_mcp_audit').update({ undone_at: new Date().toISOString() }).eq('id', e.id)
+  return { ok: true }
+}
+async function notSpam(db: ReturnType<typeof admin>, uid: string, ids: string[]) {
+  const r = await modify(db, uid, { ids, move: 'inbox' })
+  const { data: rows } = await db.from('mail_messages').select('id,from_email,from_name').eq('user_id', uid).in('id', ids)
+  for (const m of rows || []) {
+    const e = String(m.from_email || '').toLowerCase(); if (!e) continue
+    await db.from('mail_senders').delete().eq('user_id', uid).eq('address', e).eq('kind', 'block')
+    await db.from('mail_senders').upsert({ user_id: uid, address: e, kind: 'allow', name: clip(m.from_name, 200) }, { onConflict: 'user_id,address,kind' })
+  }
+  await db.from('mail_messages').update({ risk: null }).eq('user_id', uid).in('id', ids)
+  return r
+}
+
 function config() {
   return {
     redirect_uri: REDIRECT_URI,
@@ -246,8 +388,11 @@ async function cron(db: ReturnType<typeof admin>) {
     if (Date.now() > stop - 5_000) break
     out.push({ id: a.id, ...(await syncAccount(db, a as Account, 'cron', Math.min(40_000, stop - Date.now()))) })
   }
+  const sent = await sendDue(db, stop - 3_000)
+  let tri: any = { triaged: 0 }
+  if (Date.now() < stop - 15_000) { try { tri = await triage(db, modifyFor(db)) } catch (e) { console.error('triage', e) } }
   if (Math.random() < 0.05) await pruneRuns(db)
-  return { synced: out.length, results: out.map((r) => ({ id: r.id, ok: r.ok, added: r.added, changed: r.changed, removed: r.removed, error: r.error })) }
+  return { scheduled_sent: sent, triaged: tri.triaged, synced: out.length, results: out.map((r) => ({ id: r.id, ok: r.ok, added: r.added, changed: r.changed, removed: r.removed, error: r.error })) }
 }
 
 Deno.serve(async (req) => {
@@ -268,6 +413,26 @@ Deno.serve(async (req) => {
       return json(await cron(db))
     }
     if (req.method !== 'POST') return json({ error: 'not_found' }, 404)
+    if (path === '/internal') {
+      // Letter's MCP server (mail-mcp) asks for provider work it has already checked against your grant. Same Vault
+      // secret as the scheduler. Only these actions exist here: there is no send.
+      const sent = req.headers.get('x-letter-cron') || ''
+      const { data: vaultSecret } = await db.rpc('mail_cron_secret')
+      if (!sent || typeof vaultSecret !== 'string' || vaultSecret.length < 32 || sent !== vaultSecret) return json({ error: 'forbidden' }, 403)
+      const iu = req.headers.get('x-letter-user') || ''
+      if (!/^[0-9a-f-]{36}$/.test(iu)) return json({ error: 'bad_user' }, 400)
+      const ib = await req.json().catch(() => ({}))
+      need('core')
+      switch (ib.action) {
+        case 'body': return json(await body(db, iu, String(ib.id || '')))
+        case 'modify': return json(await modify(db, iu, ib))
+        case 'create_label': return json(await createLabel(db, iu, String(ib.account_id || ''), String(ib.name || '')))
+        case 'block_sender': return json(await blockSender(db, iu, ib))
+        case 'unblock_sender': return json(await unblockSender(db, iu, String(ib.address || '')))
+        case 'not_spam': return json(await notSpam(db, iu, Array.isArray(ib.ids) ? ib.ids.slice(0, 200) : []))
+        default: return json({ error: 'bad_action' }, 400)
+      }
+    }
     const uid = await userOf(req, db)
     const b = await req.json().catch(() => ({}))
     if (path === '/oauth/start') return json(await OAuth.start(db, uid, b))
@@ -280,6 +445,7 @@ Deno.serve(async (req) => {
         if (b.account_id) q = q.eq('id', b.account_id)
         const { data } = await q
         const res = await Promise.all((data || []).map((a) => syncAccount(db, a as Account, 'manual', 40_000)))
+        try { await triage(db, modifyFor(db), uid, 300) } catch (e) { console.error('triage', e) }
         return json({ ok: res.every((r) => r.ok), results: res.map((r) => ({ ok: r.ok, error: r.error, added: r.added, changed: r.changed, removed: r.removed })) })
       }
       case 'body': need('core'); return json(await body(db, uid, String(b.id || '')))
@@ -288,6 +454,14 @@ Deno.serve(async (req) => {
       case 'search_remote': need('core'); return json(await searchRemote(db, uid, String(b.q || ''), b.account_id ? String(b.account_id) : null))
       case 'create_label': need('core'); return json(await createLabel(db, uid, String(b.account_id || ''), String(b.name || '')))
       case 'remove_account': return json(await removeAccount(db, uid, String(b.account_id || '')))
+      case 'send': need('core'); return json(await sendDraft(db, uid, String(b.draft_id || '')))
+      case 'unsubscribe': need('core'); return json(await unsubscribe(db, uid, b))
+      case 'undo_unsubscribe': need('core'); return json(await undoUnsubscribe(db, uid, String(b.address || '')))
+      case 'block_sender': need('core'); return json(await blockSender(db, uid, b))
+      case 'unblock_sender': need('core'); return json(await unblockSender(db, uid, String(b.address || '')))
+      case 'not_spam': need('core'); return json(await notSpam(db, uid, Array.isArray(b.ids) ? b.ids.slice(0, 200) : []))
+      case 'triage': need('core'); return json(await triage(db, modifyFor(db), uid, 500))
+      case 'undo_mcp': need('core'); return json(await undoMcp(db, uid, String(b.id || '')))
       default: return json({ error: 'bad_action', message: 'Unknown action' }, 400)
     }
   } catch (e) {
