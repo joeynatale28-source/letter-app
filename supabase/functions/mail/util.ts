@@ -29,13 +29,20 @@ export function admin(): SupabaseClient {
 }
 
 // ---------- Token encryption (AES-256-GCM) ----------
-// MAIL_TOKEN_KEY is 32 random bytes, base64. Stored values look like v1:<iv b64>:<ciphertext b64>.
+// MAIL_TOKEN_KEY: 32 random bytes as base64 or base64url (openssl rand -base64 32). Any other long random string
+// (hex, a password manager's 64-character value) is accepted too and turned into a 256-bit key with SHA-256.
+// Stored values look like v1:<iv b64>:<ciphertext b64>.
 let keyP: Promise<CryptoKey> | null = null
+function keyBytes(v: string): Uint8Array<ArrayBuffer> | null {
+  try { const t = v.replace(/-/g, '+').replace(/_/g, '/'); const b = Uint8Array.from(atob(t + '='.repeat((4 - (t.length % 4)) % 4)), (c) => c.charCodeAt(0)); return b.length === 32 ? b : null } catch { return null }
+}
 function key() {
   if (!keyP) {
-    const raw = Uint8Array.from(atob(env('MAIL_TOKEN_KEY')), (c) => c.charCodeAt(0))
-    if (raw.length !== 32) throw new Error('MAIL_TOKEN_KEY must be 32 bytes, base64 encoded')
-    keyP = crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
+    const v = env('MAIL_TOKEN_KEY')
+    if (v.length < 32) throw new Error('MAIL_TOKEN_KEY is too short: use 32 random bytes, base64 (openssl rand -base64 32)')
+    const direct = keyBytes(v)
+    keyP = (direct ? Promise.resolve(direct) : crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)).then((d) => new Uint8Array(d)))
+      .then((raw: Uint8Array<ArrayBuffer>) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']))
   }
   return keyP
 }
@@ -97,13 +104,13 @@ export async function fetchJson(url: string, init: RequestInit = {}, tries = 3):
 
 // ---------- Where the browser may be sent back to ----------
 // Letter's own addresses: the custom domain, the Cloudflare Pages address (and its preview builds), and localhost.
-// LETTER_APP_ORIGINS (optional, comma separated) adds more, e.g. a pages.dev name other than letter.pages.dev.
+// LETTER_APP_ORIGINS (optional, comma separated) adds more, e.g. another pages.dev name.
 export function allowedReturn(u: string) {
   let url: URL; try { url = new URL(u) } catch { return false }
   const extra = env('LETTER_APP_ORIGINS').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean)
   if (extra.includes(url.origin)) return true
   if (url.origin === 'https://mail.joeynatale.com') return true
-  if (url.protocol === 'https:' && /^([a-z0-9-]+\.)?letter\.pages\.dev$/i.test(url.hostname)) return true
+  if (url.protocol === 'https:' && /^([a-z0-9-]+\.)?letter(-app)?\.pages\.dev$/i.test(url.hostname)) return true
   if (url.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(url.hostname)) return true
   return false
 }

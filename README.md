@@ -17,7 +17,7 @@ Static site, no build step. Deployed on Cloudflare Pages (build command: none, o
 | --- | --- |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth client (Web application) |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Entra app registration, multitenant + personal accounts |
-| `MAIL_TOKEN_KEY` | 32 random bytes, base64. Encrypts provider tokens at rest (AES-256-GCM) |
+| `MAIL_TOKEN_KEY` | 32 random bytes, base64 or base64url (any other random string of 32+ characters is hashed into a key). Encrypts provider tokens at rest (AES-256-GCM) |
 | `LETTER_APP_ORIGINS` | Optional, comma-separated extra app origins allowed as OAuth return targets |
 
 OAuth redirect URI for both providers: `https://pqnhcxtbaadzchtfufit.supabase.co/functions/v1/mail/oauth/callback`
