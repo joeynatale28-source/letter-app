@@ -41,7 +41,7 @@ async function upsertRows(db: SupabaseClient, acct: Account, rows: any[]) {
   if (!rows.length) return 0
   const now = new Date().toISOString()
   for (let i = 0; i < rows.length; i += 200) {
-    const chunk = rows.slice(i, i + 200).map((r) => ({ ...r, user_id: acct.user_id, account_id: acct.id, synced_at: now }))
+    const chunk = rows.slice(i, i + 200).map(({ category: _hint, ...r }) => ({ ...r, user_id: acct.user_id, account_id: acct.id, synced_at: now }))
     const { error } = await db.from('mail_messages').upsert(chunk, { onConflict: 'account_id,provider_id' })
     if (error) throw error
   }

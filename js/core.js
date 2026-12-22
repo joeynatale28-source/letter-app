@@ -215,17 +215,7 @@ function applyTheme(pref) {
   if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
 }
-// ---------- Browser tab: what you're looking at and the unread count in the title; the icon never changes with it ----------
-// The icon follows the browser's own light or dark setting (that is what the tab bar is), not Letter's theme.
-const darkTabs = matchMedia('(prefers-color-scheme: dark)');
-function favicon() {
-  const scheme = darkTabs.matches ? 'dark' : 'light';
-  [16, 32, 192, 180].forEach((size) => {
-    const l = document.getElementById('fav-' + size), href = `assets/favicon-${scheme}-${size}.png`;
-    if (!l || l.getAttribute('href') === href) return;
-    const c = l.cloneNode(); c.setAttribute('href', href); l.replaceWith(c);
-  });
-}
+// ---------- Browser tab: what you're looking at and the unread count in the title; the icon (favicon.svg) never changes with it ----------
 function updateTitle() {
   const M = R.MAIL || {}, route = (R.route || {}).name, n = S.loaded ? (S.counts.inbox || 0) : 0;
   let title = 'Letter';
@@ -241,10 +231,8 @@ function updateTitle() {
     title = `${view}${count} - Letter`;
   }
   if (document.title !== title) document.title = title;
-  favicon();
 }
 R.updateTitle = updateTitle;
-darkTabs.addEventListener('change', () => updateTitle());
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if ((R.draftTheme || S.cfg.theme) === 'system') applyTheme('system'); });
 
 // ---------- Toasts ----------

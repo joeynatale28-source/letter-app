@@ -172,7 +172,7 @@ textarea.inp { height: auto; padding: 10px 12px; line-height: 1.5; resize: verti
 .lx .s-top { padding: 14px 12px 8px; display: grid; gap: 12px; flex: none; }
 .lx .s-brand { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 4px; }
 .lx .s-home { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; border-radius: 10px; padding: 2px; }
-.lx .s-logo { width: 34px; height: 34px; border-radius: 9px; overflow: hidden; flex: none; display: grid; place-items: center; }
+.lx .s-logo { width: 34px; height: 34px; flex: none; display: grid; place-items: center; }
 .lx .s-logo img { width: 34px; height: 34px; display: none; }
 :root:not([data-theme="light"]) .lx .s-logo .mk-d, :root[data-theme="light"] .lx .s-logo .mk-l { display: block; }
 .lx .s-name { display: grid; line-height: 1.2; min-width: 0; }

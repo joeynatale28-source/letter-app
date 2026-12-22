@@ -16,17 +16,16 @@
 })();
 </script>
 <meta name="theme-color" content="#161616">
-<link rel="icon" id="fav-16" type="image/png" sizes="16x16" href="assets/favicon-dark-16.png">
-<link rel="icon" id="fav-32" type="image/png" sizes="32x32" href="assets/favicon-dark-32.png">
-<link rel="icon" id="fav-192" type="image/png" sizes="192x192" href="assets/favicon-dark-192.png">
-<link rel="apple-touch-icon" id="fav-180" sizes="180x180" href="assets/favicon-dark-180.png">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-light-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://pqnhcxtbaadzchtfufit.supabase.co" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700;800&display=swap">
 <script>
 /* Paint the saved theme before anything shows, so light mode never flashes dark ("system" follows the OS). */
-try { if (!matchMedia('(prefers-color-scheme: dark)').matches) [16, 32, 192, 180].forEach(function (n) { var l = document.getElementById('fav-' + n); if (l) l.href = 'assets/favicon-light-' + n + '.png'; }); } catch (e) {}
 try { var c = JSON.parse(localStorage.getItem('letter.settings.v1') || '{}'), pref = c.theme || 'system';
   var t = pref === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : pref;
   document.documentElement.dataset.theme = t;
@@ -38,7 +37,7 @@ try { var c = JSON.parse(localStorage.getItem('letter.settings.v1') || '{}'), pr
 <link rel="stylesheet" href="css/app.css?v=202612222017">
 </head>
 <body>
-<div class="boot" id="boot"><div class="boot-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span><span class="spin" role="progressbar" aria-label="Loading Letter"></span></div></div>
+<div class="boot" id="boot"><div class="boot-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="spin" role="progressbar" aria-label="Loading Letter"></span></div></div>
 <div class="app" id="app">
   <aside class="side" id="side" aria-label="Navigation"></aside>
   <main class="main" id="main" aria-label="Content">

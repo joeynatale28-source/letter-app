@@ -181,7 +181,7 @@ async function searchRemote(db: ReturnType<typeof admin>, uid: string, query: st
       const rows = a.provider === 'gmail' ? await searchGmail(token, qtext) : await searchOutlook(db, a, token, qtext)
       const now = new Date().toISOString()
       if (rows.length) {
-        const { error } = await db.from('mail_messages').upsert(rows.map((r: any) => ({ ...r, user_id: a.user_id, account_id: a.id, synced_at: now })), { onConflict: 'account_id,provider_id' })
+        const { error } = await db.from('mail_messages').upsert(rows.map(({ category: _hint, ...r }: any) => ({ ...r, user_id: a.user_id, account_id: a.id, synced_at: now })), { onConflict: 'account_id,provider_id' })
         if (error) throw error
       }
       out.push({ account_id: a.id, found: rows.length })
@@ -292,7 +292,8 @@ async function unsubscribe(db: ReturnType<typeof admin>, uid: string, b: any) {
   if (method === 'none' && L.http) { method = 'link'; open_url = L.http }
   if (method === 'none' && b.link && /^https:\/\//i.test(String(b.link))) { method = 'link'; open_url = String(b.link) }
   if (mailto && !b.send_mailto) return { needs_mailto: true, mailto, from: a.email }
-  const cleanup = ['trash', 'archive', 'keep'].includes(b.cleanup) ? b.cleanup : 'trash'
+  // Safe unless asked: existing mail stays where it is and future mail is left alone.
+  const cleanup = ['trash', 'archive', 'keep'].includes(b.cleanup) ? b.cleanup : 'keep'
   // "sender" or "domain": which future mail the Spam rule catches, and which existing mail the cleanup clears
   const target = b.scope === 'domain' && sender.includes('@') ? '@' + sender.split('@')[1] : sender
   const { data: old } = await db.from('mail_messages').select('id,folder').eq('user_id', uid).ilike('from_email', target.startsWith('@') ? '%' + target : target).in('folder', ['inbox', 'archive', 'spam']).limit(2000)
@@ -302,11 +303,47 @@ async function unsubscribe(db: ReturnType<typeof admin>, uid: string, b: any) {
     const targets = undo.filter((r) => r.folder !== cleanup).map((r) => r.id)
     for (let i = 0; i < targets.length; i += 200) moved += (await modify(db, uid, { ids: targets.slice(i, i + 200), move: cleanup })).done.length
   }
-  const spamRule = b.future_spam !== false
+  const spamRule = b.future_spam === true
   const { data: rule } = spamRule ? await db.from('mail_rules').insert({ user_id: uid, name: `Unsubscribed: ${target}`, match: { from: target }, actions: { spam: true }, created_by: 'unsubscribe' }).select('id').single() : { data: null }
   await db.from('mail_senders').upsert({ user_id: uid, address: target, kind: 'unsubscribed', name: clip(m.from_name, 200), rule_id: rule?.id || null, note: JSON.stringify({ method, cleanup, undo: cleanup === 'keep' ? [] : undo.slice(0, 2000) }) }, { onConflict: 'user_id,address,kind' })
   return { ok: true, method, open_url, sender: target, moved, cleanup, total: undo.length, future_spam: spamRule }
 }
+// What unsubscribing would do, before doing it: the method and the exact address it goes to.
+async function unsubscribeInfo(db: ReturnType<typeof admin>, uid: string, id: string) {
+  const { m, a } = await ownMessage(db, uid, id)
+  let header = m.list_unsub, post = m.list_unsub_post
+  if (!header && a.provider === 'outlook') {
+    try {
+      const token = await accessToken(db, a)
+      const h = (await P.graphGet(token, `/me/messages/${m.provider_id}?$select=internetMessageHeaders`)).internetMessageHeaders || []
+      header = (h.find((x: any) => /^list-unsubscribe$/i.test(x.name)) || {}).value || null
+      post = /one-click/i.test((h.find((x: any) => /^list-unsubscribe-post$/i.test(x.name)) || {}).value || '')
+    } catch { /* no header */ }
+  }
+  const L = parseListUnsub(header)
+  if (L.http) return { method: post ? 'one_click' : 'link', url: L.http }
+  if (L.mailto) return { method: 'mailto', url: decodeURIComponent(L.mailto.replace(/^mailto:/i, '').split('?')[0]) }
+  return { method: 'none', url: null }
+}
+
+// "This belongs in Updates": move every message from that sender and remember it for new mail.
+async function setCategory(db: ReturnType<typeof admin>, uid: string, b: any) {
+  const category = String(b.category || '')
+  if (!['primary', 'updates', 'promotions'].includes(category)) throw new HttpError(400, 'bad_category', 'category must be primary, updates or promotions')
+  const ids: string[] = Array.isArray(b.ids) ? b.ids.slice(0, 200) : []
+  const { data: rows } = await db.from('mail_messages').select('from_email').eq('user_id', uid).in('id', ids)
+  const from = [...new Set((rows || []).map((r) => String(r.from_email || '')).filter(Boolean))]
+  if (!from.length) throw new HttpError(400, 'no_sender', 'Those messages have no sender address')
+  const { data: set } = await db.from('mail_settings').select('prefs').eq('user_id', uid).maybeSingle()
+  const prefs = (set?.prefs || {}) as Record<string, any>
+  const by = { ...(prefs.categoryBySender || {}) }
+  for (const f of from) by[f.toLowerCase()] = category
+  const { error } = await db.from('mail_settings').upsert({ user_id: uid, prefs: { ...prefs, categoryBySender: by }, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+  if (error) throw new HttpError(500, 'save_failed', 'Letter couldn’t remember that')
+  await db.from('mail_messages').update({ category }).eq('user_id', uid).in('from_email', from)
+  return { ok: true, senders: from, category, categoryBySender: by }
+}
+
 async function undoUnsubscribe(db: ReturnType<typeof admin>, uid: string, address: string) {
   const addr = address.toLowerCase().trim()
   const { data: row } = await db.from('mail_senders').select('*').eq('user_id', uid).eq('address', addr).eq('kind', 'unsubscribed').maybeSingle()
@@ -479,6 +516,13 @@ Deno.serve(async (req) => {
       case 'block_sender': need('core'); return json(await blockSender(db, uid, b))
       case 'unblock_sender': need('core'); return json(await unblockSender(db, uid, String(b.address || '')))
       case 'not_spam': need('core'); return json(await notSpam(db, uid, Array.isArray(b.ids) ? b.ids.slice(0, 200) : []))
+      case 'unsubscribe_info': need('core'); return json(await unsubscribeInfo(db, uid, String(b.message_id || '')))
+      case 'set_category': return json(await setCategory(db, uid, b))
+      case 'retriage': {
+        // Look at everything again, for example after the spam sensitivity changes.
+        await db.from('mail_messages').update({ triaged: false }).eq('user_id', uid)
+        return json(await triage(db, modifyFor(db), uid, 1000))
+      }
       case 'verify': need('core'); return json(await verify(db, uid, 100_000, 400))
       case 'triage': need('core'); return json(await triage(db, modifyFor(db), uid, 500))
       case 'undo_mcp': need('core'); return json(await undoMcp(db, uid, String(b.id || '')))

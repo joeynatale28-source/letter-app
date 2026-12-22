@@ -9,7 +9,7 @@ const BASE = window.LETTER_BASE || '/';
 // ---------- Missing configuration: say exactly which build variable is missing ----------
 if (R.MISSING.length) {
   const b = $('#boot'); if (b) b.remove();
-  document.body.insertAdjacentHTML('beforeend', `<div class="fatal"><div class="fatal-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>
+  document.body.insertAdjacentHTML('beforeend', `<div class="fatal"><div class="fatal-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>
     <h1>Letter isn’t configured</h1><p>This build is missing ${R.MISSING.map((m) => `<code>${m}</code>`).join(' and ')}. Add ${R.MISSING.length > 1 ? 'them' : 'it'} as a repository secret and deploy again.</p></div></div>`);
   return;
 }
@@ -204,7 +204,7 @@ function renderSide() {
   side.innerHTML = `
     <div class="s-top">
       <div class="s-brand">
-        <button class="s-home" data-act="account" data-id="" aria-label="Letter, go to the Inbox of every account"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="s-name"><b>Letter</b><span>${esc(cur ? cur.email : S.accounts.length > 1 ? 'All inboxes' : 'Mail')}</span></span></button>
+        <button class="s-home" data-act="account" data-id="" aria-label="Letter, go to the Inbox of every account"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="s-name"><b>Letter</b><span>${esc(cur ? cur.email : S.accounts.length > 1 ? 'All inboxes' : 'Mail')}</span></span></button>
         <button class="icon-btn sm s-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" data-tip="Collapse sidebar">${ic('sidebar', 'sm')}</button>
       </div>
       <button class="icon-btn s-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('sidebar')}</button>
@@ -324,7 +324,7 @@ const AIS = [
 ];
 const aiFor = (name) => AIS.find((a) => a.re.test(name || '')) || null;
 const aiTile = (ai, small, label) => ai ? `<span class="ai-tile${small ? ' sm' : ''}" aria-hidden="true"><img src="${ai.logo}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${ic('plug', 'sm')}</span>`;
-const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>';
+const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>';
 R.aiFor = aiFor; R.aiTile = aiTile;
 function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
   const perm = { read: pref.can_read !== false, write: !!pref.can_write, del: !!(pref.can_organize ?? pref.can_delete) };
@@ -418,7 +418,7 @@ async function maybeAskConnected() {
 
 // ---------- Sign in (Daylight/Shelf's screen with Letter's name and mark) ----------
 const G_COLOR = '<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.2 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5l-3.9 3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4l-3.9-3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l3.9-3z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.6l3.9 3c.9-2.8 3.6-4.9 6.8-4.9z"/></svg>';
-const AUTH_MARK = '<span class="auth-mark-img" aria-hidden="true"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>';
+const AUTH_MARK = '<span class="auth-mark-img" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const OAUTH_PENDING = 'letter.oauthPending';
 const appUrl = () => location.origin + BASE;
@@ -551,7 +551,7 @@ function hideBoot() { const b = $('#boot'); if (!b || b.classList.contains('out'
 function showBoot() {
   if ($('#boot')) return;
   const b = document.createElement('div'); b.className = 'boot'; b.id = 'boot';
-  b.innerHTML = `<div class="boot-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span><span class="spin" role="progressbar" aria-label="Loading Letter"></span></div>`;
+  b.innerHTML = `<div class="boot-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="spin" role="progressbar" aria-label="Loading Letter"></span></div>`;
   document.body.appendChild(b);
 }
 function clearData() {
@@ -577,7 +577,7 @@ async function enterApp(user) {
   }
   if (S.me.id !== user.id) return;
   // Pictures that every page shows are decoded before the first paint, so nothing pops in afterwards
-  await Promise.race([Promise.all([S.me.avatarUrl, 'assets/letter-mark-dark-128.png', 'assets/letter-mark-light-128.png'].filter(Boolean).map((src) => new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = src; }))), R.sleep(1500)]);
+  await Promise.race([Promise.all([S.me.avatarUrl, 'assets/letter-dark.svg', 'assets/letter-light.svg'].filter(Boolean).map((src) => new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = src; }))), R.sleep(1500)]);
   route();
   if (R.startProfileSync && !R.demo) R.startProfileSync();
   if (!recovering()) hideAuth(); hideBoot();
