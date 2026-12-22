@@ -98,7 +98,7 @@ const SEC = {
       <div class="set-row"><span class="prov-ic sm o">${ic('mail', 'sm')}</span><div class="k"><b>Outlook</b><span>Outlook.com, Hotmail, Live, work or school</span></div><button class="btn sm" data-s="add" data-p="outlook">${ic('plus', 'sm')}Add Outlook</button></div></div>`,
   appearance: () => `<h2>Appearance</h2><p class="lede">How Letter looks. Theme changes apply right away.</p>
     <div class="set-group"><div class="set-group-title">Theme</div>
-      <div class="set-row"><div class="k"><b>Theme</b><span>System follows your device’s light or dark setting</span></div>${R.seg('theme', S.cfg.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</div>
+      <div class="theme-cards three" role="radiogroup" aria-label="Theme">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="theme-card ${S.cfg.theme === v ? 'on' : ''}" data-seg="theme" data-v="${v}" role="radio" aria-checked="${S.cfg.theme === v}"><div class="tc-preview tc-${v}"><div class="tc-side"><i class="tc-line a"></i><i class="tc-line"></i><i class="tc-line"></i></div><div class="tc-main"><i class="tc-row"></i><i class="tc-row"></i><i class="tc-row"></i><i class="tc-row"></i></div></div><div class="tc-label">${l}</div></button>`).join('')}</div>
       <div class="set-row"><div class="k"><b>Conversation rows</b><span>Two lines: sender and time, then subject and preview. One line: denser, everything on one row.</span></div>${R.seg('rows', DRAFT.cfg.rows, [['two', 'Two lines'], ['one', 'One line']])}</div></div>`,
   reading: () => `<h2>Reading</h2><p class="lede">How conversations open.</p>
     <div class="set-group"><div class="set-group-title">Reading</div>

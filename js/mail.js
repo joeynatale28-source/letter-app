@@ -219,8 +219,19 @@ const peopleLabel = (t) => {
 const paneOn = () => S.cfg.readingPane !== 'off';
 function title() { return MAIL.q ? 'Search' : MAIL.label ? ((S.labels.find((l) => l.id === MAIL.label) || {}).name || 'Label') : MAIL.account ? ((acctOf(MAIL.account) || {}).label || (acctOf(MAIL.account) || {}).email || 'Inbox') : FOLDER_NAME[MAIL.folder] || 'Inbox'; }
 function toolbar() {
-  R.renderToolbar(title(), '', { q: MAIL.q });
-  const b = $('#content .mchips .tb-sync'); if (b) b.classList.toggle('spinning', !!S.syncing);
+  R.renderToolbar(title(), '', { q: MAIL.q, tools: toolsHtml() });
+}
+// The top bar's mail tools (Daylight's header pattern): segmented All/Unread/Starred, the account picker, refresh.
+function toolsHtml() {
+  const f = (v, l) => `<button class="fseg-b ${MAIL.filter === v ? 'on' : ''}" data-m="chip-filter" data-v="${v}" aria-pressed="${MAIL.filter === v}">${l}</button>`;
+  const cur = acctOf(MAIL.account);
+  const accts = S.accounts.length > 1 ? `<button class="acct-pick ${cur ? 'on' : ''}" data-m="acct-menu" aria-haspopup="menu" title="Show one account">${cur ? `<span class="acc-sq" style="--c:${cur.color}"></span>${esc(cur.label || cur.email)}` : 'All accounts'}${ic('chevD', 'xs')}</button>` : '';
+  return `<div class="fseg" role="group" aria-label="Show">${f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred')}</div>${accts}<button class="icon-btn tb-sync ${S.syncing ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" title="Check for new mail">${ic('refresh')}</button>`;
+}
+function paintTools(hide) {
+  const tb = $('#toolbar'); if (!tb || !tb.querySelector('#tb-q')) return toolbar();
+  const h = tb.querySelector('.tb-title'); if (h) h.textContent = title();
+  const t = tb.querySelector('.tb-tools'); if (t) { t.innerHTML = toolsHtml(); t.hidden = !!hide; }
 }
 const SEL = (MAIL.picked = new Set());
 let lastPick = null;
@@ -253,13 +264,7 @@ async function searchRemote() {
   } catch (e) { MAIL.remote = null; fail(e, 'Couldn’t search older mail'); }
   if (MAIL.q === q0) paint(true);
 }
-function chipsHtml() {
-  if (SEL.size) return bulkHtml();
-  const f = (v, l) => `<button class="fseg-b ${MAIL.filter === v ? 'on' : ''}" data-m="chip-filter" data-v="${v}" aria-pressed="${MAIL.filter === v}">${l}</button>`;
-  const cur = acctOf(MAIL.account);
-  const accts = S.accounts.length > 1 ? `<button class="acct-pick ${cur ? 'on' : ''}" data-m="acct-menu" aria-haspopup="menu" title="Show one account">${cur ? `<span class="d" style="--c:${cur.color}"></span>${esc(cur.label || cur.email)}` : 'All accounts'}${ic('chevD', 'xs')}</button>` : '';
-  return `<div class="fseg" role="group" aria-label="Show">${f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred')}</div>${accts}<span class="mchips-sp"></span><span class="mlist-title">${esc(title())}</span><button class="icon-btn tb-sync ${S.syncing ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" title="Check for new mail">${ic('refresh', 'sm')}</button>`;
-}
+function chipsHtml() { return SEL.size ? bulkHtml() : ''; }
 function banners() {
   const show = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && (a.status !== 'active' || R.isStale(a)));
   return show.map((a) => `<div class="mbanner ${a.status === 'reauth' ? 'warn' : ''}" role="status"><span class="cls-dot" style="--c:${a.color}"></span><div class="mb-t"><b>${esc(a.email)}</b><span>${esc(R.acctProblem(a))}${a.status === 'error' || R.isStale(a) ? ' · last good sync ' + esc(a.last_sync_ok_at ? R.fmtAgo(a.last_sync_ok_at) : 'never') : ''}</span></div>${a.status === 'reauth' ? `<button class="btn sm primary" data-m="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm" data-m="sync-one" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>`).join('');
@@ -333,16 +338,16 @@ function paint(listOnly) {
   let shell = c.querySelector('.mail');
   const fresh = !shell;
   if (!shell) {
-    c.innerHTML = `<div class="mail ${paneOn() ? 'pane' : 'nopane'}"><div class="mcol"><div class="mtop toolbar"></div><div class="mchips" role="toolbar" aria-label="Filter"></div><div class="mbanners"></div><div class="mlist" role="listbox" aria-label="Conversations"></div></div><section class="reader" aria-label="Conversation"></section></div>`;
+    c.innerHTML = `<div class="mail ${paneOn() ? 'pane' : 'nopane'}"><div class="mcol"><div class="mchips" role="toolbar" aria-label="Filter"></div><div class="mbanners"></div><div class="mlist" role="listbox" aria-label="Conversations"></div></div><section class="reader" aria-label="Conversation"></section></div>`;
     shell = c.querySelector('.mail');
   }
-  if (fresh || !shell.querySelector('.mtop .search')) toolbar();
+  if (fresh) toolbar();
   shell.classList.toggle('pane', paneOn()); shell.classList.toggle('nopane', !paneOn());
   shell.classList.toggle('reading', !!MAIL.open);
   for (const k of [...SEL]) if (!MAIL.threads.some((t) => t.key === k)) SEL.delete(k);
   const chips = shell.querySelector('.mchips'); chips.innerHTML = chipsHtml(); chips.classList.toggle('bulk', SEL.size > 0);
   const voidBox = !MAIL.loading && !MAIL.err && !MAIL.threads.length && MAIL.filter === 'all' && !MAIL.q && !MAIL.account;
-  chips.hidden = voidBox || !S.accounts.length; shell.classList.toggle('void', !MAIL.loading && !MAIL.threads.length);
+  chips.hidden = !SEL.size; paintTools(voidBox || !S.accounts.length); shell.classList.toggle('void', !MAIL.loading && !MAIL.threads.length);
   shell.classList.toggle('picking', SEL.size > 0);
   shell.querySelector('.mbanners').innerHTML = searchNote() + banners();
   const list = shell.querySelector('.mlist'), keep = list.scrollTop;

@@ -1,0 +1,243 @@
+/* Letter on the Daylight/Shelf shell (Dec 22). Measured on Daylight's real dashboard (its tests/harness.mjs, 1440 and
+   1920, both themes) and Shelf's styles.css "Daylight match" layer, which base.css already carries. This layer restores
+   those values over Letter's older v2/v3 layers and styles the mail panes with the same tokens. Loaded last, so it wins. */
+
+/* ---------- Tokens: Daylight light (warm cream), Shelf dark ---------- */
+:root {
+  --bg: #121212; --panel: #1E1E1E; --surface: #1E1E1E; --side: #0F1011;
+  --list-bg: #121212; --read-bg: #1E1E1E;
+  --ink: #E0E0E0; --ink2: #A0A0A0; --ink3: #8C8C8C;
+  --line: #2C2C2C; --line2: #333333;
+  --side-line: #232326; --side-hover: #191A1B; --side-sel: #232326;
+  --hover: #1A1A1B; --row-hover: #1A1A1B; --row-sel: #232326;
+  --fill: rgba(255, 255, 255, .06); --press: rgba(255, 255, 255, .09);
+  --btn-bg: #282828; --btn-line: #2C2C2C; --btn-hover: #2E2E2E;
+  --create-bg: #191A1B; --create-hover: #232326; --create-ink: #E0E0E0;
+  --seg-bg: #232323; --seg-line: #333333;
+  --accent: #8AB4F8; --on-accent: #121212; --unread: #8AB4F8;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent); --accent-ink: #8AB4F8;
+  --primary-bg: #E0E0E0; --primary-ink: #121212;
+  --menu-bg: #282828; --menu-line: #333333; --menu-hover: #2E2E2E;
+  --dlg-bg: #232323; --set-bg: #232323; --set-rail-bg: #1E1E1E; --set-group-bg: #1E1E1E; --set-sel: #383838;
+  --shadow-pop: 0 1px 2px rgba(0,0,0,.32), 0 8px 24px rgba(0,0,0,.32), 0 24px 56px rgba(0,0,0,.42);
+  --sheet-sh: var(--shadow-pop);
+  --scrim: rgba(0, 0, 0, .5);
+  --dl-ease: cubic-bezier(.23, 1, .32, 1);
+  --side-w: 320px; --rail-w: 64px;
+  --r6: 6px; --r8: 8px; --r12: 12px; --r16: 16px;
+  --top-h: 55px; --head-h: 52px;
+  --list-w: clamp(420px, 30vw, 480px); --col: 720px;
+}
+:root[data-theme="light"] {
+  --bg: #F6F5F1; --panel: #FFFEFA; --surface: #FFFEFA; --side: #F0EFEB;
+  --list-bg: #F6F5F1; --read-bg: #FFFEFA;
+  --ink: #191817; --ink2: #6C6A64; --ink3: #716E67;
+  --line: #EBE9E3; --line2: #E1DFD8;
+  --side-line: #E1DFD8; --side-hover: #E8E6E0; --side-sel: #DEDCD5;
+  --hover: #ECEBE6; --row-hover: #ECEBE6; --row-sel: #DEDCD5;
+  --fill: rgba(25, 24, 23, .05); --press: rgba(25, 24, 23, .08);
+  --btn-bg: #F7F6F2; --btn-line: #EBE9E3; --btn-hover: #ECEBE6;
+  --create-bg: #FFFEFA; --create-hover: #ECEBE6; --create-ink: #191817;
+  --seg-bg: #FFFEFA; --seg-line: #E1DFD8;
+  --accent: #1A73E8; --on-accent: #FFFFFF; --unread: #1A73E8; --accent-ink: #1A73E8;
+  --primary-bg: #191817; --primary-ink: #FFFFFF;
+  --menu-bg: #FFFEFA; --menu-line: #E1DFD8; --menu-hover: #ECEBE6;
+  --dlg-bg: #FFFEFA; --set-bg: #F1F0EC; --set-rail-bg: transparent; --set-group-bg: #FFFEFA; --set-sel: #E0DED8;
+  --shadow-pop: 0 1px 2px rgba(42,38,29,.06), 0 8px 24px rgba(42,38,29,.1), 0 24px 56px rgba(42,38,29,.14);
+  --scrim: rgba(30, 27, 22, .34);
+}
+body { font-size: 14px; background: var(--bg); color: var(--ink); }
+.svg { stroke-width: 2; }
+.svg.lg { stroke-width: 1.75; }
+
+/* ---------- Sidebar: Daylight's 320px column (base.css #side rules), plus Letter's sections ---------- */
+#side .brand-sub { color: var(--ink2); }
+#side .create-pill { width: auto; align-self: flex-start; justify-content: flex-start; height: 46px; margin: 4px 0 18px; padding: 0 20px 0 14px; gap: 8px; border-radius: 22px; background: var(--create-bg); color: var(--ink); border: 1px solid var(--side-line); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-size: 14.5px; font-weight: 500; }
+#side .create-pill:hover { background: var(--create-hover); }
+#side .create-pill > .svg { width: 20px; height: 20px; color: var(--ink); }
+#side .side-top { display: flex; flex-direction: column; }
+.side-sec { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.side-sec-h { display: flex; align-items: center; height: auto; padding: 18px 10px 6px; font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; line-height: 17px; color: var(--ink); }
+#side .side-row, #side .cls-row { height: var(--sb-row); min-height: var(--sb-row); padding: var(--sb-row-py) 10px; gap: 12px; border-radius: 8px; font-size: 14px; font-weight: 400; color: var(--ink); box-shadow: none; }
+#side .side-row > .svg, #side .cls-row > .svg { width: 18px; height: 18px; color: var(--ink2); }
+#side .side-row:hover, #side .cls-row:hover { background: var(--side-hover); }
+#side .side-row.sel, #side .side-row.sel:hover, #side .cls-row.sel { background: var(--side-sel); color: var(--ink); font-weight: 600; box-shadow: none; }
+#side .side-row.sel > .svg { color: var(--ink); }
+#side .side-row .count, #side .cls-row .count, #side .side-row .count.due { margin-left: auto; min-width: 0; height: auto; padding: 0; background: none; font-size: 12px; font-weight: 600; color: var(--ink2); font-variant-numeric: tabular-nums; }
+#side .side-row.sel .count { color: var(--ink); }
+/* Account color: Daylight's calendar square, one size everywhere */
+.acc-sq { flex: none; width: 18px; height: 18px; display: grid; place-items: center; }
+.acc-sq::before { content: ""; width: 14px; height: 14px; border-radius: 4px; background: var(--c); }
+#side .lbl-ic { width: 18px; height: 18px; }
+#side .lbl-ic .svg { width: 18px; height: 18px; }
+#side .add-row { color: var(--ink2); }
+#side .add-row:hover { color: var(--ink); }
+#side .side-bottom .side-row { margin-bottom: 0; }
+#side .profile-wrap { padding: 12px 0 0; margin-top: 6px; border-top: 1px solid var(--side-line); }
+#side .profile-row { height: 50px; padding: 6px 8px; gap: 12px; border-radius: 8px; }
+#side .profile-row .av { --s: 38px; font-size: 12px; }
+#side .profile-row .who b { font-size: 14px; font-weight: 600; }
+#side .profile-row .who span { font-size: 12px; color: var(--ink2); }
+#side .profile-row .dots { width: 36px; height: 36px; }
+#side .side-collapse { margin-left: auto; opacity: 1; width: 36px; height: 36px; color: var(--ink2); border-radius: 50%; }
+:root.side-rail #side .side-sec-h { display: none; }
+:root.side-rail #side .cls-row { justify-content: center; padding: 9px 0; }
+:root.side-rail #side .cls-row .lbl { display: none; }
+
+/* ---------- Top bar: Daylight's 55px header across the mail panes ---------- */
+#toolbar.toolbar, .main:has(.mail) > #toolbar { display: flex; align-items: center; gap: 12px; height: var(--top-h); min-height: var(--top-h); padding: 0 28px; border-bottom: 1px solid var(--line2); background: var(--bg); flex: none; }
+#toolbar .menu-btn { display: none; }
+#toolbar .tb-title { margin: 0 8px 0 0; flex: none; min-width: 0; max-width: 220px; font-size: 17px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#toolbar .search { flex: 0 1 460px; width: auto; max-width: 460px; height: 36px; padding: 0 6px 0 14px; gap: 9px; border-radius: 18px; background: var(--btn-bg); border: 1px solid var(--btn-line); display: flex; align-items: center; }
+#toolbar .search:hover { background: var(--btn-hover); }
+#toolbar .search:focus-within { background: var(--btn-bg); border-color: color-mix(in srgb, var(--accent) 55%, var(--line2)); }
+#toolbar .search .svg { width: 17px; height: 17px; color: var(--ink2); }
+#toolbar .search input { flex: 1; min-width: 0; font-size: 14px; background: none; border: 0; outline: 0; color: var(--ink); }
+#toolbar .search input::placeholder { color: var(--ink2); }
+#toolbar .search kbd { font: 500 11.5px Inter, sans-serif; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; padding: 0 7px; line-height: 20px; margin-right: 2px; background: var(--panel); }
+#toolbar .tb-tools { display: flex; align-items: center; gap: 8px; flex: none; }
+#toolbar .tb-tools[hidden] { display: none; }
+#toolbar .tb-acts { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+#toolbar .tb-acts:empty { display: none; }
+/* Daylight's view switcher: bordered pill, blue selected */
+.fseg { display: inline-flex; align-items: center; height: 32px; padding: 2px; gap: 0; border-radius: 999px; background: var(--seg-bg); border: 1px solid var(--seg-line); box-shadow: none; }
+.fseg-b { height: 26px; padding: 0 13px; border-radius: 999px; font-size: 13px; font-weight: 400; color: var(--ink2); background: none; box-shadow: none; transition: background 160ms var(--dl-ease), color 160ms var(--dl-ease); }
+.fseg-b:hover { color: var(--ink); }
+.fseg-b.on, :root:not([data-theme="light"]) .fseg-b.on { background: var(--accent); color: var(--on-accent); box-shadow: none; font-weight: 500; }
+/* Daylight's Today button for the account picker */
+.acct-pick { display: inline-flex; align-items: center; gap: 8px; height: 34px; max-width: 200px; padding: 0 12px 0 12px; border-radius: 999px; background: var(--btn-bg); border: 1px solid var(--btn-line); font-size: 14px; font-weight: 400; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acct-pick:hover, .acct-pick.on { background: var(--btn-hover); color: var(--ink); }
+.acct-pick .sw { width: 14px; height: 14px; } .acct-pick .acc-sq::before { width: 12px; height: 12px; border-radius: 3px; }
+.acct-pick .svg { flex: none; width: 14px; height: 14px; color: var(--ink2); }
+#toolbar .tb-sync { width: 36px; height: 36px; border-radius: 50%; color: var(--ink2); }
+#toolbar .tb-sync:hover { background: var(--menu-hover); color: var(--ink); }
+#toolbar .tb-sync .svg { width: 18px; height: 18px; }
+#toolbar .tb-sync.spinning .svg { animation: spin 1s linear infinite; }
+@media (max-width: 1280px) { #toolbar .tb-title { display: none; } }
+@media (max-width: 1100px) { .acct-pick { max-width: 140px; } #toolbar .search { flex-basis: 320px; } }
+@media (max-width: 860px) { #toolbar.toolbar { padding: 0 14px; gap: 8px; } #toolbar .menu-btn { display: inline-grid; } #toolbar .tb-title { display: none; } .acct-pick { display: none; } }
+
+/* ---------- Mail panes: list on the page, the reading pane as a card surface ---------- */
+.content[data-view="mail"] { padding: 0; overflow: hidden; }
+.mail { --list-w: clamp(420px, 30vw, 480px); }
+.mcol { background: var(--list-bg); border-right: 1px solid var(--line2); }
+:root[data-theme="light"] .mcol { border-right-color: var(--line2); }
+.reader { background: var(--read-bg); }
+.mail.void .reader { background: var(--list-bg); }
+.mchips { height: 52px; padding: 0 16px; gap: 8px; border-bottom: 1px solid var(--line); }
+.mchips[hidden] { display: none; }
+
+/* Rows: Daylight's 8px-radius rows, 14px sender and subject, 12px time */
+.mgroup { padding: 20px 28px 8px; font-size: 13px; font-weight: 600; color: var(--ink2); letter-spacing: 0; text-transform: none; }
+.mlist > .mgroup:first-child { padding-top: 16px; }
+.mrow, .mail.pane .mrow, .mail.nopane .mrow { --rh: 66px; height: var(--rh); margin: 0 12px 2px; padding: 0 16px 0 30px; grid-template-rows: 21px 20px; row-gap: 3px; column-gap: 12px; border-radius: 8px; transition: background 160ms var(--dl-ease); }
+.mrow:hover { background: var(--row-hover); }
+.mrow.sel, .mrow.open, .mrow[aria-selected="true"] { background: var(--row-sel); }
+.mrow.kb { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+.mail .mrow .mr-who { font-size: 14px; }
+.mail .mrow .mr-text { font-size: 14px; }
+.mrow .mr-subj { font-size: 14px; color: var(--ink2); }
+.mrow .mr-snip { font-size: 13.5px; color: var(--ink3); }
+.mrow .mr-sep { color: var(--ink3); }
+.mrow .mr-time { font-size: 12px; color: var(--ink2); }
+.mrow .mr-dot { left: 12px; width: 8px; height: 8px; margin-top: -4px; background: var(--unread); }
+.mrow.unread .mr-who { font-weight: 600; color: var(--ink); }
+.mrow.unread .mr-subj { font-weight: 600; color: var(--ink); }
+.mrow.unread .mr-time { font-weight: 600; color: var(--ink); }
+.mrow:not(.unread) .mr-who { font-weight: 400; color: var(--ink); }
+.mrow .mr-pip { width: 10px; height: 10px; border-radius: 3px; opacity: 1; }
+.mrow .mr-lab { height: 20px; padding: 0 8px 0 7px; border-radius: 6px; font-size: 12px; background: var(--fill); color: var(--ink2); }
+.mrow .mr-lab i { width: 8px; height: 8px; border-radius: 2px; }
+.mrow .mr-acts { bottom: 9px; right: 10px; height: 28px; background: linear-gradient(to right, transparent, var(--row-hover) 26px); }
+.mrow.sel .mr-acts, .mrow.open .mr-acts { background: linear-gradient(to right, transparent, var(--row-sel) 26px); }
+.mrow .mr-acts .icon-btn { width: 28px; height: 28px; border-radius: 50%; color: var(--ink2); }
+.mrow .mr-acts .icon-btn:hover { background: var(--menu-hover); color: var(--ink); }
+.mrow .mr-acts .icon-btn .svg { width: 16px; height: 16px; }
+.mrow > .mr-chk { left: 6px; }
+body.one .mrow, body.one .mail.pane .mrow, body.one .mail.nopane .mrow { --rh: 44px; }
+.snote { margin: 8px 12px 0; }
+
+/* Empty states: Daylight/Shelf's (52px badge, 15px title, 13px muted line), centered in the whole mail area */
+.mail.void { grid-template-columns: minmax(0, 1fr) !important; }
+.mail.void .reader { display: none !important; }
+.mail.void .mcol { border-right: 0; }
+.mlist-empty { padding: 0; min-height: 100%; display: grid; place-items: center; }
+.mlist-empty .es, .mlist-empty .empty { min-height: 0; padding: 0 24px; margin: 0 auto; transform: translateY(-4vh); }
+.es-badge, .mlist-empty .empty .ring, .mlist-empty .empty .e-ic, .reader-empty .rq .ring { width: 52px; height: 52px; border-radius: 16px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line2); color: var(--ink2); display: grid; place-items: center; margin-bottom: 6px; }
+.es-badge .svg, .reader-empty .rq .ring .svg { width: 24px; height: 24px; }
+.es-title, .mlist-empty .empty h3, .mlist-empty .empty b, .reader-empty .rq b { font-size: 15px; font-weight: 600; color: var(--ink); letter-spacing: -.01em; }
+.es-sub, .mlist-empty .empty p, .reader-empty .rq span:not(.ring) { font-size: 13px; line-height: 1.55; color: var(--ink2); }
+.reader-empty .rq .ring { margin-bottom: 14px; }
+
+/* ---------- Reading pane ---------- */
+.rd-bar { height: 56px; }
+.rd-bar > .rd-col { gap: 4px; padding-right: 20px; }
+.rd-bar .icon-btn { width: 36px; height: 36px; border-radius: 50%; color: var(--ink2); }
+.rd-bar .icon-btn .svg { width: 18px; height: 18px; }
+.rd-bar .icon-btn:hover { background: var(--menu-hover); color: var(--ink); }
+.rd-inner { padding-top: 0; }
+.rd-subj { font-size: 22px; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; }
+.rd-tags { margin: 12px 0 22px; gap: 6px; }
+.rd-tags .tag { height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; background: var(--btn-bg); box-shadow: inset 0 0 0 1px var(--btn-line); color: var(--ink); }
+.rd-tags .tag.acct { padding-left: 6px; }
+.rd-tags .tag .cls-dot { width: 16px; height: 16px; } .rd-tags .tag .cls-dot::before { width: 10px; height: 10px; border-radius: 3px; }
+.rd-tags .tag.add { color: var(--ink2); background: transparent; box-shadow: inset 0 0 0 1px var(--line2); }
+.rd-mh { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; }
+.rd-mh .av { --s: 40px; }
+.rd-from b { font-size: 14.5px; font-weight: 600; }
+.rd-email, .rd-to { font-size: 13px; color: var(--ink2); }
+.rd-time { font-size: 12.5px; color: var(--ink2); }
+.rd-body, .rd-atts { margin-left: 52px; }
+.rd-body { font-size: 14.5px; line-height: 1.65; }
+.rd-frame.paper { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line2); }
+.rd-skel { background: var(--read-bg); padding-top: 62px; }
+.att, .rd-atts .chip { border-radius: 12px; background: var(--btn-bg); box-shadow: inset 0 0 0 1px var(--btn-line); }
+
+/* ---------- Compose: Daylight's dialog surface, docked bottom-right ---------- */
+.csheet, .csheet.docked { background: var(--dlg-bg); border-radius: 12px 12px 0 0; box-shadow: inset 0 0 0 1px var(--menu-line), var(--shadow-pop); }
+:root[data-theme="light"] .csheet.docked { box-shadow: inset 0 0 0 1px var(--menu-line), var(--shadow-pop); }
+.csheet.big { border-radius: 16px; }
+.cs-scrim { background: var(--scrim); }
+.cs-h { height: 48px; padding: 0 8px 0 20px; border-bottom: 1px solid var(--line); background: var(--dlg-bg); }
+.cs-h b, .cs-h .cs-title { font-size: 15px; font-weight: 600; }
+.cs-h .icon-btn { width: 34px; height: 34px; border-radius: 50%; color: var(--ink2); }
+.cs-h .icon-btn .svg { width: 17px; height: 17px; }
+.cs-row { margin: 0 20px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.cs-row > label { font-size: 13px; font-weight: 500; color: var(--ink2); }
+.cs-row input, .cs-row select { font-size: 14px; }
+.cs-body { padding: 16px 20px; font-size: 14.5px; line-height: 1.6; }
+.cs-foot { height: 60px; padding: 0 12px 0 16px; border-top: 1px solid var(--line); }
+.cs-foot .icon-btn { width: 34px; height: 34px; border-radius: 50%; color: var(--ink2); }
+.cs-foot .icon-btn .svg { width: 18px; height: 18px; }
+.cs-send { height: 38px; padding: 0 18px 0 16px; gap: 8px; border-radius: 999px; background: var(--primary-bg); color: var(--primary-ink); font-size: 14px; font-weight: 600; }
+.cs-send:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-bg) 88%, var(--bg)); }
+.cs-send:disabled { background: var(--primary-bg); color: var(--primary-ink); opacity: .42; cursor: not-allowed; }
+.cs-send:disabled .svg { opacity: 1; }
+
+/* ---------- Settings: Daylight's 900px dialog, rail with title, theme preview cards ---------- */
+.settings { width: min(900px, calc(100vw - 48px)); height: min(760px, calc(100dvh - 72px)); min-height: 0; max-height: none; border-radius: 16px; background: var(--set-bg); box-shadow: inset 0 0 0 1px var(--menu-line), var(--shadow-pop); grid-template-columns: 236px minmax(0, 1fr); }
+.settings-pane { max-height: none; }
+.settings-rail { padding: 24px 14px 18px; }
+.sr-title { font-size: 15px; font-weight: 600; padding: 2px 12px 16px; }
+.settings-rail .nav { height: 40px; min-height: 40px; font-size: 14px; }
+.theme-cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.theme-card.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.tc-row { height: 10px; border-radius: 3px !important; }
+.tc-light { background: #F6F5F1; } .tc-light .tc-side { background: #F0EFEB; } .tc-light .tc-line { background: rgba(25,24,23,.14); } .tc-light .tc-line.a { background: #1A73E8; width: 60%; } .tc-light .tc-row { background: #FFFEFA; box-shadow: inset 0 0 0 1px #E1DFD8; }
+.tc-dark .tc-side { background: #0F1011; } .tc-dark .tc-row { background: #1E1E1E; box-shadow: inset 0 0 0 1px #333; }
+.tc-system { background: linear-gradient(90deg, #F6F5F1 50%, #121212 50%); } .tc-system .tc-side { background: #F0EFEB; } .tc-system .tc-line { background: rgba(25,24,23,.14); } .tc-system .tc-line.a { background: #1A73E8; width: 60%; } .tc-system .tc-row { background: linear-gradient(90deg, #FFFEFA 50%, #1E1E1E 50%); }
+.tc-main { display: flex; flex-direction: column; gap: 6px; }
+
+/* ---------- Menus and dialogs: Daylight surfaces ---------- */
+.menu { border-radius: 12px; background: var(--menu-bg); box-shadow: inset 0 0 0 1px var(--menu-line), var(--shadow-pop); }
+.dialog { border-radius: 12px; background: var(--dlg-bg); box-shadow: inset 0 0 0 1px var(--menu-line), var(--shadow-pop); }
+.scrim { background: var(--scrim); }
+
+/* ---------- Narrow windows ---------- */
+@media (max-width: 1180px) { .mail { --list-w: 380px; } }
+@media (max-width: 960px) { .mail { --list-w: 340px; } }
+/* Settings: sized to the section's content (no blank half), Daylight's title + lede spacing */
+.settings { height: auto; min-height: min(500px, calc(100dvh - 72px)); max-height: min(780px, calc(100dvh - 72px)); }
+.pane-inner h2 { padding-bottom: 0; margin-bottom: 2px; }
+.pane-inner > .lede { margin: 0 0 22px; color: var(--ink2); font-size: 14px; }
+.cs-send:disabled { opacity: .5; }
