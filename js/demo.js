@@ -173,7 +173,7 @@ Object.assign(R.D, {
   async p4() { return true; },
   async domains() { return DOMAINS; },
   async counts() {
-    return Object.fromEntries(accounts.map((a) => { const x = rows.filter((m) => m.account_id === a.id), n = (f) => x.filter(f).length, cat = (m) => (m.category === 'social' ? 'updates' : m.category || 'primary');
+    return Object.fromEntries(accounts.map((a) => { const x = rows.filter((m) => m.account_id === a.id), n = (f) => x.filter(f).length, cat = (m) => (m.category === 'social' ? 'promotions' : m.category || 'primary');
       return [a.id, { inbox: n(live), primary: n((m) => live(m) && cat(m) === 'primary'), updates: n((m) => live(m) && cat(m) === 'updates'), promotions: n((m) => live(m) && cat(m) === 'promotions'),
         starred: n((m) => m.is_starred && m.folder !== 'trash' && m.folder !== 'spam'), snoozed: n((m) => m.snoozed_until > nowIso()), spam: n((m) => m.folder === 'spam' && !m.is_read), trash: n((m) => m.folder === 'trash' && !m.is_read) }]; }));
   },

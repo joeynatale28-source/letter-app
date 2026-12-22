@@ -976,3 +976,5 @@ textarea.inp { height: auto; }
 :root.side-rail .lx .s-row .dotc { display: none; }
 @media (max-width: 860px) { .lx .s-gear-rail, :root.side-rail .lx .s-gear-rail { display: none; } :root.side-rail .lx .s-expand { display: none; }
   :root.side-rail .lx .s-row { flex-direction: row; width: 100%; } .dialog.settings, .settings { height: calc(100dvh - 16px); max-height: none; width: calc(100vw - 16px); } .settings-rail { width: 62px; } .settings-rail .sr-find { display: none; } }
+/* nothing to reply to until the message's text is there */
+.rd-scroll:has(.m-body-sk) .rd-reply { visibility: hidden; }

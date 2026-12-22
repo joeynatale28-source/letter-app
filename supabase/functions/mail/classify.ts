@@ -2,7 +2,7 @@
 //   primary    = people, and anything that is not clearly one of the others
 //   updates    = transactional: tracking, receipts, confirmations, security and account notices, service alerts
 //   promotions = bulk and marketing: newsletters, offers, "we miss you"
-//   social     = social networks (shown under Updates)
+//   social     = what providers call social; Letter files social digests under Promotions
 // One sender lands in one place. The only exception is a receipt or notice from a sender who also markets: that
 // message still goes to Updates. Moving a message teaches Letter where that sender belongs.
 import { FREEMAIL_DOMAIN, lookalike, orgDomain } from './brands.ts'
@@ -18,15 +18,16 @@ const TRANSACTION = new RegExp([
   String.raw`\b(refund(ed)?|payment (received|failed|declined|confirmation|due)|statement is (ready|available)|amount due|auto[- ]?pay)`,
   String.raw`\b(verification code|security code|one[- ]time (code|password|passcode)|sign[- ]?in (code|link|attempt)|new (sign[- ]?in|login|device)|security alert|password (reset|change|was)|reset your password|2[- ]step|two[- ]factor)`,
   String.raw`\b(verify (your|the) (email|account)|confirm your (email|account)|(email|account) (verification|confirmation))`,
+  String.raw`\b(used to sign[- ]in|account (was|has been) (used|accessed)|sign[- ]?in to |secure link|has expired|activity report|client case|google data requested|sub-?processor)`,
   String.raw`\b(reservation|booking|itinerary|boarding pass|check[- ]in (is|for)|your flight|e-?ticket)\b`,
   String.raw`\b(will expire|expires? (in|on|soon)|is expiring|(subscription|plan|membership) (has |was )?(ended|expired|renew|cancel)|renewal (notice|reminder))`,
-  String.raw`\b(terms (of (service|use) )?(update|change)|updat\w* (to |our )?(terms|privacy|policy|data processing)|privacy (policy|notice) update|data processing addendum|updating our terms)`,
+  String.raw`\b(terms (of (service|use) )?(update|change)|updat\w* (to )?(our |the )?(terms|privacy|policy|data processing)|privacy (policy|notice) update|data processing addendum|updating our terms)`,
   String.raw`\b(you(’|')?ve (removed|added|changed|linked|reached)|you (removed|added|changed|linked)|access token|limit reached|reached your .{0,30}limit|case (registration|#)|support (ticket|case)|new assignment|new text message|message from your doctor|records? request)`,
 ].join('|'), 'i')
 const SOCIAL = /(^|\.)(facebookmail|facebook|linkedin|instagram|twitter|x|tiktok|pinterest|reddit|redditmail|discord|snapchat|nextdoor|strava)\.(com|net)$/i
 const AUTOMATED = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|auto[-_.]?reply|notifications?|notify|alerts?|news(letter)?s?|info|hello|hi|hey|team|marketing|offers?|deals?|promo(tions)?|updates?|mailer|email|mail|support|help|billing|accounts?|receipts?|orders?|service|store[-_.]?news|members?|rewards|community|welcome|invoice\+?[\w.+-]*|renewals?|weekly|digest|reply|contact|sales|privacy|security)([-_.+].*)?$|no[-_.]?reply|newsletter|[-_.]noreply/i
 const MARKETING_LOCAL = /^(news(letter)?s?|marketing|offers?|deals?|promo(tions)?|store[-_.]?news|rewards|weekly|digest|email|hello|hi|hey)([-_.+].*)?$|newsletter|marketing/i
-const MARKETING_HOST = /(^|\.)(marketing|promo|promotions|offers|news|newsletter|em|email|e|engage|hello|shop|store|creators?|mktg|campaign)\d*\./i
+const MARKETING_HOST = /(^|\.)(marketing|promo|promotions|offers|news|newsletter|em|email|infoemail|e|engage|hello|shop|store|creators?|mktg|campaign)\d*\./i
 const RELAY = /_at_.+@(icloud\.com|privaterelay\.appleid\.com)$/i
 
 const parts = (email: string) => { const [local = '', domain = ''] = email.split('@'); return { local, domain } }
@@ -43,17 +44,24 @@ export function classify(m: Msg, ctx: Ctx = {}): Category {
   const chosen = ctx.byAddress?.[email]
   if (chosen === 'primary' || chosen === 'updates' || chosen === 'promotions') return chosen
   if (ctx.own?.has(email)) return 'primary'
+  // No sender at all: never filed away with the marketing, so its warning is seen.
+  if (!email) return 'primary'
   const { local, domain } = parts(email)
   const bulk = isBulk(m, ctx), automated = isAutomated(email)
+  // A receipt, sign-in or expiry notice from a machine is one even if you have replied to that address before.
+  if ((automated || /^(familysafety|pvm-ccm|case|ticket)/i.test(local)) && isTransactional(m)) return 'updates'
   // A person writing from a personal address (and not through a mailing list) is always Primary.
   if (ctx.wroteTo?.has(email) && !bulk) return 'primary'
   if (FREEMAIL_DOMAIN.test(domain) && !bulk && !automated) return 'primary'
   if (isTransactional(m)) return 'updates'
-  if (SOCIAL.test(domain)) return 'social'
-  if (MARKETING_LOCAL.test(local) || MARKETING_HOST.test(domain)) return 'promotions'
+  if (SOCIAL.test(domain)) return 'promotions'
+  // Service alerts stay in Updates even when they are sent like a newsletter.
+  if (/^alerts?$/i.test(local) && !SALES.test(String(m.subject || ''))) return 'updates'
+  if (MARKETING_LOCAL.test(local)) return 'promotions'
+  // "email.company.com" alone proves nothing: Apple and others send sign-in notices from hosts like that.
   if (bulk) return 'promotions'
   if (SALES.test(`${m.subject || ''} ${m.snippet || ''}`)) return 'promotions'
-  if (automated) return 'updates'
+  if (automated) return MARKETING_HOST.test(domain) && m.auth?.hint === 'promotions' ? 'promotions' : 'updates'
   return m.auth?.hint === 'promotions' ? 'promotions' : m.auth?.hint === 'updates' ? 'updates' : 'primary'
 }
 

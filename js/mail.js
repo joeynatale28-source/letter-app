@@ -278,7 +278,7 @@ function groupAlerts(list) {
 
 // Primary / Updates / Promotions (Settings → Inbox → Group by category). Social counts as Updates.
 const tabsOn = () => !!R.P3 && S.cfg.categories !== false && !MAIL.q && MAIL.folder === 'inbox' && !MAIL.label;
-const catOf = (t) => { const c = t.category || 'primary'; return c === 'social' ? 'updates' : c; };
+const catOf = (t) => { const c = t.category || 'primary'; return c === 'social' ? 'promotions' : c; };
 R.tabsOn = tabsOn;
 function wokeAt(m) { return m.snoozed_until && m.snoozed_until <= nowIso() && m.snoozed_until > m.received_at && m.folder === 'inbox' ? m.snoozed_until : m.received_at; }
 
@@ -391,7 +391,8 @@ function rowHtml(t, i) {
   const drChips = dr ? `${dr.source === 'muse' ? `<span class="chip muse">${ic('sparkle', 'xs')}Drafted by ${esc(dr.source_name || 'Muse')}</span>` : ''}${dr.status === 'scheduled' ? `<span class="chip snz">${ic('clock', 'xs')}Scheduled ${esc(when(dr.send_at))}</span>` : ''}${dr.status === 'failed' ? `<span class="chip risk">${ic('warn', 'xs')}Not sent</span>` : ''}${dr.status === 'sending' ? `<span class="chip">Sending…</span>` : ''}` : '';
   const l3 = `${drChips}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}`;
   const arch = m.folder === 'archive' ? ['inbox', 'Move to Inbox'] : ['archive', 'Archive'];
-  const hov = dr ? `<span class="r-acts"><button class="icon-btn" data-m="draft-del" data-k="${k}" data-tip="Discard draft" aria-label="Discard draft">${ic('trash', 'sm')}</button></span>` : `<span class="r-acts">
+  const inSpam = m.folder === 'spam';
+  const hov = inSpam ? `<span class="r-acts"><button class="icon-btn" data-m="not-spam-row" data-k="${k}" data-tip="Not spam" aria-label="Not spam">${ic('shieldOk', 'sm')}</button><button class="icon-btn" data-m="trash" data-k="${k}" data-tip="Trash" aria-label="Move to Trash">${ic('trash', 'sm')}</button></span>` : dr ? `<span class="r-acts"><button class="icon-btn" data-m="draft-del" data-k="${k}" data-tip="Discard draft" aria-label="Discard draft">${ic('trash', 'sm')}</button></span>` : `<span class="r-acts">
       <button class="icon-btn" data-m="${arch[0]}" data-k="${k}" data-tip="${arch[1]}" aria-label="${arch[1]}">${ic(arch[0], 'sm')}</button>
       <button class="icon-btn" data-m="trash" data-k="${k}" data-tip="Trash" aria-label="Move to Trash">${ic('trash', 'sm')}</button>
       <button class="icon-btn" data-m="toggle-read" data-k="${k}" data-tip="${t.unread ? 'Mark read' : 'Mark unread'}" aria-label="${t.unread ? 'Mark as read' : 'Mark as unread'}">${ic(t.unread ? 'mailOpen' : 'unread', 'sm')}</button>
@@ -959,7 +960,7 @@ function moreMenu(b) {
     { label: 'Add to Daylight…', icon: 'calPlus', run: () => R.X.eventDialog(t, h) },
     { label: 'Create a rule from this…', icon: 'filter', run: () => R.X.ruleDialog({ from: from }) },
     ...(R.P3 && R.X.isBulk(h) ? [{ label: 'Unsubscribe…', icon: 'mailX', run: () => R.X.unsubscribe(t) }] : []),
-    ...(R.P3 && h.folder === 'inbox' ? ['primary', 'updates', 'promotions'].filter((c) => c !== (h.category === 'social' ? 'updates' : h.category || 'primary')).map((c) => ({ label: `Move to ${c[0].toUpperCase() + c.slice(1)}`, icon: c === 'primary' ? 'inbox' : c === 'updates' ? 'bell' : 'promo', run: () => setCategory(t.msgs.map((m) => m.id), c) })) : []),
+    ...(R.P3 && h.folder === 'inbox' ? ['primary', 'updates', 'promotions'].filter((c) => c !== (h.category === 'social' ? 'promotions' : h.category || 'primary')).map((c) => ({ label: `Move to ${c[0].toUpperCase() + c.slice(1)}`, icon: c === 'primary' ? 'inbox' : c === 'updates' ? 'bell' : 'promo', run: () => setCategory(t.msgs.map((m) => m.id), c) })) : []),
     { sep: 1 },
     spam ? { label: 'Not spam', icon: 'shieldOk', run: () => R.X.notSpam(ids) } : { label: 'Report spam', icon: 'spam', hint: '!', run: () => modify(ids, { move: 'spam' }) },
     ...(R.P3 ? [blocked ? { label: 'Unblock ' + from, icon: 'ban', run: () => R.X.unblock(from) } : { label: 'Block sender', icon: 'ban', run: () => R.X.block(from) }] : []),
@@ -1003,6 +1004,7 @@ async function onClick(e) {
     if (act === 'chip-acct') return R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: b.dataset.id || null, label: null, q: MAIL.q });
     if (act === 'archive' || act === 'trash' || act === 'inbox' || act === 'spam') return modify(idsOf(k || (MAIL.open && MAIL.open.key)), { move: act });
     if (act === 'star') { const t = threadByKey(k) || {}; const on = MAIL.open && MAIL.open.key === k && MAIL.open.msgs ? MAIL.open.msgs.some((m) => m.is_starred) : t.starred; const ids = idsOf(k); return modify(on ? ids : ids.slice(-1), { starred: !on }); }
+    if (act === 'not-spam-row') return R.X.notSpam(idsOf(k));
     if (act === 'toggle-read') { const t = threadByKey(k); return modify(t.ids, { read: t.unread }); }
     if (act === 'read') return modify(idsOf(k), { read: true });
     if (act === 'unread') { const ids = idsOf(k); MAIL.open = null; return modify(ids.slice(-1), { read: false }); }
