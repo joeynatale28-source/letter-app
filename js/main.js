@@ -75,21 +75,24 @@ addEventListener('popstate', () => {
   if (R.guard) { const back = location.pathname; history.pushState(null, '', R.guardPath || back); return R.guard(() => { R.guard = null; history.back(); }); }
   route();
 });
-// Top bar (Shelf's): page title on the left, search and the page's actions on the right, the same height on every page.
+// Top bar: 17px title, pill search with "/", then the page's grouped tools (segmented filter, account scope, refresh).
 function renderToolbar(title, actions = '', opts = {}) {
   const tb = $('#toolbar'); if (!tb) return;
+  tb.classList.add('lx');
   const keep = document.activeElement && document.activeElement.id === 'tb-q';
   const qv = opts.q != null ? opts.q : (R.MAIL ? R.MAIL.q : '');
   tb.innerHTML = `<button class="icon-btn menu-btn" data-act="side" aria-label="Open navigation">${ic('menu')}</button>
-    <h1 class="tb-title">${esc(title || '')}</h1>
-    <label class="search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="Search mail" autocomplete="off" aria-label="Search mail" value="${esc(qv)}"><button type="button" class="search-x" data-search-x aria-label="Clear search" title="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label>
-    <div class="tb-tools">${opts.tools || ''}</div>
-    <div class="tb-acts">${actions}</div>`;
-  const qi = $('#tb-q'), qx = tb.querySelector('[data-search-x]'), kb = tb.querySelector('kbd');
+    <h1 class="tb-title">${esc(title || '')}${opts.sub ? `<small>${esc(opts.sub)}</small>` : ''}</h1>
+    <span class="tb-fill"></span>
+    ${opts.noSearch ? '' : `<label class="tb-search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="${esc(opts.ph || 'Search mail')}" autocomplete="off" spellcheck="false" aria-label="${esc(opts.ph || 'Search mail')}" value="${esc(qv)}"><button type="button" class="x" data-search-x aria-label="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label>`}
+    <div class="tb-group tb-tools">${opts.tools || ''}</div>${actions ? `<div class="tb-group">${actions}</div>` : ''}`;
+  const qi = $('#tb-q'); if (!qi) return;
+  const qx = tb.querySelector('[data-search-x]'), kb = tb.querySelector('.tb-search kbd');
   let t = 0;
-  const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => R.search && R.search(v), now ? 0 : 260); };
+  const onQ = opts.onSearch || ((v) => R.search && R.search(v));
+  const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : 240); };
   qi.oninput = () => setQ(qi.value);
-  qi.onkeydown = (e) => { if (e.key === 'Enter') setQ(qi.value, true); if (e.key === 'Escape') { e.stopPropagation(); if (qi.value) { qi.value = ''; setQ('', true); } else qi.blur(); } };
+  qi.onkeydown = (e) => { if (e.key === 'Enter') setQ(qi.value, true); if (e.key === 'Escape') { e.stopPropagation(); if (qi.value) { qi.value = ''; setQ('', true); } else qi.blur(); } if (e.key === 'ArrowDown') { e.preventDefault(); qi.blur(); R.MAIL && (R.MAIL.kb = true); } };
   qx.onclick = (e) => { e.preventDefault(); qi.value = ''; setQ('', true); qi.focus(); };
   if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
 }
@@ -98,59 +101,73 @@ $('#toolbar').addEventListener('click', (e) => {
   if (!e.target.closest('button, a') || e.target.closest('[data-act], [data-go], [data-back], .search')) return;
   const c = $('#content'); if (typeof c.onclick === 'function') c.onclick(e);
 });
-document.addEventListener('keydown', (e) => { if (e.key === '/' && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') && !(document.activeElement || {}).isContentEditable && !R.layers.length && $('#tb-q')) { e.preventDefault(); $('#tb-q').focus(); } });
+document.addEventListener('keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') || (document.activeElement || {}).isContentEditable; if (!typing && !e.metaKey && !e.ctrlKey && !R.layers.length && !R.menu.el && S.loaded) { if (e.key === ',') { e.preventDefault(); return R.openSettings(); } if (e.key === '?' && R.route.name !== 'mail') { e.preventDefault(); return R.shortcutsDialog(); } } if (e.key === '/' && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') && !(document.activeElement || {}).isContentEditable && !R.layers.length && $('#tb-q')) { e.preventDefault(); $('#tb-q').focus(); } });
 
-// ---------- Sidebar (Daylight/Shelf's: brand, Compose pill, nav rows, accounts with color dots, labels, profile) ----------
-const RAIL_KEY = 'letter.rail';
+// ---------- Sidebar (Linear / Notion): two-line brand, Compose pill, mailboxes, collapsible accounts and labels, profile ----------
+const RAIL_KEY = 'letter.rail', SEC_KEY = 'letter.sideClosed';
 const railOn = () => { try { return localStorage.getItem(RAIL_KEY) === '1'; } catch (e) { return false; } };
 function setRail(on) {
   try { localStorage.setItem(RAIL_KEY, on ? '1' : '0'); } catch (e) {}
   closeMenu(); document.documentElement.classList.toggle('side-rail', on); renderSide();
-  const f = $(on ? '#side .side-expand' : '#side .side-collapse'); if (f) f.focus({ preventScroll: true });
+  const f = $(on ? '#side .s-expand' : '#side .s-collapse'); if (f) f.focus({ preventScroll: true });
 }
+const closedSecs = () => { try { return JSON.parse(localStorage.getItem(SEC_KEY) || '[]'); } catch (e) { return []; } };
+function toggleSec(k) { const c = closedSecs(); const i = c.indexOf(k); i > -1 ? c.splice(i, 1) : c.push(k); try { localStorage.setItem(SEC_KEY, JSON.stringify(c)); } catch (e) {} renderSide(); }
+let labelsAll = false;
 const FOLDERS = R.FOLDERS;
-const countBadge = (n, strong) => n ? `<span class="count${strong ? ' due' : ''}" aria-label="${n} unread">${n > 999 ? '999+' : n}</span>` : '';
+R.accInitial = (a) => (String(a.label || a.display_name || a.email || '?').replace(/[^\p{L}\p{N}]/gu, '')[0] || '?').toUpperCase();
+R.accName = (a) => a.label && a.label !== S.me.name ? a.label : a.email;
+R.accAv = (a, cls = '') => `<i class="acc-av ${cls}" style="--c:${a.color}" aria-hidden="true">${esc(R.accInitial(a))}</i>`;
 function renderSide() {
   const rail = railOn(); document.documentElement.classList.toggle('side-rail', rail);
+  const side = $('#side'); side.classList.add('lx');
   const M = R.MAIL || {}, setOpen = R.settingsOpen && R.settingsOpen();
-  const curFolder = setOpen ? '' : (R.route.name === 'mail' && !M.q ? M.folder : '');
+  const onMail = R.route.name === 'mail' && !setOpen;
+  const curFolder = onMail && !M.q ? M.folder : '';
+  const closed = closedSecs();
+  const showCount = S.cfg.unreadCount !== 'hide';
+  const row = (attrs, icon, label, sel, extra = '') => `<button class="s-row ${sel ? 'sel' : ''}" ${attrs} ${sel ? 'aria-current="page"' : ''} title="${esc(label)}">${icon}<span class="lbl">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
     const sel = curFolder === key && !M.account && !M.label;
-    const n = key === 'inbox' ? (S.counts.inbox || 0) : 0;   // one count, on Inbox only (Daylight/Shelf show none elsewhere)
-    return `<button class="nav side-row ${sel ? 'sel' : ''}" data-go="${key === 'inbox' ? '' : key}" title="${label}" ${sel ? 'aria-current="page"' : ''}>${ic(icon)}<span class="lbl">${label}</span>${countBadge(n, key === 'inbox')}</button>`;
+    const n = key === 'inbox' ? (S.counts.inbox || 0) : key === 'drafts' ? (S.counts.drafts || 0) : 0;
+    const cnt = n && (key === 'drafts' || showCount) ? `<span class="s-count" aria-label="${n} ${key === 'inbox' ? 'unread' : 'drafts'}">${n > 999 ? '999+' : n}</span>` : '';
+    return row(`data-go="${key === 'inbox' ? '' : key}"`, ic(icon), label, sel, cnt + (key === 'inbox' && n && showCount ? '<i class="dotc"></i>' : ''));
   };
+  const sec = (k, title, body, add = '') => `<div class="s-sec ${closed.includes(k) ? 'closed' : ''}" data-sec="${k}"><div class="s-head"><button class="s-tgl" data-act="sec" data-k="${k}" aria-expanded="${!closed.includes(k)}">${esc(title)}<span class="chev">${ic('chevD', 'xs')}</span></button>${add}</div><div class="s-body">${body}</div></div>`;
   const accts = S.accounts.map((a) => {
-    const sel = !setOpen && M.account === a.id;
+    const sel = onMail && M.account === a.id && !M.label;
     const warn = a.status !== 'active' || R.isStale(a);
-    return `<button class="side-row cls-row acct-row ${sel ? 'sel' : ''}" data-act="account" data-id="${a.id}" title="${esc(a.email)}${warn ? ' · ' + esc(R.acctProblem(a)) : ''}"><span class="acc-sq" style="--c:${a.color}" aria-hidden="true"></span><span class="lbl">${esc(a.label && a.label !== S.me.name ? a.label : a.email)}</span>${warn ? `<span class="acct-warn" aria-label="Needs attention">${ic('warn', 'xs')}</span>` : ''}</button>`;
-  }).join('');
-  const labels = (S.labels || []).filter((l) => l.kind === 'user').slice(0, 40).map((l) => {
-    const sel = !setOpen && M.label === l.id; const a = S.accounts.find((x) => x.id === l.account_id);
-    return `<button class="side-row cls-row ${sel ? 'sel' : ''}" data-act="label" data-id="${l.id}" title="${esc(l.name)}${a ? ' · ' + esc(a.email) : ''}"><span class="lbl-ic" style="--c:${a ? a.color : 'var(--ink3)'}">${ic('label', 'sm')}</span><span class="lbl">${esc(l.name)}</span></button>`;
-  }).join('');
-  $('#side').innerHTML = `
-    <div class="side-top">
-      <div class="brand-row">
-        <button class="brand-home" data-go="" aria-label="Letter: Inbox" title="Inbox"><span class="logo-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Unified inbox</span></span></button>
-        <button class="icon-btn side-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" title="Collapse sidebar">${ic('collapse', 'sm')}</button>
+    return row(`data-act="account" data-id="${a.id}"`, R.accAv(a), R.accName(a), sel, warn ? `<span class="warn-ic" title="${esc(R.acctProblem(a))}">${ic('warn', 'xs')}</span>` : '');
+  }).join('') + (S.accounts.length ? '' : row('data-act="add-account"', ic('plus'), 'Add account', false));
+  const uls = (S.labels || []).filter((l) => l.kind === 'user');
+  const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
+  const shown = labelsAll ? byName : byName.slice(0, 8);
+  const labels = shown.map((l) => {
+    const sel = onMail && M.label === l.id; const a = S.accounts.find((x) => x.id === l.account_id);
+    return row(`data-act="label" data-id="${l.id}"`, `<span class="tag-ic" style="--c:${l.color || (a ? a.color : 'var(--ink3)')}">${ic('label', 'sm')}</span>`, l.name, sel);
+  }).join('') + (byName.length > 8 ? `<button class="s-row s-more" data-act="labels-more">${ic(labelsAll ? 'chevU' : 'chevD', 'sm')}<span class="lbl">${labelsAll ? 'Show fewer' : `Show ${byName.length - 8} more`}</span></button>` : '');
+  side.innerHTML = `
+    <div class="s-top">
+      <div class="s-brand">
+        <button class="s-home" data-go="" aria-label="Letter, go to Inbox"><span class="s-logo" aria-hidden="true"><img class="mk-d" src="assets/letter-mark-dark-128.png" alt=""><img class="mk-l" src="assets/letter-mark-light-128.png" alt=""></span><span class="s-name"><b>Letter</b><span>Unified inbox</span></span></button>
+        <button class="icon-btn sm s-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" data-tip="Collapse sidebar">${ic('sidebar', 'sm')}</button>
       </div>
-      <button class="create-pill" data-act="compose" aria-label="Compose" title="Compose (c)">${ic('plus')}<span class="create-label">Compose</span></button>
+      <button class="s-compose" data-act="compose" title="Compose (c)">${ic('plus', 'sm')}<span>Compose</span></button>
     </div>
-    <nav class="side-scroll" aria-label="Mailboxes">
-      <div class="side-sec side-nav">${FOLDERS.map(nav).join('')}</div>
-      <div class="side-sec"><div class="side-sec-h"><span>Accounts</span></div>${accts}<button class="side-row cls-row add-row" data-act="add-account">${ic('plus')}<span class="lbl">Add account</span></button></div>
-      ${labels ? `<div class="side-sec"><div class="side-sec-h"><span>Labels</span></div>${labels}</div>` : ''}
+    <nav class="s-scroll" aria-label="Mailboxes">
+      <div class="s-mail">${FOLDERS.map(nav).join('')}</div>
+      ${row('data-go="contacts"', ic('contact'), 'Contacts', R.route.name === 'contacts' && !setOpen)}
+      ${sec('accounts', 'Accounts', accts, `<button class="icon-btn s-add" data-act="add-account" aria-label="Add account" title="Add account">${ic('plus', 'xs')}</button>`)}
+      ${labels ? `<div class="s-labels">${sec('labels', 'Labels', labels)}</div>` : ''}
     </nav>
-    <div class="side-bottom">
-      <button class="nav side-row side-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('expand')}<span class="lbl">Expand sidebar</span></button>
-      <div class="profile-wrap">
-        <button class="profile-row" data-act="profile" aria-haspopup="menu" aria-label="Account: ${esc(S.me.name)}" title="${esc(S.me.email || 'Account')}">${R.meAv('s38')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.name && S.me.email ? `<span>${esc(S.me.email)}</span>` : ''}</span><span class="dots" aria-hidden="true">${ic('dotsV', 'sm')}</span></button>
-      </div>
+    <div class="s-bottom">
+      <button class="s-row s-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('sidebar')}<span class="lbl">Expand</span></button>
+      <button class="s-prof" data-act="profile" aria-haspopup="menu" aria-label="Account menu: ${esc(S.me.name)}">${R.meAv('s32')}<span class="who"><b>${esc(S.me.name || S.me.email)}</b>${S.me.email ? `<span>${esc(S.me.email)}</span>` : ''}</span><span class="updown">${ic('updown', 'sm')}</span></button>
     </div>`;
 }
 R.renderSide = renderSide;
 // Fade the bottom of the sidebar list only when more rows are hidden below.
-function sideFade() { const el = $('#side .side-scroll'); if (el) el.classList.toggle('more', el.scrollHeight - el.scrollTop - el.clientHeight > 4); }
+function sideFade() {}
 document.addEventListener('scroll', (e) => { if (e.target && e.target.classList && e.target.classList.contains('side-scroll')) sideFade(); }, true);
 addEventListener('resize', sideFade);
 new MutationObserver(sideFade).observe($('#side'), { childList: true });
@@ -161,11 +178,24 @@ const ACT = {
   rail: (b) => setRail(b.dataset.v === '1'),
   settings: (b) => { document.body.classList.remove('side-open'); R.openSettings((b && b.dataset.sec) || 'general'); },
   account: (b) => { document.body.classList.remove('side-open'); R.showMail({ folder: 'inbox', account: b.dataset.id, label: null, q: '' }); },
-  label: (b) => { document.body.classList.remove('side-open'); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: l ? l.account_id : null, label: b.dataset.id, q: '' }); },
+  label: (b) => { document.body.classList.remove('side-open'); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: null, label: b.dataset.id, q: '' }); },
   'add-account': () => { document.body.classList.remove('side-open'); R.addAccountDialog(); },
-  compose: () => { document.body.classList.remove('side-open'); R.compose ? R.compose() : R.openDialog({ title: 'Compose', body: '<p>Writing and sending mail arrives in phase 3, after you approve the first real send. Until then Letter is receive-only.</p>', foot: '<button class="btn primary" data-cancel>OK</button>' }); },
+  compose: () => { document.body.classList.remove('side-open'); R.compose(); },
   search: () => { const i = $('#tb-q'); if (i) i.focus(); },
-  profile: (b) => openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true }, { label: 'Settings', icon: 'gear', run: () => R.openSettings() }, { label: 'Accounts', icon: 'mail', run: () => R.openSettings('accounts') }, { label: 'Log out', icon: 'signout', danger: true, run: signOut }], { beside: true }),
+  profile: (b) => {
+    const th = S.cfg.theme || 'system';
+    const setTheme = (v) => { S.cfg = { ...S.cfg, theme: v }; R.saveLocal(); R.applyTheme(); R.saveSettingsRow({ ...S.cfg }).catch(() => {}); R.paintMail && R.paintMail(); R.redrawSettings && R.redrawSettings(); };
+    openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true },
+      { label: 'Settings', icon: 'gear', hint: ',', run: () => R.openSettings() },
+      { label: 'Add account', icon: 'plus', run: () => R.addAccountDialog() },
+      { label: 'AI access', icon: 'sparkle', run: () => R.openSettings('ai') },
+      { label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?', run: () => R.shortcutsDialog() },
+      { sep: true }, { head: 'Theme' },
+      { inline: [{ label: 'System', on: th === 'system', run: () => setTheme('system') }, { label: 'Light', icon: 'sun', on: th === 'light', run: () => setTheme('light') }, { label: 'Dark', icon: 'moon', on: th === 'dark', run: () => setTheme('dark') }], keep: true, label: 'Theme' },
+      { sep: true }, { label: 'Log out', icon: 'signout', run: signOut }], { beside: true });
+  },
+  sec: (b) => toggleSec(b.dataset.k),
+  'labels-more': () => { labelsAll = !labelsAll; renderSide(); },
   reload: () => location.reload(),
 };
 R.ACT = ACT;
@@ -220,7 +250,7 @@ const aiTile = (ai, small, label) => ai ? `<span class="ai-tile${small ? ' sm' :
 const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class="mk-d" src="assets/letter-logo-dark.png" alt=""><img class="mk-l" src="assets/letter-logo-light.png" alt=""></span>';
 R.aiFor = aiFor; R.aiTile = aiTile;
 function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
-  const perm = { read: pref.can_read !== false, write: !!pref.can_write, del: !!pref.can_delete };
+  const perm = { read: pref.can_read !== false, write: !!pref.can_write, del: !!(pref.can_organize ?? pref.can_delete) };
   const ai = aiFor(name); let done = false;
   const sw = (k, label, sub, extra = '') => `<div class="grant"><div class="k"><b>${label}${extra}</b><span>${sub}</span></div><button class="tog ${perm[k] ? 'on' : ''}" role="switch" aria-checked="${perm[k]}" data-p="${k}" aria-label="${label}"></button></div>`;
   openDialog({ title: 'Authorize connected application', cls: 'consent',
@@ -229,17 +259,17 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       <p class="oc-redirect">Requesting app: ${esc(host)}</p>
       <div class="oc-account">${R.meAv('s40')}<span><small>Signed in as</small><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></span></div>
       <p class="oc-allow">This will allow ${esc(name)} to</p>
-      <div class="oc-perms">${sw('read', 'Read my mail', 'See messages, conversations, labels and attachments names in every connected account.')}${sw('write', 'Organize mail and write drafts', 'Mark read or unread, star, label, archive, snooze, and save drafts for you to review. It can never send.')}${sw('del', 'Move mail to Trash', 'Move messages to Trash. Nothing is deleted forever.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
+      <div class="oc-perms">${sw('read', 'Read my mail', 'See messages, conversations, labels and attachments names in every connected account.')}${sw('write', 'Triage mail and write drafts', 'Mark read or unread, star, label, archive, snooze, report spam, and save drafts for you to review. It can never send.')}${sw('del', 'Create rules and block senders', 'Add filter rules, block senders and add events to Daylight. Every change is logged and can be undone.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
       <p class="oc-summary" id="oc-sum"></p><div class="err" id="oc-err" role="alert"></div>
       <p class="oc-never">${ic('lock', 'sm')}<span>${esc(name)} can never send mail from Letter. Only you can send.</span></p>
-      <p class="oc-foot">You can disconnect ${esc(name)} from your Letter account at any time in Settings → Connections.</p>`,
+      <p class="oc-foot">You can disconnect ${esc(name)} from your Letter account at any time in Settings → AI access.</p>`,
     foot: '<button class="btn ghost" data-deny>Cancel</button><button class="btn primary" data-allow>Allow access</button>',
     onClose: () => { if (!done && onDeny) onDeny(true); },
     onMount: (dl, close) => {
       const allow = dl.querySelector('[data-allow]'), deny = dl.querySelector('[data-deny]'), err = dl.querySelector('#oc-err');
       const sync = () => {
         dl.querySelectorAll('[data-p]').forEach((b) => { b.classList.toggle('on', perm[b.dataset.p]); b.setAttribute('aria-checked', perm[b.dataset.p]); });
-        const allowed = [perm.read && 'read your mail', perm.write && 'organize it and save drafts', perm.del && 'move messages to Trash'].filter(Boolean);
+        const allowed = [perm.read && 'read your mail', perm.write && 'triage it and save drafts', perm.del && 'create rules and block senders'].filter(Boolean);
         dl.querySelector('#oc-sum').textContent = allowed.length ? `If you allow access, ${name} can ${allowed.join(', and ')}.` : 'No access is selected. Turn on Read to let this connection use Letter.';
         allow.disabled = !perm.read;
       };
@@ -254,7 +284,7 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       allow.onclick = async () => {
         allow.disabled = deny.disabled = true; err.textContent = '';
         try {
-          await q(sb.from('mail_mcp_grants').upsert({ user_id: S.me.id, client_id: cid, client_name: name, can_read: perm.read, can_write: perm.write, can_delete: perm.del, revoked_at: null, granted_at: new Date().toISOString() }, { onConflict: 'user_id,client_id' }));
+          await q(sb.from('mail_mcp_grants').upsert({ user_id: S.me.id, client_id: cid, client_name: name, can_read: perm.read, can_write: perm.write, can_delete: false, ...(R.P3 ? { can_triage: perm.write, can_draft: perm.write, can_organize: perm.del } : {}), revoked_at: null, granted_at: new Date().toISOString() }, { onConflict: 'user_id,client_id' }));
           done = true;
           const redirect = onAllow ? await onAllow() : null;
           dl.querySelector('.dlg-b').innerHTML = `<div class="oc-logos">${aiTile(ai, false, name)}</div><h3 class="oc-h">${esc(name)} is connected</h3><p class="oc-redirect">${redirect ? `Returning you to ${esc(name)}…` : `${esc(name)} can use Letter now.`}</p>`;
@@ -284,13 +314,14 @@ async function maybeConsent() {
   if (!cid) { problem('The requesting app could not be identified.'); return true; }
   const name = String((d.client && (d.client.name || d.client.client_name)) || 'Unknown application').slice(0, 80);
   let host = 'Unspecified redirect'; try { host = new URL(d.redirect_uri).host; } catch (e) {}
-  let pref = {}; try { pref = (await q(sb.from('mail_mcp_grants').select('can_read,can_write,can_delete').eq('client_id', cid).is('revoked_at', null).maybeSingle())) || {}; } catch (e) {}
+  let pref = {}; try { pref = (await q(sb.from('mail_mcp_grants').select('*').eq('client_id', cid).is('revoked_at', null).maybeSingle())) || {}; } catch (e) {}
   consentPopup({ name, host, cid, pref,
     onAllow: async () => { const r = await sb.auth.oauth.approveAuthorization(id); if (r.error) throw r.error; if (!r.data || !r.data.redirect_url) throw Error('Approval did not return a client redirect'); return r.data.redirect_url; },
     onDeny: async (quiet) => { const r = await sb.auth.oauth.denyAuthorization(id).catch(() => ({})); if (quiet) return null; return r && r.data && r.data.redirect_url; } });
   return true;
 }
 // Assistants already connected to this account (consented in Daylight, Shelf or Recall) that Letter hasn't been asked about
+R.MCP_READY = true;  // mail-mcp is deployed (Muse: read, triage, draft, organize; no send)
 const ASKED_KEY = 'letter.askedClients';
 async function maybeAskConnected() {
   if (!R.MCP_READY || !(sb.auth.oauth && sb.auth.oauth.listGrants)) return;

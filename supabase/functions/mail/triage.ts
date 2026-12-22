@@ -6,7 +6,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { clip } from './util.ts'
 
 const FREEMAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\.[a-z.]+$/i
-const BRANDS = ['paypal', 'apple', 'amazon', 'microsoft', 'google', 'netflix', 'bank', 'chase', 'wells fargo', 'irs', 'docusign', 'fedex', 'ups', 'usps', 'dhl', 'coinbase', 'venmo', 'zelle', 'instagram', 'facebook', 'meta']
+const BRANDS = ['paypal', 'apple', 'amazon', 'microsoft', 'google', 'netflix', 'chase', 'wells fargo', 'irs', 'docusign', 'fedex', 'ups', 'usps', 'dhl', 'coinbase', 'venmo', 'zelle', 'instagram', 'facebook', 'meta']
 const URGENT = /\b(urgent|immediately|within 24 hours|account (will be )?(suspended|locked|closed)|verify your (account|identity)|unusual (sign[- ]in|activity)|final notice|act now|confirm your (password|details)|payment (failed|declined)|wire transfer|gift ?cards?|crypto|bitcoin|you('ve| have) won|claim your (prize|reward)|inheritance|lottery)\b/i
 const PROMO = /\b(sale|% ?off|deal|discount|coupon|promo|offer|limited time|free shipping|shop now|new arrivals|last chance|black friday|cyber monday|exclusive)\b/i
 const UPDATE = /\b(receipt|order|invoice|statement|shipped|delivered|tracking|confirm(ation|ed)|reservation|booking|itinerary|password|security alert|sign[- ]in|verification|your account|subscription|renewal|payment)\b/i
@@ -18,19 +18,22 @@ const base = (d: string) => d.split('.').slice(-2).join('.')
 
 // Signals from what sync knows (headers and preview). The reading pane adds link checks on the full body.
 export function riskOf(m: any) {
-  const why: string[] = []
+  // Strong signals (impersonation) flag on their own. Weak ones (a different Reply-To, money words) only together,
+  // so ordinary newsletters and shops aren't marked as risky.
+  const strong: string[] = [], weak: string[] = []
   const fromD = domainOf(m.from_email), name = String(m.from_name || '').toLowerCase()
   const text = `${m.subject || ''} ${m.snippet || ''}`
-  const brand = BRANDS.find((b) => name.includes(b) || String(m.subject || '').toLowerCase().includes(b + ' account'))
-  if (brand && fromD && !base(fromD).includes(brand.replace(/\s+/g, '')) && (FREEMAIL.test(fromD) || !fromD.includes(brand.split(' ')[0]))) why.push(`Says it’s from ${brand.replace(/\b\w/g, (c) => c.toUpperCase())}, but was sent from ${fromD}`)
+  const brand = BRANDS.find((b) => new RegExp('\\b' + b + '\\b').test(name) || String(m.subject || '').toLowerCase().includes(b + ' account'))
+  if (brand && fromD && !base(fromD).includes(brand.replace(/\s+/g, '')) && (FREEMAIL.test(fromD) || !fromD.includes(brand.split(' ')[0]))) strong.push(`Says it’s from ${brand.replace(/\b\w/g, (c) => c.toUpperCase())}, but was sent from ${fromD}`)
   const nameEmail = (String(m.from_name || '').match(/[\w.+-]+@[\w-]+\.[\w.]+/) || [])[0]
-  if (nameEmail && domainOf(nameEmail) !== fromD) why.push(`The sender’s name shows ${nameEmail}, but the real address is ${m.from_email}`)
+  if (nameEmail && domainOf(nameEmail) !== fromD) strong.push(`The sender’s name shows ${nameEmail}, but the real address is ${m.from_email}`)
+  if (/xn--/i.test(fromD)) strong.push('The sender’s domain uses look-alike characters')
   const rt = (m.reply_to || [])[0]?.email
-  if (rt && fromD && base(domainOf(rt)) !== base(fromD) && !FREEMAIL.test(fromD)) why.push(`Replies go to ${rt}, not to ${fromD}`)
-  if (URGENT.test(text)) why.push('Pressure or money language (“' + clip((text.match(URGENT) || [''])[0], 40) + '”)')
-  if (/xn--/i.test(fromD)) why.push('The sender’s domain uses look-alike characters')
-  const score = Math.min(1, why.length * 0.34 + (URGENT.test(text) && brand ? 0.2 : 0))
-  return score >= 0.34 ? { score: Math.round(score * 100) / 100, why } : null
+  if (rt && fromD && !m.list_unsub && base(domainOf(rt)) !== base(fromD) && !FREEMAIL.test(fromD)) weak.push(`Replies go to ${rt}, not to ${fromD}`)
+  if (URGENT.test(text)) weak.push('Pressure or money language (“' + clip((text.match(URGENT) || [''])[0], 40) + '”)')
+  if (!strong.length && weak.length < 2) return null
+  const why = [...strong, ...weak]
+  return { score: Math.min(1, Math.round((strong.length * 0.5 + weak.length * 0.25) * 100) / 100), why }
 }
 export function categoryOf(m: any) {
   if (m.category) return m.category

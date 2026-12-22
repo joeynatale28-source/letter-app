@@ -145,6 +145,23 @@ const P = {
   heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.5 4.5 0 0 1 12 7.4 4.5 4.5 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
   timer: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M12 2.5V6"/>',
   graph: '<path d="M4 4v16h16"/><path d="m7 15 4-5 3 3 5-6"/>',
+  updown: '<path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>',
+  ban: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+  package: '<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.3l8 4.4"/>',
+  plane: '<path d="M21 15.5 13.5 11V5a1.5 1.5 0 0 0-3 0v6L3 15.5v2l7.5-2.5v4L8.5 20.5V22l3.5-1 3.5 1v-1.5l-2-1.5v-4l7.5 2.5z"/>',
+  money: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5v.01M17.5 14.5v.01"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  shieldX: '<path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z"/><path d="m9.5 10 5 5M14.5 10l-5 5"/>',
+  shieldOk: '<path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  mailX: '<path d="M20.5 12V7.5A2.5 2.5 0 0 0 18 5H6a2.5 2.5 0 0 0-2.5 2.5v9A2.5 2.5 0 0 0 6 19h7"/><path d="m4 7 8 6 8-6M16 16l5 5M21 16l-5 5"/>',
+  pen: '<path d="M12 20h8.5"/><path d="M16.5 4a2.1 2.1 0 0 1 3 3L7.5 19 3.5 20l1-4z"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/>',
+  hash: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  contact: '<rect x="4" y="3" width="16" height="18" rx="3"/><circle cx="12" cy="10" r="2.8"/><path d="M7.5 17a4.5 4.5 0 0 1 9 0"/>',
+  filter: '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',
+  zap: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
+  split: '<path d="M4 6h16M4 12h10M4 18h6"/>',
   wand: '<path d="m4 20 11-11M13 7l2-2 4 4-2 2"/><path d="M5 5v2M4 6h2M18 15v2M17 16h2M10 3v1.5"/>',
 };
 const ic = (name, cls = '') => `<svg class="svg ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || P.file}</svg>`;
@@ -157,7 +174,7 @@ const SB_URL = String(CFG0.supabaseUrl || '').replace(/\/+$/, '');
 const SB_KEY = CFG0.supabaseKey || '';
 const sb = MISSING.length ? null : window.supabase.createClient(SB_URL, SB_KEY, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, experimental: { passkey: true } } });
 const errMsg = (e) => { const m = (e && (e.message || e.error_description || e.error)) || String(e || 'Something went wrong'); return /Failed to fetch|NetworkError|Load failed/i.test(m) ? 'Can’t reach Letter right now. Check your connection.' : m; };
-const fail = (e, what) => { console.warn(what, e); toast(`${what ? what + ': ' : ''}${errMsg(e)}`); };
+const fail = (e, what, retry) => { console.warn(what, e); toast(`${what ? what + '. ' : ''}${errMsg(e)}`, { err: true, retry }); };
 async function q(p) { const { data, error } = await p; if (error) throw error; return data; }
 async function authHeaders() { const { data } = await sb.auth.getSession(); const t = data && data.session && data.session.access_token; return { apikey: SB_KEY, Authorization: 'Bearer ' + (t || SB_KEY) }; }
 
@@ -206,15 +223,18 @@ function applyTheme(pref) {
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if ((R.draftTheme || S.cfg.theme) === 'system') applyTheme('system'); });
 
 // ---------- Toasts ----------
-function toast(text, undo) {
+function toast(text, undo, opts = {}) {
   const w = $('#toasts'); if (!w) return;
-  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.dataset.at = Date.now();
-  el.innerHTML = `<span>${esc(text)}</span>${undo ? '<button>Undo</button>' : ''}`;
+  if (typeof undo === 'object' && undo) { opts = undo; undo = opts.undo || null; }
+  const el = document.createElement('div'); el.className = 'toast' + (opts.err ? ' err' : ''); el.setAttribute('role', opts.err ? 'alert' : 'status'); el.dataset.at = Date.now();
+  el.innerHTML = `${opts.icon ? `<span class="t-ic">${ic(opts.icon, 'sm')}</span>` : ''}<span>${esc(text)}</span>${undo ? `<button>${esc(opts.undoLabel || 'Undo')}</button>` : ''}${opts.retry ? '<button data-retry>Retry</button>' : ''}`;
+  const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 220); };
   if (undo) el.querySelector('button').onclick = () => { undo(); kill(); };
+  if (opts.retry) el.querySelector('[data-retry]').onclick = () => { opts.retry(); kill(); };
   while (w.children.length > 2) w.firstChild.remove();
   w.appendChild(el);
-  const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 220); };
-  setTimeout(kill, undo ? 6000 : 3200);
+  setTimeout(kill, opts.ms || (undo || opts.retry ? 7000 : 3400));
+  return { close: kill };
 }
 
 // ---------- Menus (Shelf's) ----------
@@ -233,18 +253,32 @@ function openMenu(at, items, opts = {}) {
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'menu');
   const checks = items.some((o) => o && 'check' in o); if (checks) m.classList.add('has-check');
+  if (opts.filter) { m.insertAdjacentHTML('beforeend', `<div class="mfilter"><input type="text" placeholder="${esc(opts.filter === true ? 'Filter…' : opts.filter)}" aria-label="Filter"></div>`); }
+  const hintHtml = (h) => String(h).length <= 9 && !/\s(to|or)\s/.test(h) ? `<span class="mk">${String(h).split(/\s*\+\s*|\s(?=then\s)/).map((k) => k === 'then' ? '<i>then</i>' : `<kbd>${esc(k)}</kbd>`).join('')}</span>` : `<span class="mk">${esc(h)}</span>`;
   items.filter(Boolean).forEach((o) => {
     if (o.sep) { m.insertAdjacentHTML('beforeend', '<div class="msep"></div>'); return; }
     if (o.head) { m.insertAdjacentHTML('beforeend', `<div class="mh">${esc(o.head)}</div>`); return; }
-    if (o.who) { m.classList.add('acct'); m.insertAdjacentHTML('beforeend', `<div class="mwho">${meAv('s32')}<span class="who"><b>${esc(o.who.name || '')}</b>${o.who.email ? `<span>${esc(o.who.email)}</span>` : ''}</span></div>`); return; }
-    const b = document.createElement('button'); b.className = `mi ${o.danger ? 'danger' : ''}`; b.setAttribute('role', 'check' in o ? 'menuitemradio' : 'menuitem'); if ('check' in o) b.setAttribute('aria-checked', !!o.check);
+    if (o.who) { m.classList.add('acct'); m.insertAdjacentHTML('beforeend', `<div class="mwho">${meAv('s36')}<span class="who"><b>${esc(o.who.name || '')}</b>${o.who.email ? `<span>${esc(o.who.email)}</span>` : ''}</span></div>`); return; }
+    if (o.inline) {
+      const row = document.createElement('div'); row.className = 'mrow-inline'; row.setAttribute('role', 'group'); if (o.label) row.setAttribute('aria-label', o.label);
+      o.inline.forEach((x) => { const b = document.createElement('button'); b.className = 'mi-in' + (x.on ? ' on' : ''); b.setAttribute('aria-pressed', !!x.on); b.innerHTML = (x.icon ? ic(x.icon, 'xs') : '') + esc(x.label); b.onclick = (e) => { e.stopPropagation(); if (o.keep) { row.querySelectorAll('button').forEach((y) => { y.classList.toggle('on', y === b); y.setAttribute('aria-pressed', y === b); }); x.run && x.run(); } else { closeMenu(); x.run && x.run(); } }; row.appendChild(b); });
+      m.appendChild(row); return;
+    }
+    const b = document.createElement('button'); b.className = `mi ${o.danger ? 'danger' : ''} ${o.sub ? 'two' : ''}`; b.setAttribute('role', 'check' in o ? 'menuitemradio' : 'menuitem'); if ('check' in o) b.setAttribute('aria-checked', !!o.check);
     if (o.disabled) b.disabled = true;
-    b.innerHTML = `<span class="mic">${o.dot ? `<i class="cdot" style="--c:${o.dot}"></i>` : o.icon ? ic(o.icon, 'sm') : ''}</span><span class="ml">${esc(o.label)}</span>${o.check ? `<span class="mck">${ic('check', 'sm')}</span>` : checks ? '<span class="mck" aria-hidden="true"></span>' : ''}${o.hint ? `<span class="mk">${esc(o.hint)}</span>` : ''}`;
+    b.dataset.text = String(o.label + ' ' + (o.sub || '')).toLowerCase();
+    const lead = o.acc ? `<i class="acc-av" style="--c:${o.acc.color}">${esc(o.acc.initial)}</i>` : o.av ? o.av : o.dot ? `<i class="cdot" style="--c:${o.dot}"></i>` : o.icon ? ic(o.icon, 'sm') : '';
+    b.innerHTML = `<span class="mic">${lead}</span><span class="ml">${esc(o.label)}${o.sub ? `<span class="msub">${esc(o.sub)}</span>` : ''}</span>${o.hint ? hintHtml(o.hint) : ''}${o.check ? `<span class="mck">${ic('check', 'sm')}</span>` : checks ? '<span class="mck" aria-hidden="true"></span>' : ''}`;
     b.onclick = (e) => { e.stopPropagation(); closeMenu(); o.run && o.run(); };
     m.appendChild(b);
   });
+  const fi = m.querySelector('.mfilter input');
+  if (fi) fi.oninput = () => { const v = fi.value.trim().toLowerCase(); m.querySelectorAll('.mi').forEach((x) => { x.hidden = !!v && !x.dataset.text.includes(v); }); };
+  if (fi) fi.onkeydown = (e) => { if (e.key === 'Enter') { const f = [...m.querySelectorAll('.mi')].find((x) => !x.hidden && !x.disabled); if (f) { e.preventDefault(); f.click(); } } if (e.key === 'ArrowDown') { const f = [...m.querySelectorAll('.mi')].find((x) => !x.hidden && !x.disabled); if (f) { e.preventDefault(); e.stopPropagation(); f.focus(); } } };
+  // Type a letter to jump to the first item that starts with it (Notion, macOS menus)
+  m.addEventListener('keydown', (e) => { if (e.target === fi || e.key.length !== 1 || e.metaKey || e.ctrlKey) return; const its = [...m.querySelectorAll('.mi:not([hidden]):not(:disabled)')]; const i = its.indexOf(document.activeElement); const nx = [...its.slice(i + 1), ...its.slice(0, i + 1)].find((x) => x.dataset.text.startsWith(e.key.toLowerCase())); if (nx) { e.preventDefault(); nx.focus(); } });
   const isEl = !!at.getBoundingClientRect;
-  const col = isEl && at.closest ? at.closest('.side, .main, .dialog') : null;
+  const col = isEl && at.closest ? at.closest('.side, .main, .dialog, .cs') : null;
   const side = !!col && col.classList.contains('side');
   const cb = col && (side || col.classList.contains('main')) ? col.getBoundingClientRect() : { left: 0, right: innerWidth };
   const lo = Math.max(8, cb.left + 8), hi = Math.min(innerWidth - 8, cb.right - 8);
@@ -263,7 +297,7 @@ function openMenu(at, items, opts = {}) {
   m.style.left = Math.round(x) + 'px'; m.style.top = Math.round(y) + 'px';
   const ox = Math.max(0, Math.min(mw, (isEl ? (r.left + r.right) / 2 : r.left) - x));
   m.style.transformOrigin = `${Math.round(ox)}px ${up ? '100%' : '0'}`;
-  const first = m.querySelector('.mi'); if (first) first.focus({ preventScroll: true });
+  const first = fi || m.querySelector('.mi:not(:disabled)'); if (first) first.focus({ preventScroll: true });
 }
 
 // ---------- Dialogs (Shelf's) ----------

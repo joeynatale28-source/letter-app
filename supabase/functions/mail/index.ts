@@ -290,16 +290,19 @@ async function unsubscribe(db: ReturnType<typeof admin>, uid: string, b: any) {
   if (method === 'none' && b.link && /^https:\/\//i.test(String(b.link))) { method = 'link'; open_url = String(b.link) }
   if (mailto && !b.send_mailto) return { needs_mailto: true, mailto, from: a.email }
   const cleanup = ['trash', 'archive', 'keep'].includes(b.cleanup) ? b.cleanup : 'trash'
-  const { data: old } = await db.from('mail_messages').select('id,folder').eq('user_id', uid).ilike('from_email', sender).in('folder', ['inbox', 'archive', 'spam']).limit(2000)
+  // "sender" or "domain": which future mail the Spam rule catches, and which existing mail the cleanup clears
+  const target = b.scope === 'domain' && sender.includes('@') ? '@' + sender.split('@')[1] : sender
+  const { data: old } = await db.from('mail_messages').select('id,folder').eq('user_id', uid).ilike('from_email', target.startsWith('@') ? '%' + target : target).in('folder', ['inbox', 'archive', 'spam']).limit(2000)
   let moved = 0
   const undo = (old || []).map((r) => ({ id: r.id, folder: r.folder }))
   if (cleanup !== 'keep' && undo.length) {
     const targets = undo.filter((r) => r.folder !== cleanup).map((r) => r.id)
     for (let i = 0; i < targets.length; i += 200) moved += (await modify(db, uid, { ids: targets.slice(i, i + 200), move: cleanup })).done.length
   }
-  const { data: rule } = await db.from('mail_rules').insert({ user_id: uid, name: `Unsubscribed: ${sender}`, match: { from: sender }, actions: { spam: true }, created_by: 'unsubscribe' }).select('id').single()
-  await db.from('mail_senders').upsert({ user_id: uid, address: sender, kind: 'unsubscribed', name: clip(m.from_name, 200), rule_id: rule?.id || null, note: JSON.stringify({ method, cleanup, undo: cleanup === 'keep' ? [] : undo.slice(0, 2000) }) }, { onConflict: 'user_id,address,kind' })
-  return { ok: true, method, open_url, sender, moved, cleanup }
+  const spamRule = b.future_spam !== false
+  const { data: rule } = spamRule ? await db.from('mail_rules').insert({ user_id: uid, name: `Unsubscribed: ${target}`, match: { from: target }, actions: { spam: true }, created_by: 'unsubscribe' }).select('id').single() : { data: null }
+  await db.from('mail_senders').upsert({ user_id: uid, address: target, kind: 'unsubscribed', name: clip(m.from_name, 200), rule_id: rule?.id || null, note: JSON.stringify({ method, cleanup, undo: cleanup === 'keep' ? [] : undo.slice(0, 2000) }) }, { onConflict: 'user_id,address,kind' })
+  return { ok: true, method, open_url, sender: target, moved, cleanup, total: undo.length, future_spam: spamRule }
 }
 async function undoUnsubscribe(db: ReturnType<typeof admin>, uid: string, address: string) {
   const addr = address.toLowerCase().trim()

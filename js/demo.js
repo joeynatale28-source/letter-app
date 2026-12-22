@@ -27,7 +27,7 @@ const me = (a) => ({ name: 'Joey Natale', email: accounts.find((x) => x.id === a
 function msg(a, thread, t, from, subject, snippet, o = {}) {
   n++; return { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, account_id: a, thread_key: thread, folder: o.folder || 'inbox', labels: o.labels || [], subject, from_name: from[0], from_email: from[1],
     to_addrs: o.to || [me(a)], cc_addrs: o.cc || [], reply_to: [], snippet, received_at: ago(t), is_read: !!o.read, is_starred: !!o.star, has_attachments: !!o.att, is_invite: !!o.invite, snoozed_until: o.snz || null,
-    attachments: o.atts || [], body: o.body };
+    attachments: o.atts || [], body: o.body, category: o.cat || (o.folder === 'spam' ? null : 'primary'), risk: o.risk || null, list_unsub: o.unsub || null, list_unsub_post: !!o.post };
 }
 const P = (...xs) => xs.map((x) => `<p>${x}</p>`).join('');
 const rows = [
@@ -39,7 +39,7 @@ const rows = [
   msg('a3', 't3', 1.6 * H, ['Sam Ortiz', 'sam.ortiz@mail.example'], 'Re: Notes from Thursday', 'Attached. 38 names, sorted by sign-up date.', { att: true, atts: [{ id: 'x3', name: 'beta-list.csv', mime: 'text/csv', size: 4200 }], body: P('Attached. 38 names, sorted by sign-up date.', '— Sam') }),
   msg('a2', 't4', 5 * H, ['Studio North Billing', 'billing@northstudio.example'], 'Invoice 0412 for December', 'Your invoice for December is ready. Amount due $2,400.00, due January 15.', { read: true, att: true, labels: ['Label_2'], atts: [{ id: 'x4', name: 'invoice-0412.pdf', mime: 'application/pdf', size: 182e3 }] }),
   msg('a1', 't5', 9 * H, ['Priya Raman', 'priya@family.example'], 'Dinner on Sunday?', 'Mom wants to do dinner at 6. Can you bring the dessert this time?', { body: P('Mom wants to do dinner at 6 on Sunday. Can you bring dessert this time?', 'Love, P') }),
-  msg('a3', 't6', 22 * H, ['Calendar', 'calendar@mail.example'], 'Invitation: Design sync @ Tue Dec 23, 10am', 'Sam Ortiz has invited you to Design sync. Tuesday, December 23 · 10:00 – 10:30am', { invite: true, read: true, atts: [{ id: 'x5', name: 'invite.ics', mime: 'text/calendar', size: 2100, calendar: true }] }),
+  msg('a3', 't6', 22 * H, ['Calendar', 'calendar@mail.example'], 'Invitation: Design sync @ Wed Dec 23, 10am', 'Sam Ortiz has invited you to Design sync. Wednesday, December 23 · 10:00 – 10:30am', { invite: true, read: true, atts: [{ id: 'x5', name: 'invite.ics', mime: 'text/calendar', size: 2100, calendar: true }] }),
   msg('a1', 't7', 1.3 * D, ['Bank of the Coast', 'alerts@coastbank.example'], 'Your statement is ready', 'Your December statement for checking ending 4410 is ready to view.', { read: true, labels: ['Label_1'] }),
   msg('a2', 't8', 1.6 * D, ['Leo Park', 'leo@clientco.example'], 'Contract signed', 'Signed and sent back. Looking forward to kicking off in January.', { read: true, star: true, labels: ['Label_2'] }),
   msg('a1', 't9', 2.2 * D, ['Readwise', 'hello@readwise.example'], 'Your weekly highlights', 'Your weekly highlights: 5 highlights from the books you’re reading this week.', { read: true, body: '<table width="100%" bgcolor="#F2F2F2" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 0"><table width="560" bgcolor="#FFFFFF" cellpadding="0" cellspacing="0" style="border-radius:8px"><tr><td style="padding:28px 32px;font-family:Georgia,serif;color:#222"><h2 style="margin:0 0 12px;font-size:22px">This week in your books</h2><p style="font-size:15px;line-height:1.6">“The impediment to action advances action. What stands in the way becomes the way.”</p><p style="color:#888;font-size:13px">Meditations · Marcus Aurelius</p><p><a href="https://readwise.example" style="display:inline-block;background:#3B5BDB;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Review all 5</a></p></td></tr></table></td></tr></table>' }),
@@ -50,6 +50,14 @@ const rows = [
   msg('a2', 't14', 8 * D, ['Joey Natale', 'joey@studio.example'], 'Proposal for Q1', 'Hi Leo, attached is the proposal we talked about.', { read: true, folder: 'sent', to: [{ name: 'Leo Park', email: 'leo@clientco.example' }] }),
   msg('a2', 't16', 2 * D, ['Leo Park', 'leo@clientco.example'], 'Kickoff agenda', 'Draft agenda for the January kickoff. Add anything you want to cover.', { snz: ago(0.5 * H) }),
   msg('a1', 't15', 3 * H, ['Dentist Office', 'front@smiles.example'], 'Appointment reminder', 'Your cleaning is on Monday at 9:30am.', { read: true, snz: new Date(now + 20 * H).toISOString() }),
+  msg('a1', 't20', 0.8 * H, ['PayPaI Security', 'security-alert@paypa1-support.example'], 'Your account will be suspended', 'Unusual sign-in activity. Verify your account within 24 hours or it will be suspended.', { risk: { score: 0.75, why: ['Says it’s from PayPal, but was sent from paypa1-support.example', 'Pressure or money language (“account will be suspended”)'] },
+    body: P('Dear customer,', 'We noticed unusual sign-in activity on your account. <b>Verify your account within 24 hours</b> or it will be suspended.', '<a href="https://paypa1-support.example/verify">Verify now</a>') }),
+  msg('a1', 't21', 1.5 * H, ['Acme Login', 'no-reply@acme.example'], 'Your Acme verification code', 'Your verification code is 482913. It expires in 10 minutes.', { cat: 'updates', body: P('Your verification code is <b>482913</b>.', 'It expires in 10 minutes. If you didn’t ask for it, ignore this email.') }),
+  msg('a2', 't22', 4 * H, ['Parcel Post', 'track@parcelpost.example'], 'Your package is out for delivery', 'Tracking 1Z999AA10123456784 · Arriving today by 8pm', { cat: 'updates', read: true, body: P('Good news: your order is out for delivery.', 'UPS tracking number <b>1Z999AA10123456784</b>', 'Arriving today by 8pm.') }),
+  msg('a1', 't23', 7 * H, ['Bloom & Co', 'news@bloomco.example'], 'Winter sale: 30% off everything', 'Our biggest sale of the season. Free shipping on orders over $50, this weekend only.', { cat: 'promotions', unsub: '<https://bloomco.example/u/1>', post: true, body: P('<b>30% off everything</b>, this weekend only.', 'Free shipping on orders over $50.', '<a href="https://bloomco.example/u/1">Unsubscribe</a>') }),
+  msg('a1', 't24', 1.1 * D, ['Bloom & Co', 'news@bloomco.example'], 'New arrivals you’ll love', 'Fresh picks for the week, plus a coupon inside.', { cat: 'promotions', read: true, unsub: '<https://bloomco.example/u/1>', post: true }),
+  msg('a3', 't25', 1.4 * D, ['The Weekly Brief', 'hello@brief.example'], 'Five things to know this week', 'A short read on design, tools and the web.', { cat: 'updates', read: true, unsub: '<mailto:leave@brief.example>' }),
+  msg('a1', 't26', 2 * D, ['Win Big Promotions', 'prize@winbig.example'], 'You have won a $500 gift card', 'Claim your prize today. Reply with your details.', { folder: 'spam', read: true, risk: { score: 0.5, why: ['Pressure or money language (“You have won”)', 'Replies go to claims@other.example, not to winbig.example'] } }),
 ];
 // Older than Letter's 60-day copy: only "Search older mail" brings these in (stands in for Gmail q= / Outlook $search)
 const OLDER = [
@@ -93,6 +101,88 @@ R.D = Object.assign(R.D || {}, {
   async message(id) { return rows.find((m) => m.id === id) || null; },
   async nextWake() { const n = rows.filter((m) => m.snoozed_until > nowIso()).map((m) => m.snoozed_until).sort()[0]; return n || null; },
   async snooze(ids, until) { rows.forEach((m) => { if (ids.includes(m.id)) m.snoozed_until = until; }); },
+});
+
+// ---------- Phase 3 fixtures: drafts, rules, senders, contacts, AI access, Shelf, Daylight ----------
+const uid = () => '00000000-0000-4000-9000-' + String(Math.floor(Math.random() * 1e12)).padStart(12, '0');
+const drafts = EMPTY_STATE ? [] : [
+  { id: uid(), account_id: 'a2', mode: 'reply', ref_message_id: rows[0].id, to_addrs: [{ name: 'Maya Chen', email: 'maya@northstudio.example' }], cc_addrs: [], bcc_addrs: [], subject: 'Re: Homepage review, final round', html: '<p>Hi Maya, the headline works on mobile. Let’s keep testimonials above pricing.</p>', attachments: [], status: 'draft', source: 'muse', source_name: 'Muse', updated_at: ago(0.2 * H) },
+];
+const senders = [{ id: uid(), address: 'deals@spammy.example', kind: 'block', name: 'Spammy Deals', created_at: ago(3 * D) }];
+const rules = [{ id: uid(), name: 'Receipts', match: { from: '@northstudio.example', subject: 'invoice' }, actions: { label: 'Receipts', read: true }, enabled: true, created_by: 'user', hits: 4, created_at: ago(5 * D) }];
+const dismissals = [];
+const contacts = [];
+{ const seen = new Map(); rows.forEach((m) => { const e = m.from_email; if (!e || /joey/.test(e)) return; const c = seen.get(e) || { id: uid(), email: e, name: m.from_name, custom_name: null, last_at: m.received_at, count: 0 }; c.count++; if (m.received_at > c.last_at) c.last_at = m.received_at; seen.set(e, c); }); contacts.push(...[...seen.values()].sort((a, b) => (a.last_at < b.last_at ? 1 : -1))); }
+const grants = [{ client_id: 'muse-demo', client_name: 'Muse', can_read: true, can_write: true, can_triage: true, can_draft: true, can_organize: false, can_delete: false, granted_at: ago(2 * D), last_used_at: ago(0.3 * H), revoked_at: null }];
+const audit = [
+  { id: uid(), client_name: 'Muse', tool: 'draft_reply', target: 'Re: Homepage review, final round', result: 'Drafted a reply (not sent)', undo: { draft: drafts[0] && drafts[0].id }, created_at: ago(0.2 * H), undone_at: null },
+  { id: uid(), client_name: 'Muse', tool: 'archive', target: '3 message(s)', result: 'Archived 3', undo: { moves: [] }, created_at: ago(3 * H), undone_at: null },
+  { id: uid(), client_name: 'Muse', tool: 'label', target: '2 message(s)', result: 'Added label “Travel” on 2', undo: { label: {} }, created_at: ago(1.2 * D), undone_at: null },
+];
+const thumb = (c, t) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${c}"/><text x="80" y="68" font-family="Inter,sans-serif" font-size="14" fill="#fff" text-anchor="middle">${t}</text></svg>`);
+const SHELF = [
+  { id: 's1', name: 'Lisbon itinerary.pdf', mime: 'application/pdf', size: 320e3, library: 'drive', updated_at: ago(2 * D), thumb: thumb('#7a5c46', 'PDF') },
+  { id: 's2', name: 'Lake sunset.jpg', mime: 'image/jpeg', size: 2.1e6, library: 'photos', updated_at: ago(4 * D), thumb: thumb('#c2703f', 'Sunset') },
+  { id: 's3', name: 'Studio contract.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 88e3, library: 'drive', updated_at: ago(6 * D) },
+  { id: 's4', name: 'Dog on the dock.jpg', mime: 'image/jpeg', size: 1.6e6, library: 'photos', updated_at: ago(9 * D), thumb: thumb('#4d7a8c', 'Dock') },
+  { id: 's5', name: 'Budget 2027.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 41e3, library: 'drive', updated_at: ago(12 * D) },
+];
+R.demoShelf = async (qs) => { await new Promise((r) => setTimeout(r, 200)); return SHELF.filter((f) => !qs || f.name.toLowerCase().includes(qs.toLowerCase())).map((f) => ({ ...f })); };
+R.demoCalendars = () => [{ id: 'c1', name: 'Personal', color: '#e07a52', default: true }, { id: 'c2', name: 'Studio', color: '#4C8DFF', default: false }];
+R.demoSent = [];
+const baseApi = R.demoApi;
+R.demoApi = async (path, b) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (b.action === 'send') {
+    await wait(700); const d = drafts.find((x) => x.id === b.draft_id);
+    if (!d) throw new R.ApiError('no_draft', 'That draft is gone.');
+    if ((d.to_addrs || []).some((t) => /fail/.test(t.email))) { d.status = 'failed'; d.error = 'Gmail refused the message: sample failure'; throw new R.ApiError('provider', 'Gmail or Outlook refused the message: sample failure (address contains “fail”).'); }
+    d.status = 'sent'; drafts.splice(drafts.indexOf(d), 1); R.demoSent.push(d);
+    const a = accounts.find((x) => x.id === d.account_id);
+    const ref = rows.find((m) => m.id === d.ref_message_id);
+    const m = msg(d.account_id, ref && d.mode !== 'forward' ? ref.thread_key : 'sent' + Date.now(), 0, ['Joey Natale', a.email], d.subject, String(d.html || '').replace(/<[^>]+>/g, ' ').slice(0, 200), { folder: 'sent', read: true, to: d.to_addrs });
+    BODIES[m.id] = { html: d.html, text: '', attachments: [] }; delete m.body; rows.push(m);
+    return { ok: true, id: 'demo-' + m.id };
+  }
+  if (b.action === 'not_spam') { rows.forEach((m) => { if (b.ids.includes(m.id)) { m.folder = 'inbox'; m.risk = null; } }); return { done: b.ids, failed: [] }; }
+  if (b.action === 'block_sender') { const addr = String(b.address).toLowerCase(); const ids = rows.filter((m) => m.folder === 'inbox' && (addr.startsWith('@') ? m.from_email.endsWith(addr) : m.from_email === addr)); ids.forEach((m) => { m.folder = 'spam'; }); senders.unshift({ id: uid(), address: addr, kind: 'block', name: b.name || '', note: JSON.stringify({ undo: ids.map((m) => m.id) }), created_at: nowIso() }); return { ok: true, address: addr, moved: ids.length }; }
+  if (b.action === 'unblock_sender') { const i = senders.findIndex((x) => x.address === b.address && x.kind === 'block'); let restored = 0; if (i >= 0) { try { const u = JSON.parse(senders[i].note || '{}').undo || []; rows.forEach((m) => { if (u.includes(m.id)) { m.folder = 'inbox'; restored++; } }); } catch (e) {} senders.splice(i, 1); } return { ok: true, restored }; }
+  if (b.action === 'unsubscribe') {
+    await wait(500); const m = rows.find((x) => x.id === b.message_id); const sender = m.from_email;
+    if (/mailto/.test(m.list_unsub || '') && !b.send_mailto) return { needs_mailto: true, mailto: (m.list_unsub.match(/mailto:([^>?]+)/) || [])[1], from: accounts.find((a) => a.id === m.account_id).email };
+    const target = b.scope === 'domain' ? '@' + sender.split('@')[1] : sender;
+    const old = rows.filter((x) => (target.startsWith('@') ? x.from_email.endsWith(target) : x.from_email === target) && ['inbox', 'archive', 'spam'].includes(x.folder));
+    const cleanup = b.cleanup || 'trash'; const undo = old.map((x) => ({ id: x.id, folder: x.folder }));
+    if (cleanup !== 'keep') old.forEach((x) => { x.folder = cleanup; });
+    const rule = b.future_spam !== false ? { id: uid(), name: 'Unsubscribed: ' + target, match: { from: target }, actions: { spam: true }, enabled: true, created_by: 'unsubscribe', hits: 0, created_at: nowIso() } : null; if (rule) rules.push(rule);
+    senders.unshift({ id: uid(), address: target, kind: 'unsubscribed', name: m.from_name, rule_id: rule && rule.id, note: JSON.stringify({ method: m.list_unsub_post ? 'one_click' : 'link', cleanup, undo }), created_at: nowIso() });
+    return { ok: true, method: m.list_unsub_post ? 'one_click' : /mailto/.test(m.list_unsub || '') ? 'mailto' : 'link', open_url: m.list_unsub_post ? null : (b.link || null), sender: target, moved: cleanup === 'keep' ? 0 : old.length, cleanup, total: old.length, future_spam: !!rule };
+  }
+  if (b.action === 'undo_unsubscribe') { const i = senders.findIndex((x) => x.address === b.address && x.kind === 'unsubscribed'); if (i < 0) throw new R.ApiError('not_found', 'Not on the list'); const s = senders[i]; let restored = 0; try { (JSON.parse(s.note).undo || []).forEach((u) => { const m = rows.find((x) => x.id === u.id); if (m) { m.folder = u.folder; restored++; } }); } catch (e) {} const ri = rules.findIndex((r) => r.id === s.rule_id); if (ri >= 0) rules.splice(ri, 1); senders.splice(i, 1); return { ok: true, restored }; }
+  if (b.action === 'undo_mcp') { const e = audit.find((x) => x.id === b.id); if (e) e.undone_at = nowIso(); if (e && e.undo && e.undo.draft) { const i = drafts.findIndex((d) => d.id === e.undo.draft); if (i >= 0) drafts.splice(i, 1); } return { ok: true }; }
+  if (b.action === 'triage') return { triaged: 0, moved: 0 };
+  return baseApi(path, b);
+};
+Object.assign(R.D, {
+  async p3() { return true; },
+  async letterDrafts() { return drafts.filter((d) => d.status !== 'sent').map((d) => ({ ...d })); },
+  async saveDraft(d) { await new Promise((r) => setTimeout(r, 120)); let x = d.id && drafts.find((y) => y.id === d.id); if (!x) { x = { id: uid(), status: 'draft', source: 'user', attachments: [] }; drafts.unshift(x); } Object.assign(x, d, { id: x.id, updated_at: nowIso() }); return { ...x }; },
+  async deleteDraft(id) { const i = drafts.findIndex((d) => d.id === id); if (i >= 0) drafts.splice(i, 1); },
+  async drafts() { return drafts.filter((d) => ['draft', 'scheduled', 'failed'].includes(d.status)).length; },
+  async senders() { return senders.map((x) => ({ ...x })); },
+  async rules() { return rules.map((x) => ({ ...x })); },
+  async saveRule(r) { let x = r.id && rules.find((y) => y.id === r.id); if (!x) { x = { id: uid(), enabled: true, hits: 0, created_by: 'user', created_at: nowIso() }; rules.push(x); } Object.assign(x, r, { id: x.id }); return { ...x }; },
+  async deleteRule(id) { const i = rules.findIndex((r) => r.id === id); if (i >= 0) rules.splice(i, 1); },
+  async dismissals() { return dismissals.slice(); },
+  async dismiss(message_id, kind, answer) { dismissals.push({ message_id, kind, answer }); },
+  async contacts() { return contacts.map((x) => ({ ...x })); },
+  async saveContact(c) { let x = contacts.find((y) => y.email === c.email); if (!x) { x = { id: uid(), email: c.email, name: c.name || '', last_at: nowIso() }; contacts.unshift(x); } Object.assign(x, c); return { ...x }; },
+  async grants() { return grants.map((x) => ({ ...x })); },
+  async audit() { return audit.map((x) => ({ ...x })); },
+  async calendars() { return R.demoCalendars(); },
+  async addEvent(a) { await new Promise((r) => setTimeout(r, 300)); return { id: uid(), title: a.title, start: a.starts_at, end: a.ends_at, calendar_name: 'Personal' }; },
+  async shelfFiles(qs) { return R.demoShelf(qs); },
+  async recentPeople() { return rows.map((m) => ({ from_name: m.from_name, from_email: m.from_email, to_addrs: m.to_addrs, folder: m.folder, received_at: m.received_at })); },
 });
 R.saveSettingsRow = async () => {};
 })();
