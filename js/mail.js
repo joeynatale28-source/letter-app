@@ -364,7 +364,10 @@ function personAv(name, email, cls = 's36', msg) {
   let h = 0; for (const ch of String(email || name).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const b = brandOf(email, msg);
   const letter = (String(name || email || '?').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
-  if (b && b.logo) return `<span class="av ${cls} pav logo${b.domain === 'muse.ai' ? ' full' : ''}" aria-hidden="true"><img src="${esc(b.logo)}" alt=""></span>`;
+  if (b && b.logo) {
+    const fitted = b.domain === 'muse.ai' || !/^data:/.test(b.logo) ? { src: b.logo, ready: true } : R.logoImg(b.logo);
+    return `<span class="av ${cls} pav logo${fitted.ready ? ' full' : ''}" aria-hidden="true"><img src="${esc(fitted.src)}" alt=""></span>`;
+  }
   return `<span class="av ${cls} pav" style="--pc:${HUES[h % HUES.length]}" aria-hidden="true">${esc(letter)}</span>`;
 }
 R.personAv = personAv;

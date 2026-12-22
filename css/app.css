@@ -981,3 +981,5 @@ textarea.inp { height: auto; }
 :root[data-theme="dark"] .menu .app-logo { color: #ffffff; }
 .av.pav.logo.full { padding: 0; }
 .av.pav.logo.full img { width: 100%; height: 100%; object-fit: cover; }
+/* Logos are redrawn to fit (js/logos.js); nothing shows until that is done, so none jumps or looks cropped. */
+.av.pav.logo:not(.full):not(.raw) img { opacity: 0; }
