@@ -133,22 +133,34 @@ function unsubLink(msgs) {
   try { const doc = new DOMParser().parseFromString(bodyHtmlOf(msgs), 'text/html'); const a = [...doc.querySelectorAll('a[href]')].find((x) => /unsubscribe|opt.?out|email preferences|manage (your )?subscription/i.test(x.textContent + ' ' + x.getAttribute('href'))); const h = a && a.getAttribute('href'); return h && /^https:\/\//i.test(h) ? h : null; } catch (e) { return null; }
 }
 R.looksLikeNewsletter = (msgs) => !!R.P3 && !!unsubLink(msgs);
+// Bulk mail only: something with a list behind it that isn't a receipt, tracking or account notice.
+X.isBulk = (m) => !!m && m.folder !== 'spam' && m.folder !== 'sent' && m.folder !== 'drafts' && (m.category === 'promotions' || (!!m.list_unsub && m.category !== 'updates'));
 X.unsubscribe = async (o) => {
   if (!R.P3) return toast('Unsubscribe turns on with Letter’s server update.', { err: true });
   const msgs = o.msgs || [], m = [...msgs].reverse().find((x) => x.from_email && !S.accounts.some((a) => a.email.toLowerCase() === x.from_email.toLowerCase())) || msgs[msgs.length - 1];
   const sender = String(m.from_email).toLowerCase(), domain = sender.split('@')[1] || '';
   const name = R.nameFor(sender, m.from_name) || sender;
   const link = unsubLink(msgs);
-  const how = m.list_unsub && /^<?https?:/i.test(m.list_unsub) && m.list_unsub_post ? 'Letter unsubscribes for you in one click (the sender supports it).' : m.list_unsub && /mailto:/i.test(m.list_unsub) ? 'This sender unsubscribes by email. Letter will ask before sending that email for you.' : 'This sender uses a web page. Letter opens it so you can finish there.';
+  // Where the request will go, shown before anything happens.
+  let info = null;
+  if (!R.demo) info = await R.mailApi('unsubscribe_info', { message_id: m.id }).catch(() => null);
+  if (!info || info.method === 'none') {
+    const web = /<(https?:[^>]+)>/i.exec(m.list_unsub || ''), mail = /<mailto:([^>?]+)/i.exec(m.list_unsub || '');
+    info = web ? { method: m.list_unsub_post ? 'one_click' : 'link', url: web[1] } : mail ? { method: 'mailto', url: mail[1] } : link ? { method: 'link', url: link } : { method: 'none', url: null };
+  }
+  if (info.method === 'none') return toast('This message has no unsubscribe address. You can block the sender instead.', { err: true });
+  const how = { one_click: 'Letter sends the sender’s one-click unsubscribe request to this address:', link: 'This sender unsubscribes on a web page. Letter opens this address so you can finish there:', mailto: 'This sender unsubscribes by email. Letter will ask again before sending anything to:' }[info.method];
+  let destHost = info.url; try { destHost = new URL(info.url).hostname; } catch (e) {}
   const count = async (scope) => { const x = sb.from('mail_messages').select('id', { count: 'exact', head: true }).in('folder', ['inbox', 'archive', 'spam']); const r = await (scope === 'domain' ? x.ilike('from_email', '%@' + domain) : x.ilike('from_email', sender)); return r.count || 0; };
-  const st = { cleanup: S.cfg.unsubCleanup || 'trash', scope: 'sender', spam: true, n: R.demo ? R.MAIL.list.filter((x) => x.from_email.toLowerCase() === sender).length : await count('sender').catch(() => 0) };
+  const st = { cleanup: 'keep', scope: 'sender', spam: false, n: R.demo ? R.MAIL.list.filter((x) => x.from_email.toLowerCase() === sender).length : await count('sender').catch(() => 0) };
   openDialog({ title: `Unsubscribe from ${name}`, cls: 'wide',
     body: `<p>${esc(how)}</p>
+      <div class="un-dest"><b>${esc(destHost)}</b><span>${esc(info.url)}</span></div>
       <div class="field"><span class="lab">What about the mail already here?</span><div class="radio-list" data-group="cleanup">
-        ${[['trash', 'Move it to Trash', 'You can restore it from Trash, or undo right after.'], ['archive', 'Archive it', 'Out of your Inbox, still searchable.'], ['keep', 'Keep it where it is', '']].map(([v, l, s]) => `<button class="radio-opt ${st.cleanup === v ? 'on' : ''}" data-v="${v}"><span class="rdot"></span><span><b>${l}<span data-n="${v}">${v !== 'keep' ? '' : ''}</span></b>${s ? `<span class="s">${s}</span>` : ''}</span></button>`).join('')}
+        ${[['keep', 'Keep it where it is', ''], ['archive', 'Archive it', 'Out of your Inbox, still searchable.'], ['trash', 'Move it to Trash', 'You can restore it from Trash, or undo right after.']].map(([v, l, s]) => `<button class="radio-opt ${st.cleanup === v ? 'on' : ''}" data-v="${v}"><span class="rdot"></span><span><b>${l}<span data-n="${v}">${v !== 'keep' ? '' : ''}</span></b>${s ? `<span class="s">${s}</span>` : ''}</span></button>`).join('')}
       </div></div>
-      <button class="check-line" data-spam><span class="chk on">${ic('check', 'xs')}</span><span>Send future mail from ${esc(sender)} to Spam<small>A rule you can remove in Settings → Spam & senders.</small></span></button>
-      ${domain ? `<div class="seg" role="radiogroup" style="margin:2px 0 6px 28px"><button class="on" data-scope="sender">Just ${esc(sender)}</button><button data-scope="domain">Everyone at @${esc(domain)}</button></div>` : ''}
+      <button class="check-line" data-spam><span class="chk"></span><span>Send future mail from ${esc(sender)} to Spam<small>A rule you can remove in Settings → Spam & senders.</small></span></button>
+      ${domain ? `<div class="field"><span class="lab">Apply these choices to</span><div class="radio-list" data-group="scope"><button class="radio-opt on" data-scope="sender"><span class="rdot"></span><span><b>Just this address</b><span class="s">${esc(sender)}</span></span></button><button class="radio-opt" data-scope="domain"><span class="rdot"></span><span><b>Everyone at this domain</b><span class="s">@${esc(domain)}</span></span></button></div></div>` : ''}
       <p class="dlg-note" id="un-n"></p>`,
     foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Unsubscribe</button>',
     onMount: (dl, close) => {
@@ -302,11 +314,17 @@ R.paintBanners = () => {
   const msgs = o.msgs, head = msgs[msgs.length - 1], id = head.id;
   const from = String(head.from_email || '').toLowerCase();
   const html = [];
-  const b = (kind, icon, title, sub, acts, extra = '') => `<div class="bn ${kind}" data-bn="${kind}"><span class="b-ic">${ic(icon, 'sm')}</span><span class="b-t"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</span><span class="b-acts">${acts}</span>${extra}</div>`;
+  const b = (kind, icon, title, sub, acts, extra = '') => `<div class="bn ${kind}" data-bn="${kind}"><span class="b-ic">${ic(icon, 'sm')}</span><span class="b-t"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</span><span class="b-acts">${acts}${extra.startsWith('<button class="icon-btn b-x"') ? extra : ''}</span>${extra.startsWith('<button class="icon-btn b-x"') ? '' : extra}</div>`;
   const x = (kind) => `<button class="icon-btn b-x" data-bx="${kind}" aria-label="Dismiss" data-tip="Dismiss">${ic('x', 'xs')}</button>`;
   const risk = msgs.map((m) => m.risk).filter(Boolean).pop();
-  if (head.folder === 'spam') html.push(b('spam', 'spam', 'This conversation is in Spam', 'Letter never deletes spam automatically. Links and pictures are safe to look at, but be careful what you click.', `<button class="btn sm" data-bact="notspam">${ic('shieldOk', 'sm')}Not spam</button>`));
+  if (head.folder === 'spam') html.push(b('spam', 'spam', 'This conversation is in Spam', head.auth && head.auth.dmarc === 'pass' ? 'Your mail provider filed it here, though it passed the sender’s check. “Not spam” moves it back and teaches Letter.' : 'Letter never deletes spam. “Not spam” moves it back and teaches Letter.', `<button class="btn sm" data-bact="notspam">${ic('shieldOk', 'sm')}Not spam</button>`));
   else if (risk) html.push(b('risk', 'shieldX', 'This message looks suspicious', `<ul>${(risk.why || []).slice(0, 3).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`, `<button class="btn sm" data-bact="report">Report spam</button><button class="btn sm ghost" data-bact="block">Block sender</button><button class="btn sm ghost" data-bact="safe">It’s safe</button>`));
+  const mine = S.accounts.some((a) => a.email.toLowerCase() === from);
+  const unfamiliar = !risk && head.folder === 'inbox' && !mine && !msgs.some((m) => m.folder === 'sent') && !dismissed(id, 'unfamiliar') && R.unfamiliar(head);
+  if (unfamiliar) html.push(b('unfamiliar', 'info', from ? 'You haven’t written to this sender before' : 'This message has no sender address', from ? `Check ${esc(from)} is who you expect before opening links or replying.` : 'Treat its links and attachments with care.', `<button class="btn sm" data-bact="safe">I know them</button><button class="btn sm ghost" data-bact="report">Report spam</button>`, x('unfamiliar')));
+  const hidden = msgs.filter((m) => R.imagesHidden(m));
+  if (hidden.length) html.push(b('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this.', `<button class="btn sm" data-bact="images">Show pictures</button>`));
+  if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(b('unsub', 'mailX', 'This is bulk mail', 'Unsubscribe to stop getting it. You’ll see where the request goes first.', `<button class="btn sm" data-bact="unsub">Unsubscribe</button>`, x('unsub')));
   if (head.folder !== 'spam' && !risk) {
     for (const d of detect(msgs)) {
       if (dismissed(id, d.kind)) continue;
@@ -316,7 +334,7 @@ R.paintBanners = () => {
       if (d.kind === 'trip') html.push(b('trip', 'plane', esc(d.title), [d.conf ? 'Confirmation ' + esc(d.conf) : '', d.when ? esc(fmtWhen(d.when)) : ''].filter(Boolean).join(' · '), `<button class="btn sm" data-bact="ev" data-k="trip">${ic('calPlus', 'sm')}Add to Daylight</button>`, x('trip')));
       if (d.kind === 'event') {
         const open = EXPANDED.has(id);
-        html.push(b('event', 'calPlus', 'Add to Daylight?', `${esc(d.title)} · ${esc(fmtWhen(d.when))}`, open ? '' : `${d.invite ? `<button class="btn sm ghost" data-bact="rsvp">RSVP</button>` : ''}<button class="btn sm ghost" data-bx="event">No</button><button class="btn sm primary" data-bact="ev-open">Yes</button>`, open ? evPreview(d) : ''));
+        html.push(b('event', 'calPlus', 'Add to Daylight?', `${esc(d.title)} · ${esc(fmtWhen(d.when))}<br>Daylight is your calendar. Yes lets you check the details before it’s added.`, open ? '' : `${d.invite ? `<button class="btn sm ghost" data-bact="rsvp">RSVP</button>` : ''}<button class="btn sm ghost" data-bx="event">No</button><button class="btn sm primary" data-bact="ev-open">Yes</button>`, open ? evPreview(d) : ''));
       }
     }
   }
@@ -326,6 +344,8 @@ R.paintBanners = () => {
     const a = e.target.closest('[data-bact]'); if (!a) return;
     const k = a.dataset.bact, ids = msgs.map((m) => m.id);
     if (k === 'notspam') return X.notSpam(ids);
+    if (k === 'unsub') return X.unsubscribe(o);
+    if (k === 'images') return R.showImages(ids);
     if (k === 'report') return R.modify(ids, { move: 'spam' });
     if (k === 'block') return X.block(from);
     if (k === 'safe') return X.allow(from, ids);

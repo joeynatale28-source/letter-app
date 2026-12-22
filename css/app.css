@@ -540,7 +540,7 @@ textarea.inp { height: auto; padding: 10px 12px; line-height: 1.5; resize: verti
 .add-line { display: flex; gap: 8px; padding: 12px 0; }
 .add-line .inp { flex: 1; }
 .mcp-url { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--field); font: 12.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink2); margin: 4px 0 12px; }
-.mcp-url code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-url code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .steps-mini { margin: 0 0 14px; padding: 0; list-style: none; display: grid; gap: 8px; counter-reset: s; }
 .steps-mini li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; font-size: 13.5px; color: var(--ink2); counter-increment: s; }
 .steps-mini li::before { content: counter(s); width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); color: var(--ink); font-size: 12px; font-weight: 600; }
@@ -806,3 +806,35 @@ html, body { overflow: hidden; } .mx-read, .rd-col, .bn { min-width: 0; } .bn .e
 /* the collapsed rail: 44px targets centred, with room for their count badges */
 :root.side-rail .lx .s-scroll { padding: 4px 1px; }
 :root.side-rail .lx .s-row { width: 44px; margin-inline: auto; }
+
+/* ======================================================================= round 3 */
+/* sidebar: one highlighted row (the mailbox); the chosen account is ticked, addresses are never cut off */
+:root .lx .s-row.s-acct { height: auto; min-height: 40px; padding-block: 4px; }
+.lx .s-row.s-acct .lbl { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.3; }
+.lx .s-row.s-acct.on { background: none; color: var(--ink); font-weight: 600; }
+.lx .s-row.s-acct.on:hover { background: var(--hover); }
+.lx .s-on { flex: none; color: var(--accent-ink); display: inline-flex; }
+.lx .s-prov i { display: none; }
+.lx .s-bottom { display: flex; align-items: center; gap: 4px; }
+.lx .s-bottom .s-prof { flex: 1; min-width: 0; }
+.lx .s-brand .s-gear { flex: none; margin-left: auto; }
+.lx .s-brand .s-gear + .s-collapse { margin-left: 0; }
+:root.side-rail .lx .s-brand .s-gear { display: none; }
+:root.side-rail .lx .s-row.s-acct .lbl { display: none; }
+:root.side-rail .lx .s-row.s-acct.on { background: var(--sel-side); }
+:root.side-rail .lx .s-on { display: none; }
+/* logos sit whole inside their tile, on white in both themes */
+.av.pav.logo { background: #fff; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.av.pav.logo img { width: 100%; height: 100%; object-fit: contain; padding: 14%; box-sizing: border-box; border-radius: 0; }
+/* the request's destination, before anything is sent */
+.un-dest { display: grid; gap: 2px; padding: 10px 12px; margin: 0 0 14px; border-radius: 10px; background: var(--field); }
+.un-dest span { font-size: 12px; color: var(--ink3); overflow-wrap: anywhere; }
+.radio-opt .s { overflow-wrap: anywhere; }
+.bn.unfamiliar .b-ic, .bn.images .b-ic, .bn.unsub .b-ic { color: var(--ink2); }
+.cs-send [data-send]:disabled { opacity: .45; cursor: default; }
+/* a company logo is never covered on hover: the select box sits at its corner instead */
+.r-av:has(.av.logo):hover .r-chk, .mx.picking .r-av:has(.av.logo):hover .r-chk { inset: auto -5px -5px auto; width: 18px; height: 18px; }
+/* the consent popup's two marks: Letter's on nothing, an unknown assistant on a soft tile, in both themes */
+:root .ai-tile.shelf, :root[data-theme="light"] .ai-tile.shelf { background: none; box-shadow: none; }
+.ai-tile.shelf img { opacity: 1; }
+:root .ai-tile.other, :root[data-theme="light"] .ai-tile.other { background: var(--field); color: var(--ink2); }

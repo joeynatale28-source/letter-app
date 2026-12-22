@@ -192,7 +192,10 @@ const S = {
 function saveLocal() { try { localStorage.setItem(SET_KEY, JSON.stringify(S.cfg)); } catch (e) {} }
 async function saveSettingsRow(c) {
   if (R.demo) return;
-  await q(sb.from('mail_settings').upsert({ user_id: S.me.id, prefs: c }, { onConflict: 'user_id' }));
+  // Where you've moved senders is written by the server; keep what is there.
+  const now = await q(sb.from('mail_settings').select('prefs').maybeSingle()).catch(() => null);
+  const kept = now && now.prefs && now.prefs.categoryBySender;
+  await q(sb.from('mail_settings').upsert({ user_id: S.me.id, prefs: { ...c, ...(kept ? { categoryBySender: kept } : {}) } }, { onConflict: 'user_id' }));
 }
 
 // ---------- Server calls (the `mail` Edge Function) ----------
@@ -200,7 +203,14 @@ const FN = SB_URL + '/functions/v1/mail';
 class ApiError extends Error { constructor(code, message, extra) { super(message); this.code = code; Object.assign(this, extra || {}); } }
 async function api(path, body) {
   if (R.demo) return R.demoApi(path, body);
-  const r = await fetch(FN + path, { method: 'POST', headers: { ...(await authHeaders()), 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  // Nothing waits forever: every request gives up and says so.
+  const slow = /^(send|sync|unsubscribe|search_remote|retriage|verify|triage|attachment)$/.test((body && body.action) || '');
+  let r;
+  try { r = await fetch(FN + path, { method: 'POST', headers: { ...(await authHeaders()), 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(slow ? 90_000 : 25_000) }); }
+  catch (e) {
+    const why = body && body.action === 'send' ? 'Letter didn’t hear back. Check Sent before sending it again.' : e && e.name === 'TimeoutError' ? 'Letter’s server took too long to answer.' : 'Letter couldn’t reach its server. Check your connection.';
+    throw new ApiError('network', why, {});
+  }
   let j = null; try { j = await r.json(); } catch (e) {}
   if (!r.ok) throw new ApiError((j && j.error) || 'http_' + r.status, (j && (j.message || j.error)) || 'Letter’s server didn’t answer (' + r.status + ')', j || {});
   return j;
