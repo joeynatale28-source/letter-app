@@ -747,6 +747,8 @@ html, body { overflow: hidden; } .mx-read, .rd-col, .bn { min-width: 0; } .bn .e
 .cx-row .av span, .cx-row .t .nm span { display: inline-grid; }
 .cx-row .t .nm { display: flex; align-items: center; min-width: 0; font-size: 14px; color: var(--ink); white-space: nowrap; }
 .cx-row .t .em { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+/* The check keeps its white tick: the row's grey text colour was painting over it. */
+.cx-row .t .nm .vtick { display: inline-grid; color: #fff; overflow: visible; }
 .cx-scroll .grp span { color: var(--ink3); font-weight: 450; margin-left: 4px; }
 .cx-auto { display: block; margin: 12px auto 0; font-size: 12.5px; color: var(--ink3); padding: 8px 12px; border-radius: 8px; }
 .cx-auto:hover { background: var(--hover); color: var(--ink); }
