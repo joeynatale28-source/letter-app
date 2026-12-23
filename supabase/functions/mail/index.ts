@@ -576,6 +576,7 @@ function config() {
     gmail: { ready: !missing('core').length && !missing('gmail').length, missing: [...missing('core'), ...missing('gmail')] },
     outlook: { ready: !missing('core').length && !missing('outlook').length, missing: [...missing('core'), ...missing('outlook')] },
     scheduled_sync: { ready: true, missing: [] },
+    ai: !!env('ANTHROPIC_API_KEY'),
   }
 }
 

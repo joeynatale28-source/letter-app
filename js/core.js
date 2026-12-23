@@ -353,7 +353,14 @@ function openDialog({ title, body, foot, cls = '', onMount, onClose, noClose }) 
   if (!noClose) { wrap.querySelector('.scrim').onclick = close; wrap.querySelector('[data-x]').onclick = close; }
   $$('[data-cancel]', wrap).forEach((b) => b.onclick = close);
   const d = wrap.querySelector('.dialog');
+  // A dialog never opens under a menu, and its button waits until the required fields are filled in.
+  closeMenu(); if (R.closeSearchPop) R.closeSearchPop();
   onMount && onMount(d, close);
+  const need = $$('[data-require]', d), okBtn = d.querySelector('[data-ok]');
+  if (need.length && okBtn) {
+    const check = () => { okBtn.disabled = need.some((i) => !i.value.trim() || (i.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.value.trim()))); };
+    need.forEach((i) => i.addEventListener('input', check)); check();
+  }
   const f = d.querySelector('input:not([type=hidden]):not([type=file]), textarea, [autofocus]'); if (f) setTimeout(() => { f.focus(); if (f.select && f.dataset.sel !== 'no') f.select(); }, 30);
   return { el: d, close };
 }

@@ -40,17 +40,49 @@ function link(editor, changed) {
     changed();
   });
 }
+// A picture from this device (sent inside the message, shrunk to a sensible size) or from a web address.
+const shrink = (file) => new Promise((done, no) => {
+  const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    const k = Math.min(1, 1000 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    done({ src: c.toDataURL(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.86), width: Math.min(c.width, 320) });
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); no(new Error('That file isn’t a picture Letter can read.')); };
+  img.src = url;
+});
+function picture(editor, changed) {
+  const back = holder(editor);
+  const put = (src, width) => { back(); document.execCommand('insertHTML', false, `<img src="${esc(src)}" alt="" width="${width}" style="max-width:100%">`); changed(); };
+  openDialog({ title: 'Add a picture',
+    body: '<div class="field"><label for="rt-f">From this device</label><input class="inp" id="rt-f" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></div><div class="field"><label for="rt-u">Or a web address</label><input class="inp" id="rt-u" placeholder="https://" autocomplete="off"></div>',
+    foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok disabled>Add picture</button>',
+    onMount: (dl, close) => {
+      const f = dl.querySelector('#rt-f'), u = dl.querySelector('#rt-u'), ok = dl.querySelector('[data-ok]');
+      const check = () => { ok.disabled = !(f.files[0] || u.value.trim()); }; f.onchange = check; u.oninput = check;
+      ok.onclick = async () => {
+        try {
+          if (f.files[0]) { const p = await shrink(f.files[0]); close(); put(p.src, p.width); }
+          else { close(); put(address(u.value).replace(/^http:/i, 'https:'), 240); }
+        } catch (e) { R.toast(e.message, { err: true }); }
+      };
+    } });
+}
 function run(k, at, editor, changed) {
   const back = holder(editor);
   const exec = (cmd, value) => { back(); document.execCommand(cmd, false, value); if (cmd === 'foreColor') plain(editor); changed(); };
   // The menus never take the focus, so what you selected stays selected and highlighted while you choose.
-  const menu = (items) => openMenu(at, items.map(([label, cmd, value]) => ({ label, run: () => exec(cmd, value) })), { keepFocus: true });
+  const now = (cmd) => { back(); return String(document.queryCommandValue(cmd) || '').replace(/["']/g, '').toLowerCase(); };
+  const on = (cmd, value) => (cmd === 'fontName' ? (now(cmd) || 'arial').startsWith(value.split(',')[0].toLowerCase()) : cmd === 'fontSize' ? (now(cmd) || '3') === value : document.queryCommandState(cmd));
+  const menu = (items) => openMenu(at, items.map(([label, cmd, value]) => ({ label, check: on(cmd, value), run: () => exec(cmd, value) })), { keepFocus: true });
   if (k === 'font') return menu(FONTS.map(([v, l]) => [l, 'fontName', v]));
   if (k === 'size') return menu(SIZES.map(([v, l]) => [l, 'fontSize', v]));
-  if (k === 'color') return openMenu(at, COLORS.map(([v, l]) => ({ label: l, dot: v, run: () => exec('foreColor', v) })), { keepFocus: true });
+  if (k === 'color') { back(); const c = rgb(document.queryCommandValue('foreColor')) || [0, 0, 0]; const is = (v) => (v === '#222222' ? neutral(`rgb(${c.slice(0, 3).join(',')})`) : String(rgb(v)) === String(c.slice(0, 3))); return openMenu(at, COLORS.map(([v, l]) => ({ label: l, dot: v, check: is(v), run: () => exec('foreColor', v) })), { keepFocus: true }); }
   if (k === 'align') return menu([['Left', 'justifyLeft'], ['Center', 'justifyCenter'], ['Right', 'justifyRight']]);
   if (k === 'link') return link(editor, changed);
-  if (k === 'image') return ask('Add a picture', 'Web address of the picture', 'https://', 'Add picture', (v) => { exec('insertHTML', `<img src="${esc(address(v).replace(/^http:/i, 'https:'))}" alt="" style="max-width:240px">`); });
+  if (k === 'image') return picture(editor, changed);
   if (k === 'clear') { exec('removeFormat'); return exec('unlink'); }
   exec(k);
 }
@@ -71,10 +103,21 @@ function plain(root) {
   return root;
 }
 const plainHtml = (html) => { const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html'); return plain(doc.body).innerHTML; };
+// Bold, italic and the rest show as pressed when the text under the cursor has them.
+const wired = new Set(), STATES = ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList'];
+document.addEventListener('selectionchange', () => {
+  const at = getSelection().anchorNode;
+  for (const w of wired) {
+    if (!w.editor.isConnected) { wired.delete(w); continue; }
+    if (!at || !w.editor.contains(at)) continue;
+    STATES.forEach((c) => { const b = w.box.querySelector(`[data-rt="${c}"]`); if (b) b.setAttribute('aria-pressed', document.queryCommandState(c)); });
+  }
+});
 // `box` holds the toolbar; `editor` is the editable area it formats.
 function wire(box, editor, changed) {
   // Pasted text brings the colors of wherever it came from.
   editor.addEventListener('paste', () => setTimeout(() => { plain(editor); changed(); }, 0));
+  wired.add({ box, editor }); 
   box.querySelectorAll('[data-rt]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); run(b.dataset.rt, b, editor, changed); };
@@ -97,7 +140,7 @@ function clean(html) {
       const style = [...el.style].filter((p) => STYLE.test(p) && !/url\(|expression/i.test(el.style.getPropertyValue(p))).map((p) => `${p}: ${el.style.getPropertyValue(p)}`).join('; ');
       for (const a of [...el.attributes]) if (!(ATTR[tag] || []).includes(a.name)) el.removeAttribute(a.name);
       if (tag === 'a' && !/^(https?:|mailto:|tel:)/i.test(el.getAttribute('href') || '')) el.removeAttribute('href');
-      if (tag === 'img' && !/^https:\/\//i.test(el.getAttribute('src') || '')) { el.remove(); continue; }
+      if (tag === 'img' && !/^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(el.getAttribute('src') || '')) { el.remove(); continue; }
       if (style) el.setAttribute('style', style);
     }
   };

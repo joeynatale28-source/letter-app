@@ -126,7 +126,7 @@ R.labelsSec = () => {
 };
 const labelFields = (name, skip) => {
   const parts = String(name || '').split('/'), leaf = parts.pop(), parent = parts.join('/');
-  return `<div class="field"><label for="lb-n">Name</label><input class="inp" id="lb-n" maxlength="90" value="${esc(leaf)}" autocomplete="off"></div><div class="field"><label for="lb-p">Inside</label><select class="inp" id="lb-p"><option value="">Nothing (top level)</option>${userNames().filter((n) => !skip || (lkey(n) !== lkey(skip) && !lkey(n).startsWith(lkey(skip) + '/'))).map((n) => `<option ${n === parent ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
+  return `<div class="field"><label for="lb-n">Name</label><input class="inp" id="lb-n" data-require maxlength="90" value="${esc(leaf)}" autocomplete="off"></div><div class="field"><label for="lb-p">Inside</label><select class="inp" id="lb-p"><option value="">Nothing (top level)</option>${userNames().filter((n) => !skip || (lkey(n) !== lkey(skip) && !lkey(n).startsWith(lkey(skip) + '/'))).map((n) => `<option ${n === parent ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
 };
 const fullName = (d) => { const leaf = d.querySelector('#lb-n').value.trim().replace(/\//g, '-'), parent = d.querySelector('#lb-p').value; return leaf ? (parent ? parent + '/' : '') + leaf : ''; };
 async function renameLabel(from, to) {
@@ -162,7 +162,7 @@ function insertTemplate(t) {
 }
 function editTemplate(t, done) {
   const tmp = document.createElement('div'); tmp.innerHTML = R.rich.clean(t.html || ''); const text = t.plain != null ? t.plain : [...tmp.childNodes].map((n) => n.textContent).join('\n');
-  form(t.id ? 'Edit template' : 'New template', `<div class="field"><label for="tp-n">Name</label><input class="inp" id="tp-n" maxlength="60" value="${esc(t.name || '')}" autocomplete="off"></div><div class="field"><label for="tp-s">Subject (optional)</label><input class="inp" id="tp-s" maxlength="200" value="${esc(t.subject || '')}" autocomplete="off"></div><div class="field"><label for="tp-b">Message</label><textarea class="inp" id="tp-b" rows="8">${esc(text)}</textarea></div>`, 'Save template', async (d) => {
+  form(t.id ? 'Edit template' : 'New template', `<div class="field"><label for="tp-n">Name</label><input class="inp" id="tp-n" data-require maxlength="60" value="${esc(t.name || '')}" autocomplete="off"></div><div class="field"><label for="tp-s">Subject (optional)</label><input class="inp" id="tp-s" maxlength="200" value="${esc(t.subject || '')}" autocomplete="off"></div><div class="field"><label for="tp-b">Message</label><textarea class="inp" id="tp-b" data-require rows="8">${esc(text)}</textarea></div>`, 'Save template', async (d) => {
     const name = d.querySelector('#tp-n').value.trim(), body = d.querySelector('#tp-b').value;
     if (!name || !body.trim()) { toast('Give it a name and a message'); return false; }
     // An unchanged message keeps its formatting.
@@ -175,13 +175,18 @@ function templateMenu(at) {
   const el = sheet(); if (!el) return;
   openMenu(at, [{ head: 'Insert a template' }, ...(templates().length ? templates().map((t) => ({ label: t.name, icon: 'file', run: () => insertTemplate(t) })) : [{ label: 'No templates yet', disabled: true }]), { sep: 1 },
     { label: 'Save this message as a template…', icon: 'plus', run: () => { const c = el.querySelector('.cs-body').cloneNode(true); c.querySelectorAll('.sig').forEach((x) => x.remove()); const html = R.rich.clean(c.innerHTML); if (!html) return toast('Write something first'); editTemplate({ html, subject: el.querySelector('#cs-subj').value, name: '' }); } },
-    { label: 'Manage templates', icon: 'sliders', run: () => R.openSettings('writing') }], { keepFocus: true });
+    { label: 'Manage templates', icon: 'sliders', run: () => { const min = el.querySelector('[data-cs="min"]'); if (min && !el.classList.contains('min')) min.click(); R.openSettings('writing'); } }], { keepFocus: true });
 }
 
 // ---------- AI: only when you switch it on, and only when you press the button ----------
 const aiOn = (k) => !!(S.cfg.ai && S.cfg.ai[k]);
 const aiOff = (name) => toast(`Turn on “${name}” in Settings → AI access first.`, () => R.openSettings('ai'), { undoLabel: 'Open Settings', ms: 8000 });
 const SUMS = new Map();
+const noKey = () => !!(S.config && S.config.ai === false);
+const WHY = 'Letter’s AI isn’t set up yet: the server secret ANTHROPIC_API_KEY is missing.';
+// The AI buttons exist only while their switch is on (Settings → AI access → AI inside Letter).
+R.aiButton = () => (aiOn('summarize') ? `<button class="chip ai-btn" data-x="ai-sum" ${noKey() ? `disabled title="${WHY}"` : ''}>${ic('sparkle', 'xs')}Summarize${noKey() ? ' (not set up)' : ''}</button>` : '');
+R.aiCompose = () => (aiOn('write') ? `<button type="button" class="icon-btn sm" data-x="ai-compose" aria-haspopup="menu" aria-label="Write with AI" ${noKey() ? `disabled title="${WHY}"` : 'data-tip="Write with AI"'}>${ic('sparkle', 'sm')}</button>` : '');
 R.aiSummary = (key) => { const s = SUMS.get(key); return s ? `<div class="ai-sum" role="status"><div class="ai-sum-h">${ic('sparkle', 'sm')}<b>Summary</b><span class="sp"></span><button class="icon-btn sm" data-x="ai-sum-x" data-k="${esc(key)}" aria-label="Hide summary">${ic('x', 'xs')}</button></div><div class="ai-sum-b">${s.busy ? '<span class="spin sm"></span> Reading the conversation…' : esc(s.text)}</div></div>` : ''; };
 const paintSum = (key) => { const box = $('#content .rd-ai'); if (box && R.MAIL.open && R.MAIL.open.key === key) box.innerHTML = R.aiSummary(key); };
 async function summarize() {
@@ -218,14 +223,14 @@ function aiMenu(at) {
 function aiExtra() {
   const row = (k, b, s) => `<div class="set-row"><div class="k"><b>${b}</b><span>${s}</span></div>${toggle('ai-pref', aiOn(k), b, `data-k="${k}"`)}</div>`;
   return `<div class="set-group"><div class="set-group-title">AI inside Letter</div>${row('summarize', 'Summarize conversations', 'Adds a summary at the top of a conversation when you press Summarize.')}${row('write', 'Draft and rewrite', 'The sparkle button in a new message or reply.')}
-    <div class="set-row"><div class="k"><span>Both are off until you turn them on. When you press a button, that conversation or your text goes to Anthropic (Claude). It needs the server secret <code>ANTHROPIC_API_KEY</code>.</span></div></div></div>`;
+    <div class="set-row"><div class="k"><span>This is separate from the assistants you connect above, such as Claude or Muse: those work in their own apps. Both buttons stay hidden until you turn them on. When you press a button, that conversation or your text goes to Anthropic (Claude). It needs the server secret <code>ANTHROPIC_API_KEY</code>.</span></div></div></div>`;
 }
 
 // ---------- Writing & alerts: notifications, templates, saved searches, away reply ----------
 const notifyOn = (id) => !!(S.cfg.notify && S.cfg.notify[id]);
 const searches = () => S.cfg.savedSearches || [];
 R.savedSearches = searches;
-R.saveSearch = (text) => form('Save this search', `<div class="field"><label for="ss-n">Name</label><input class="inp" id="ss-n" maxlength="40" value="${esc(text)}" autocomplete="off"></div>`, 'Save', async (d) => {
+R.saveSearch = (text) => form('Save this search', `<div class="field"><label for="ss-n">Name</label><input class="inp" id="ss-n" data-require maxlength="40" value="${esc(text)}" autocomplete="off"></div>`, 'Save', async (d) => {
   const name = d.querySelector('#ss-n').value.trim() || text;
   await save('savedSearches', [...searches().filter((x) => x.q !== text), { name, q: text }]); toast('Search saved. It’s in the search box menu.');
 });
@@ -282,7 +287,7 @@ document.addEventListener('click', async (e) => {
     'tpl-edit': () => editTemplate(templates().find((t) => t.id === b.dataset.id) || {}),
     'tpl-del': () => { const before = templates(); save('templates', before.filter((t) => t.id !== b.dataset.id)); redraw(); toast('Template deleted', () => { save('templates', before); redraw(); }); },
     'ss-del': () => { save('savedSearches', searches().filter((_, i) => i !== Number(b.dataset.i))); redraw(); },
-    'ai-pref': () => { const k = b.dataset.k; save('ai', { ...(S.cfg.ai || {}), [k]: !aiOn(k) }); redraw(); },
+    'ai-pref': () => { const k = b.dataset.k; save('ai', { ...(S.cfg.ai || {}), [k]: !aiOn(k) }); redraw(); if (R.paintMail && R.route.name === 'mail') R.paintMail(); },
     notify: async () => {
       const id = b.dataset.id, on = !notifyOn(id);
       if (on) { if (typeof Notification === 'undefined') return toast('This browser doesn’t support notifications.'); if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') return toast('Notifications are blocked for Letter in this browser.'); since = new Date().toISOString(); }
@@ -291,7 +296,7 @@ document.addEventListener('click', async (e) => {
     'export-mail': () => exportMail($('#ex-acct').value || null),
     'export-settings': exportSettings,
     'label-show': () => { const l = S.labels.find((y) => y.id === b.dataset.id); R.closeSettings && R.closeSettings(); R.showMail({ folder: 'all', account: null, label: l.id, q: '' }); },
-    'label-color': () => openMenu(b, COLORS.map(([c, l]) => ({ label: l, dot: c, run: async () => { await save('labelColors', { ...(S.cfg.labelColors || {}), [lkey(n)]: c }); R.tintLabels(); R.renderSide(); redraw(); if (R.paintMail && R.route.name === 'mail') R.paintMail(); } }))),
+    'label-color': () => openMenu(b, COLORS.map(([c, l]) => ({ label: l, dot: c, check: ((S.cfg.labelColors || {})[lkey(n)] || (S.labels.find((y) => lkey(y.name) === lkey(n)) || {}).color || '').toLowerCase() === c, run: async () => { await save('labelColors', { ...(S.cfg.labelColors || {}), [lkey(n)]: c }); R.tintLabels(); R.renderSide(); redraw(); if (R.paintMail && R.route.name === 'mail') R.paintMail(); } })), { left: true }),
     'label-rename': () => form('Rename label', labelFields(n, n), 'Save', (d) => { const to = fullName(d); if (!to) return false; if (to !== n) { if (lkey(to) !== lkey(n) && userNames().some((y) => lkey(y) === lkey(to))) { toast('You already have a label with that name'); return false; } renameLabel(n, to); } }),
     'label-delete': () => confirmDialog({ title: `Delete “${n}”?`, ok: 'Delete label', text: 'The label is removed in Gmail or Outlook too. Your emails stay; they only lose the label.', run: async () => {
       try { for (const l of S.labels.filter((y) => y.kind === 'user' && lkey(y.name) === lkey(n))) await R.mailApi('edit_label', { label_id: l.id, delete: true }); toast('Label deleted'); }

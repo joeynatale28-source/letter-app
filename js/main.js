@@ -91,7 +91,8 @@ function renderToolbar(title, actions = '', opts = {}) {
   let t = 0;
   const onQ = opts.onSearch || ((v) => R.search && R.search(v));
   const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : 240); };
-  qi.oninput = () => { setQ(qi.value); if (opts.popup && qi.value) openPop(qi, setQ); else closePop(); };
+  // The suggestions step aside as you type, so the results can be seen filtering.
+  qi.oninput = () => { setQ(qi.value); if (opts.popup && !qi.value) openPop(qi, setQ); else closePop(); };
   qi.addEventListener('search', () => { if (!qi.value) { setQ('', true); closePop(); } });
   if (opts.popup) { qi.onfocus = () => openPop(qi, setQ); qi.onclick = () => openPop(qi, setQ); qi.onblur = () => setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }
   qi.onkeydown = (e) => {
@@ -104,7 +105,7 @@ function renderToolbar(title, actions = '', opts = {}) {
   };
   // Clearing shows the real list at once, and leaves the filter popup shut.
   qx.onclick = (e) => { e.preventDefault(); qi.value = ''; setQ('', true); clearTimeout(t); onQ(''); closePop(); qi.blur(); };
-  if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
+  if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); closePop(); }
 }
 // ---------- Search popup: recent searches, one-tap filters, operator hints ----------
 const RECENT = 'letter.recent';
@@ -181,7 +182,13 @@ const closedSecs = () => { try { return JSON.parse(localStorage.getItem(SEC_KEY)
 function toggleSec(k) { const c = closedSecs(); const i = c.indexOf(k); i > -1 ? c.splice(i, 1) : c.push(k); try { localStorage.setItem(SEC_KEY, JSON.stringify(c)); } catch (e) {} renderSide(); }
 let labelsAll = false;
 const FOLDERS = R.FOLDERS;
-R.accInitial = (a) => (String(a.label || a.display_name || a.email || '?').replace(/[^\p{L}\p{N}]/gu, '')[0] || '?').toUpperCase();
+R.accInitial = (a) => {
+  const key = (x) => (String(x.label || x.display_name || x.email || '?').replace(/[^\p{L}\p{N}]/gu, '') || '?').toUpperCase(), k = key(a);
+  const same = (S.accounts || []).map(key).filter((o) => o !== k && o[0] === k[0]);
+  if (!same.length) return k[0];
+  let i = 1; while (i < k.length - 1 && same.every((o) => o[i] === k[i])) i++;   // the first letter that tells them apart
+  return k[0] + (k[i] || '');
+};
 R.accName = (a) => a.label && a.label !== S.me.name ? a.label : a.email;
 // How an account is named wherever mail is tied to it: its provider and full address.
 R.accFull = (a) => `${a.provider === 'gmail' ? 'Gmail' : 'Outlook'} (${a.email})`;
@@ -209,8 +216,8 @@ function renderSide() {
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
   const showCount = S.cfg.unreadCount !== 'hide';
-  // One rule for counts: unread mail, on Inbox, Trash and each account. Nothing else carries a number.
-  const WHAT = { inbox: 'unread', trash: 'unread' };
+  // One rule for counts: unread mail on Inbox, Trash and each account, and how many drafts are waiting. Nothing else.
+  const WHAT = { inbox: 'unread', trash: 'unread', drafts: 'saved' };
   const sideRow = (attrs, icon, label, on, extra = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
@@ -247,10 +254,11 @@ function renderSide() {
     : `<div class="create-pill"><button class="create-main" data-act="compose" title="Compose (c)" aria-label="Compose">${dlIcon('plus', 20)}<span class="create-label">Compose</span></button></div>`;
   const who = S.me.name || S.me.email || '';
   const initials = who.trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase()).slice(0, 2).join('') || '?';
-  // Apps are switched from the open sidebar only. Collapsed to icons, the logo just goes home.
+  // Apps are switched from the open sidebar only. Collapsed, the chevrons open the sidebar first, then the menu.
   const shut = rail || tabletRail.matches;
   const brandInner = `${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span>`;
-  const brand = shut ? `<button type="button" class="brand-home" data-act="account" data-id="" aria-label="Letter home" title="Letter home">${brandInner}</button>`
+  const brand = rail && !tabletRail.matches ? `<button type="button" class="brand-home app-switch" data-act="rail-apps" title="Switch app" aria-label="Expand sidebar and switch app">${brandInner}<span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>`
+    : shut ? `<button type="button" class="brand-home" data-act="account" data-id="" aria-label="Letter home" title="Letter home">${brandInner}</button>`
     : `<button type="button" class="brand-home app-switch" data-act="apps" title="Switch app" aria-label="Letter, switch app" aria-haspopup="menu" aria-expanded="false">${brandInner}<span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>`;
   const html = `<div class="side-top">
       <div class="brand-row">
@@ -262,7 +270,7 @@ function renderSide() {
     <nav class="side-scroll" aria-label="Mailboxes">
       <div class="side-nav">${FOLDERS.map(nav).join('')}${sideRow('data-go="contacts"', 'contact', 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
       ${section('accounts', 'Accounts', 'add-account', 'Add account', S.accounts.map(acctRow).join(''))}
-      ${rail ? '' : section('labels', 'Labels', 'add-label', 'Add label', labels)}
+      ${section('labels', 'Labels', 'add-label', 'Add label', labels)}
     </nav>
     <div class="side-bottom">
       ${rail ? `<button class="side-row sidebar-expand" data-act="rail" data-v="0" title="Expand sidebar" aria-label="Expand sidebar">${dlIcon('expand', 18)}<span class="rail-hide">Expand sidebar</span></button>` : ''}
@@ -290,7 +298,7 @@ function renderSide() {
 function newLabelDialog() {
   const M = R.MAIL || {};
   openDialog({ title: 'Add label',
-    body: `<div class="field"><label for="al-n">Name</label><input class="inp" id="al-n" maxlength="100" autocomplete="off"></div><div class="field"><span class="lab">Create in</span>${S.accounts.map((a) => `<label class="check-line"><input type="checkbox" data-a="${a.id}" ${!M.account || M.account === a.id ? 'checked' : ''}><span>${esc(a.email)}<small>${a.provider === 'gmail' ? 'Gmail label' : 'Outlook category'}</small></span></label>`).join('')}</div>`,
+    body: `<div class="field"><label for="al-n">Name</label><input class="inp" id="al-n" data-require maxlength="100" autocomplete="off"></div><div class="field"><span class="lab">Create in</span>${S.accounts.map((a) => `<label class="check-line"><input type="checkbox" data-a="${a.id}" ${!M.account || M.account === a.id ? 'checked' : ''}><span>${esc(a.email)}<small>${a.provider === 'gmail' ? 'Gmail label' : 'Outlook category'}</small></span></label>`).join('')}</div>`,
     foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Add label</button>',
     onMount: (dl, close) => {
       const inp = dl.querySelector('#al-n'), ok = dl.querySelector('[data-ok]'); setTimeout(() => inp.focus(), 30);
@@ -324,6 +332,7 @@ const ACT = {
   },
   side: () => (drawerOpen() ? closeDrawer() : openDrawer()),
   rail: (b) => setRail(b.dataset.v === '1'),
+  'rail-apps': () => { setRail(false); setTimeout(() => { const s = $('#sidebar .app-switch[data-act="apps"]'); if (s) s.click(); }, 60); },
   settings: (b) => { closeDrawer(); R.openSettings((b && b.dataset.sec) || 'general'); },
   account: (b) => { closeDrawer(); R.showMail({ folder: R.route.name === 'mail' && !(R.MAIL || {}).label && !(R.MAIL || {}).q ? (R.MAIL || {}).folder || 'inbox' : 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
   folder: (b) => { closeDrawer(); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },

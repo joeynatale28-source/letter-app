@@ -11,7 +11,7 @@ const ACCT_COLS = 'id,user_id,provider,email,status,sync_state,scopes,display_na
 const MAX_TOTAL = 25 * 1024 * 1024
 const enc = new TextEncoder()
 
-export type Att = { name: string; mime: string; bytes: Uint8Array }
+export type Att = { name: string; mime: string; bytes: Uint8Array; cid?: string }
 export type Outgoing = {
   account_id: string; mode?: 'new' | 'reply' | 'reply_all' | 'forward'; ref_message_id?: string | null
   to: Addr[]; cc?: Addr[]; bcc?: Addr[]; subject: string; html: string; text?: string
@@ -36,6 +36,14 @@ export function htmlToText(html: string) {
   return String(html || '').replace(/<(br|\/p|\/div|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<li[^>]*>/gi, '• ').replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n{3,}/g, '\n\n').trim()
 }
+// Swaps each embedded picture for a reference to an attached copy.
+export function inlinePictures(html: string, out: Att[]) {
+  return html.replace(/(<img\b[^>]*?\ssrc=")data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)"/gi, (_all, head, type, data) => {
+    const cid = `pic${out.length + 1}.${crypto.randomUUID().slice(0, 8)}@letter`
+    out.push({ name: `picture-${out.length + 1}.${type === 'jpeg' ? 'jpg' : type}`, mime: 'image/' + type.toLowerCase(), bytes: Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), cid })
+    return `${head}cid:${cid}"`
+  })
+}
 export function buildMime(o: { from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; text: string; inReplyTo?: string | null; references?: string | null; atts: Att[]; auto?: boolean }) {
   const alt = 'alt_' + crypto.randomUUID().replace(/-/g, ''), mix = 'mix_' + crypto.randomUUID().replace(/-/g, '')
   const domain = (o.from.email.split('@')[1] || 'letter.local').replace(/[^a-z0-9.-]/gi, '')
@@ -58,11 +66,19 @@ export function buildMime(o: { from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[]; 
     `--${alt}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap76(b64(enc.encode(o.html))),
     `--${alt}--`, '',
   ].join('\r\n')
+  // Pictures placed in the text travel with the message (multipart/related), since mail apps don't show data: addresses.
+  const inline = o.atts.filter((a) => a.cid), files = o.atts.filter((a) => !a.cid)
+  const rel = 'rel_' + crypto.randomUUID().replace(/-/g, '')
+  const main = !inline.length ? altPart : [
+    `Content-Type: multipart/related; boundary="${rel}"`, '', `--${rel}`, altPart,
+    ...inline.map((a) => [`--${rel}`, `Content-Type: ${a.mime}; name="${a.name}"`, `Content-ID: <${a.cid}>`, `Content-Disposition: inline; filename="${a.name}"`, 'Content-Transfer-Encoding: base64', '', wrap76(b64(a.bytes))].join('\r\n')),
+    `--${rel}--`, '',
+  ].join('\r\n')
   let body: string
-  if (!o.atts.length) body = H.join('\r\n') + '\r\n' + altPart
+  if (!files.length) body = H.join('\r\n') + '\r\n' + main
   else {
-    const parts = o.atts.map((a) => [`--${mix}`, `Content-Type: ${a.mime || 'application/octet-stream'}; name="${encWord(a.name)}"`, `Content-Disposition: attachment; ${fileName(a.name)}`, 'Content-Transfer-Encoding: base64', '', wrap76(b64(a.bytes))].join('\r\n'))
-    body = H.join('\r\n') + `\r\nContent-Type: multipart/mixed; boundary="${mix}"\r\n\r\n--${mix}\r\n` + altPart + '\r\n' + parts.join('\r\n') + `\r\n--${mix}--\r\n`
+    const parts = files.map((a) => [`--${mix}`, `Content-Type: ${a.mime || 'application/octet-stream'}; name="${encWord(a.name)}"`, `Content-Disposition: attachment; ${fileName(a.name)}`, 'Content-Transfer-Encoding: base64', '', wrap76(b64(a.bytes))].join('\r\n'))
+    body = H.join('\r\n') + `\r\nContent-Type: multipart/mixed; boundary="${mix}"\r\n\r\n--${mix}\r\n` + main + '\r\n' + parts.join('\r\n') + `\r\n--${mix}--\r\n`
   }
   return enc.encode(body)
 }
@@ -101,7 +117,7 @@ export async function loadAttachments(db: SupabaseClient, uid: string, list: any
 // ---------- Outlook upload session for files over 3 MB ----------
 async function graphAttach(token: string, msgId: string, a: Att) {
   if (a.bytes.length <= 3 * 1024 * 1024) {
-    return P.graphSend(token, 'POST', `/me/messages/${msgId}/attachments`, { '@odata.type': '#microsoft.graph.fileAttachment', name: a.name, contentType: a.mime, contentBytes: b64(a.bytes) })
+    return P.graphSend(token, 'POST', `/me/messages/${msgId}/attachments`, { '@odata.type': '#microsoft.graph.fileAttachment', name: a.name, contentType: a.mime, contentBytes: b64(a.bytes), ...(a.cid ? { isInline: true, contentId: a.cid } : {}) })
   }
   const s = await P.graphSend(token, 'POST', `/me/messages/${msgId}/attachments/createUploadSession`, { AttachmentItem: { attachmentType: 'file', name: a.name, size: a.bytes.length, contentType: a.mime } })
   const CH = 4 * 1024 * 1024 - (4 * 1024 * 1024) % 327680
@@ -131,9 +147,10 @@ export async function sendMail(db: SupabaseClient, uid: string, o: Outgoing) {
     const { data } = await db.from('mail_messages').select('id,account_id,provider_id,thread_key,internet_id,refs').eq('id', o.ref_message_id).eq('user_id', uid).maybeSingle()
     ref = data
   }
-  const html = String(o.html || '').slice(0, 5_000_000), text = clip(o.text || htmlToText(html), 2_000_000)
+  const pics: Att[] = []
+  const html = inlinePictures(String(o.html || '').slice(0, 5_000_000), pics), text = clip(o.text || htmlToText(html), 2_000_000)
   const subject = clip(o.subject || '', 900)
-  const atts = await loadAttachments(db, uid, o.attachments || [])
+  const atts = [...await loadAttachments(db, uid, o.attachments || []), ...pics]
   const token = await accessToken(db, a as Account)
   const from = { name: a.display_name || '', email: a.email }
   const mode = o.mode || 'new'

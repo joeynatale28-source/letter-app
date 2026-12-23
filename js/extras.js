@@ -68,7 +68,7 @@ async function loadContacts() {
 R.loadContacts = loadContacts;
 X.addContact = async (email, name) => {
   const e = String(email || '').toLowerCase();
-  openDialog({ title: 'Add to contacts', body: `<div class="field"><label for="ct-n">Name</label><input class="inp" id="ct-n" value="${esc(R.nameFor(e, name) || '')}" placeholder="Name"></div><div class="field"><label for="ct-e">Email</label><input class="inp" id="ct-e" value="${esc(e)}" placeholder="name@example.com"></div>`,
+  openDialog({ title: 'Add to contacts', body: `<div class="field"><label for="ct-n">Name</label><input class="inp" id="ct-n" value="${esc(R.nameFor(e, name) || '')}" placeholder="Name"></div><div class="field"><label for="ct-e">Email</label><input class="inp" id="ct-e" type="email" data-require value="${esc(e)}" placeholder="name@example.com"></div>`,
     foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Save contact</button>',
     onMount: (dl, close) => { dl.querySelector('[data-ok]').onclick = async () => { const n = dl.querySelector('#ct-n').value.trim(), em = dl.querySelector('#ct-e').value.trim().toLowerCase(); if (!/@/.test(em)) return toast('Enter an email address', { err: true });
       try { if (R.P3) await R.D.saveContact({ email: em, custom_name: n || null, ...(name ? { name } : {}) }); close(); await loadContacts(); toast(`${n || em} is in your contacts`, { icon: 'contact' }); R.rerender(); } catch (x) { fail(x, 'Couldn’t save the contact'); } }; } });
@@ -604,7 +604,7 @@ async function contactsView(c) {
     const shown = people.slice(0, CX.limit), rest = companies.slice(0, Math.max(0, CX.limit - shown.length));
     box.innerHTML = (dups.length ? `<div class="grp">Possible duplicates <span>${dups.length}</span></div>${dups.slice(0, 5).map((g) => `<div class="cx-dup"><span class="t"><b>${esc(g[0].name)}</b><span>${esc(g.map((e) => e.x.email).join(', '))}</span></span><button class="btn sm outline" data-cx="dedupe" data-v="${esc(g.map((e) => e.x.email).join(' '))}">Merge</button></div>`).join('')}` : '')
       + (list.length ? group('People', shown, people.length) + group('Companies', rest, companies.length) + (list.length > CX.limit ? `<div class="mx-more"><button class="link" data-cx="more">Show more (${list.length - CX.limit} more)</button></div>` : '')
-        : `<div class="mx-empty">${R.emptyHtml('contact', CX.q || CX.tab !== 'all' ? 'No matches' : 'No contacts yet', CX.q ? 'Try another name or address.' : CX.tab !== 'all' ? 'Open a contact to add it here.' : 'People you email with appear here, with the names their providers send.')}</div>`);
+        : `<div class="mx-empty">${R.emptyHtml('contact', CX.q ? 'No matches' : CX.tab === 'fav' ? 'No favorites yet' : CX.tab === 'vip' ? 'No VIPs yet' : CX.tab !== 'all' ? 'Nobody in this group yet' : 'No contacts yet', CX.q ? 'Try another name or address.' : CX.tab === 'fav' ? 'Open a contact and press the star.' : CX.tab === 'vip' ? 'Open a contact and press VIP.' : CX.tab !== 'all' ? 'Open a contact to add it here.' : 'People you email with appear here, with the names their providers send.')}</div>`);
     c.querySelector('.cx').classList.toggle('open', !!CX.sel);
     detail(every);
   };

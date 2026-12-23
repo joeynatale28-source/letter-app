@@ -165,7 +165,7 @@ textarea.inp { height: auto; padding: 10px 12px; line-height: 1.5; resize: verti
 .app { grid-template-columns: var(--side-w) minmax(0, 1fr); background: var(--bg); }
 :root.side-rail .app { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
 .main { background: var(--bg); }
-.content { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.content { flex: 1; min-height: 0; overflow: hidden; overflow: clip; display: flex; flex-direction: column; }
 
 /* ======================================================================= sidebar */
 
@@ -1135,3 +1135,38 @@ body[data-fs="l"] .mx-scroll > *, body[data-fs="l"] .rd-scroll > *, body[data-fs
 textarea.inp { height: auto; padding: 10px 12px; resize: vertical; width: 100%; }
 .lab-color { cursor: pointer; border: 0; }
 .set-row.vac input[type="date"] { width: 170px; }
+
+/* One row above the list: select all, categories, accounts, check for mail. */
+.mx-head { container-type: inline-size; min-height: 50px; padding: 8px 10px 6px 14px; gap: 6px; flex-wrap: nowrap !important; }
+.mx-head .mx-all { display: flex; align-items: center; justify-content: center; padding: 0; line-height: 0; background: none; margin: 0 4px 0 1px; }
+.mx-head .mx-all.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.mx-head .mx-all:disabled { opacity: .35; }
+.mx-head .mx-tabs { padding: 0; gap: 2px; min-width: 0; }
+.mx-head .mx-tab { height: 32px; padding: 0 9px; gap: 5px; white-space: nowrap; }
+.mx-head .scope { height: 32px; flex: none; }
+.mx-head .scope .scope-t { max-width: 130px; }
+.mx-head .tb-sync { width: 32px; height: 32px; flex: none; }
+@container (max-width: 520px) { .mx-head .scope .stack { display: none; } .mx-head .scope { padding: 0 8px 0 12px; gap: 5px; } .mx-head .mx-tabs button { padding-left: 8px; padding-right: 8px; } }
+@container (max-width: 420px) { .mx-head .scope .scope-t { display: none !important; } .mx-head .scope .stack { display: inline-flex; } }
+@media (min-width: 1101px) { .mx { grid-template-columns: clamp(480px, 46%, 720px) minmax(0, 1fr); } }
+/* The selection bar floats at the foot of the list, so nothing above moves and the categories stay. */
+.mx-bulkbox { position: absolute; left: 8px; right: 8px; bottom: 10px; z-index: 6; }
+.mx-bulkbox:empty { display: none; }
+.mx-bulk { margin: 0; height: 44px; padding: 0 8px 0 12px; box-shadow: var(--shadow-md, var(--shadow-sm)), inset 0 0 0 1px var(--line2); }
+.mx-bulk .n { margin: 0 6px 0 0; white-space: nowrap; }
+.mx.picking .mx-scroll { padding-bottom: 66px; }
+/* Messages at the bottom corner, away from the list and whatever you're writing. */
+.toast-wrap, body:has(#layer:not(:empty)) .toast-wrap { left: auto; right: 20px; transform: none; justify-items: end; }
+body:has(.cs:not(.min)) .toast-wrap { right: auto; left: 20px; justify-items: start; }
+/* Reply and Forward stay in reach while you read. */
+.rd-reply { position: sticky; bottom: 0; z-index: 4; background: linear-gradient(to top, var(--bg) 70%, transparent); padding: 14px 0 16px 48px; }
+.rd-scroll { padding-bottom: 0; }
+/* The "/" hint sits by the words it belongs to. */
+.lx .tb-search { position: relative; }
+.lx .tb-search kbd { position: absolute; left: 124px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.lx .tb-search:focus-within kbd { display: none; }
+.rt-b[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.btn:disabled, button.chip:disabled { opacity: .45; cursor: default; pointer-events: auto; }
+#sidebar .profile-email { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+#sidebar .profile-row br { display: none; }
+#sidebar .profile-name { display: block; }

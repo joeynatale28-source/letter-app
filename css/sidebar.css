@@ -322,9 +322,9 @@ body.reduce-motion .create-main:active { transform: none !important; }
 /* Collapsed to icons: unread badges, and a coloured initial that tells two accounts of one provider apart. */
 #sidebar .rail-badge, #sidebar .rail-mark { display: none; }
 #sidebar.rail .side-row, #sidebar.rail .cal-row, #sidebar.rail .cal-check { position: relative; overflow: visible; }
-#sidebar.rail .rail-badge { display: block; position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 9.5px/15px inherit; font-family: inherit; text-align: center; z-index: 2; }
-#sidebar.rail .cal-check .rail-badge { top: -9px; right: -12px; }
-#sidebar.rail .rail-mark { display: block; position: absolute; right: -8px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--c); color: #fff; font: 700 8.5px/14px inherit; font-family: inherit; font-style: normal; text-align: center; box-shadow: 0 0 0 1.5px var(--bg-sidebar); }
+#sidebar.rail .rail-badge { display: block; position: absolute; top: -3px; right: -5px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 9.5px/15px inherit; font-family: inherit; text-align: center; z-index: 2; }
+#sidebar.rail .cal-check .rail-badge { top: -9px; right: -13px; }
+#sidebar.rail .rail-mark { display: block; position: absolute; right: -11px; bottom: -8px; min-width: 14px; padding: 0 2px; height: 14px; border-radius: 7px; background: var(--c); color: #fff; font: 700 8.5px/14px inherit; font-family: inherit; font-style: normal; text-align: center; box-shadow: 0 0 0 1.5px var(--bg-sidebar); }
 @media (min-width: 640px) and (max-width: 899px) {
   #sidebar .rail-badge { display: block; position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; }
   #sidebar .rail-mark { display: block; position: absolute; right: -8px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--c); color: #fff; font-size: 8.5px; font-weight: 700; font-style: normal; line-height: 14px; text-align: center; }
@@ -332,4 +332,12 @@ body.reduce-motion .create-main:active { transform: none !important; }
 }
 .rail-tip { position: fixed; z-index: 2000; max-width: 280px; padding: 6px 10px; border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line2); font-size: 12.5px; font-weight: 500; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #sidebar.rail .cal-list { gap: 8px; }
+#sidebar.rail .cal-list { border-top: 1px solid var(--line); margin: 8px 10px 0; padding-top: 8px; align-items: center; }
+#sidebar.rail .cal-list:empty { display: none; }
 #sidebar.rail .cal-row.acct { height: 40px !important; min-height: 40px !important; flex: none; }
+/* collapsed: rows sit closer so mailboxes, accounts and labels are all on screen */
+#sidebar.rail .side-nav { gap: 2px; }
+#sidebar.rail .side-row { min-height: 36px; height: 36px; flex: none; }
+#sidebar.rail .cal-list { gap: 6px; }
+#sidebar.rail .cal-row:not(.acct) { height: 24px !important; min-height: 24px !important; padding: 0; flex: none; }
+#sidebar.rail .cal-row:not(.acct) .cal-check { width: 14px; height: 14px; }

@@ -100,7 +100,7 @@ function build(d, opts) {
       <span class="sep"></span>
       <button type="button" class="icon-btn sm" data-attach data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${ic('clip', 'sm')}</button>
       <button type="button" class="icon-btn sm" data-x="tpl" data-tip="Templates" aria-label="Templates" aria-haspopup="menu">${ic('file', 'sm')}</button>
-      <button type="button" class="icon-btn sm" data-x="ai-compose" data-tip="Write with AI" aria-label="Write with AI" aria-haspopup="menu">${ic('sparkle', 'sm')}</button>
+      ${R.aiCompose ? R.aiCompose() : ''}
       <span class="sp"></span><span class="cs-saved" aria-live="polite"></span>
       <button type="button" class="icon-btn sm" data-cs="discard" data-tip="Discard draft" aria-label="Discard draft">${ic('trash', 'sm')}</button>
     </div>`;
@@ -283,7 +283,14 @@ async function closeSheet(silent) {
   return true;
 }
 R.closeCompose = closeSheet;
-async function discard() {
+// Throwing away something you wrote asks first; an empty draft just closes.
+function discard() {
+  collect();
+  if (isEmpty()) return reallyDiscard();
+  R.confirmDialog({ title: 'Discard this draft?', ok: 'Discard', text: 'What you wrote here is thrown away.', run: reallyDiscard });
+}
+async function reallyDiscard() {
+  if (!CS) return;
   const d = CS.d; const snap = { ...collect() };
   CS.el.remove(); CS.scrim.remove(); CS = null; hideAc();
   try { localStorage.removeItem(LOCAL_KEY); } catch (e) {}
