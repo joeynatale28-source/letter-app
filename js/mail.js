@@ -92,7 +92,15 @@ const D = {
   // Sender checks and logos, and per-account counts, arrive with the database update; before it, Letter carries on without them.
   async p4() { const a = await sb.from('mail_messages').select('auth').limit(1); if (a.error) return false; const b = await sb.from('mail_domains').select('domain').limit(1); return !b.error; },
   async domains() { return q(sb.from('mail_domains').select('domain,official,logo,logo_source,dmarc').limit(2000)); },
-  async counts() { return q(sb.rpc('mail_counts')); },
+  // Everything a count badge can be about, in one small read: the Inbox, unread Spam and Trash, starred and snoozed mail.
+  async countRows() {
+    return q(sb.from('mail_messages').select('id,account_id,thread_key,folder,category,is_read,is_starred,from_email,subject,received_at,snoozed_until')
+      .or(`folder.eq.inbox,and(folder.in.(spam,trash),is_read.eq.false),is_starred.is.true,snoozed_until.gt.${nowIso()}`).order('received_at', { ascending: false }).limit(1000));
+  },
+  async draftAccounts() {
+    const r = await q(R.P3 ? sb.from('mail_drafts').select('account_id').in('status', ['draft', 'scheduled', 'failed']).limit(500) : sb.from('mail_messages').select('account_id').eq('folder', 'drafts').limit(500));
+    return r.map((d) => d.account_id);
+  },
   async accountEmails(id) { const r = await q(sb.rpc('mail_account_emails', { p_account: id })); return r.map((x) => typeof x === 'string' ? x : x.mail_account_emails); },
   async p3() { const { error } = await sb.from('mail_messages').select('id,category,risk,list_unsub').limit(1); if (error) return false; const r = await sb.from('mail_drafts').select('id').limit(1); return !r.error; },
   async letterDrafts() { return q(sb.from('mail_drafts').select('*').in('status', ['draft', 'scheduled', 'failed', 'sending']).order('updated_at', { ascending: false }).limit(200)); },
@@ -160,17 +168,50 @@ R.syncLine = (a) => a.status === 'reauth' ? 'Needs you to sign in again' : !a.la
 const acctOf = (id) => S.accounts.find((a) => a.id === id);
 const provName = (p) => (p === 'gmail' ? 'Gmail' : 'Outlook');
 
-async function loadCounts() {
-  const all = R.P4 ? await R.D.counts().catch(() => null) : null;
-  const per = {};
-  await Promise.all(S.accounts.map(async (x) => {
-    const c = all ? { ...(all[x.id] || {}) } : { inbox: await R.D.unread(x.id).catch(() => 0) };
-    c.drafts = await R.D.drafts(x.id).catch(() => 0);
-    per[x.id] = c;
-  }));
-  S.per = per; sumCounts();
-  S.nextWake = await R.D.nextWake().catch(() => null);
+// Counts are of unread conversations, grouped exactly as the list groups them, so a badge never disagrees with what
+// opening it shows. They are worked out here from one copy of the rows, so a change shows at once with nothing to wait for.
+function countsFrom(rows, draftIds) {
+  const per = {}, at = nowIso();
+  const snoozed = (m) => !!m.snoozed_until && m.snoozed_until > at;
+  for (const a of S.accounts) {
+    const mine = rows.filter((m) => m.account_id === a.id), convs = (f) => groupRows(mine.filter(f));
+    const inbox = convs((m) => m.folder === 'inbox' && !snoozed(m)).filter((t) => t.unread);
+    per[a.id] = {
+      inbox: inbox.length, primary: 0, updates: 0, promotions: 0,
+      spam: convs((m) => m.folder === 'spam').filter((t) => t.unread).length,
+      trash: convs((m) => m.folder === 'trash').filter((t) => t.unread).length,
+      starred: convs((m) => m.is_starred && m.folder !== 'trash' && m.folder !== 'spam').length,
+      snoozed: convs(snoozed).length,
+      drafts: draftIds.filter((id) => id === a.id).length,
+    };
+    for (const t of inbox) per[a.id][catOf(t)]++;
+  }
+  return per;
 }
+let countSeq = 0, draftIds = [];
+function recount() { S.per = countsFrom(S.idx || [], draftIds); sumCounts(); }
+async function loadCounts() {
+  const seq = ++countSeq;
+  const [rows, drafts] = await Promise.all([R.D.countRows().catch(() => null), R.D.draftAccounts().catch(() => null)]);
+  if (seq !== countSeq) return;
+  if (drafts) draftIds = drafts;
+  // A read that failed keeps the counts already shown.
+  if (!rows) return;
+  S.idx = pending(rows);
+  S.nextWake = S.idx.map((m) => m.snoozed_until).filter((x) => x && x > nowIso()).sort()[0] || null;
+  recount();
+  if (R.route.name === 'mail' && !MAIL.loading) paintTabs();
+}
+// Changes on their way to Gmail or Outlook. Rows read meanwhile still show them, so nothing flickers back.
+const PENDING = new Map(), SEEN = new Map();
+function changed(m, change) {
+  const x = { ...m };
+  if ('read' in change) x.is_read = change.read; if ('starred' in change) x.is_starred = change.starred;
+  if (change.move) { x.folder = change.move; if (change.move !== 'spam') x.snoozed_until = null; }
+  if (change.addLabels || change.removeLabels) x.labels = [...new Set([...(x.labels || []).filter((l) => !(change.removeLabels || []).includes(l)), ...(change.addLabels || [])])];
+  return x;
+}
+const pending = (rows) => (PENDING.size ? rows.map((m) => (PENDING.has(m.id) ? PENDING.get(m.id).reduce((x, p) => changed(x, p), m) : m)) : rows);
 // What the sidebar and tabs show: the chosen account only, or every account together.
 function sumCounts() {
   const ids = R.MAIL && R.MAIL.account ? [R.MAIL.account] : S.accounts.map((a) => a.id);
@@ -180,8 +221,11 @@ function sumCounts() {
   S.counts = out;
 }
 R.sumCounts = sumCounts;
+let domainsAt = 0;
 async function loadDomains() {
-  if (!R.P4) return;
+  // Logos are the heaviest read and change rarely: at most every ten minutes.
+  if (!R.P4 || (domainsAt && Date.now() - domainsAt < 600_000 && Object.keys(S.domains || {}).length)) return;
+  domainsAt = Date.now();
   const rows = await R.D.domains().catch(() => []);
   S.domains = Object.fromEntries(rows.map((d) => [d.domain, d]));
 }
@@ -233,7 +277,7 @@ R.search = (text) => {
 };
 
 // ---------- Threads ----------
-function threadsOf(rows) {
+function groupRows(rows) {
   const map = new Map();
   for (const m of rows) {
     const k = m.account_id + '|' + m.thread_key;
@@ -247,7 +291,10 @@ function threadsOf(rows) {
     const who = m.folder === 'sent' ? 'me' : (m.from_name || m.from_email);
     if (who && !t.people.includes(who)) t.people.push(who);
   }
-  let list = groupAlerts([...map.values()]);
+  return groupAlerts([...map.values()]);
+}
+function threadsOf(rows) {
+  let list = groupRows(rows);
   // Mail back from snooze goes to the top of the Inbox, like Gmail
   if (!MAIL.q && MAIL.folder === 'inbox') list.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
   if (MAIL.filter === 'unread') list = list.filter((t) => t.unread);
@@ -496,9 +543,12 @@ function groupOf(iso) {
 }
 function tabsHtml() {
   if (!tabsOn()) return '';
-  const c = R.P4 && MAIL.filter === 'all' ? (S.counts || {}) : (MAIL.catCounts || {});
+  const c = MAIL.filter === 'all' ? (S.counts || {}) : (MAIL.catCounts || {});
   const tab = (k, l, icon) => `<button class="mx-tab ${MAIL.cat === k ? 'on' : ''}" data-m="cat" data-v="${k}" aria-pressed="${MAIL.cat === k}">${ic(icon, 'sm')}${l}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`;
   return `<div class="mx-tabs" role="tablist" aria-label="Category">${tab('primary', 'Primary', 'inbox')}${tab('updates', 'Updates', 'bell')}${tab('promotions', 'Promotions', 'promo')}</div>`;
+}
+function paintTabs() {
+  const box = $('#content .mx-tabsbox'); if (box) setHtml(box, SEL.size ? '' : tabsHtml());
 }
 function paint(listOnly) {
   const c = $('#content'); if (!c || R.route.name !== 'mail') return;
@@ -541,6 +591,7 @@ async function fetchList() {
       rows = [...ds.filter((d) => !MAIL.account || d.account_id === MAIL.account).map((d) => ({ id: 'd:' + d.id, account_id: d.account_id, thread_key: 'draft:' + d.id, folder: 'drafts', labels: [], subject: d.subject, from_name: '', from_email: '', to_addrs: d.to_addrs || [], cc_addrs: d.cc_addrs || [], snippet: strip(d.html), received_at: d.status === 'scheduled' && d.send_at ? d.send_at : d.updated_at, is_read: true, is_starred: false, has_attachments: !!(d.attachments || []).length, _draft: d })), ...rows];
     }
     if (seq !== listSeq) return;
+    if (PENDING.size) rows = pending(rows).filter((m) => !PENDING.has(m.id) || !PENDING.get(m.id).some((p) => p.move) || keepsIn(m));
     MAIL.list = rows; MAIL.threads = threadsOf(rows);
     if (MAIL.open) { const t = MAIL.threads.find((x) => x.key === MAIL.open.key); if (t) MAIL.sel = MAIL.threads.indexOf(t); }
     MAIL.sel = Math.min(MAIL.sel, Math.max(0, MAIL.threads.length - 1));
@@ -813,7 +864,11 @@ async function downloadAtt(id, attId) {
 // Outlook, and puts things back with a clear message if the provider refuses.
 async function modify(ids, change, opts = {}) {
   if (!ids.length) return;
-  const touched = MAIL.list.filter((m) => ids.includes(m.id)).map((m) => ({ ...m }));
+  // The rows as they are now, from wherever Letter has them (an Undo acts on rows that have already left the list).
+  const have = new Map([...SEEN.values(), ...(S.idx || []), ...((MAIL.open && MAIL.open.msgs) || []), ...MAIL.list].map((m) => [m.id, m]));
+  const touched = ids.map((id) => have.get(id)).filter(Boolean).map((m) => ({ ...m }));
+  let finished = () => {};
+  SEEN.clear(); for (const m of touched) SEEN.set(m.id, changed(m, change));
   const apply = (m) => {
     if ('read' in change) m.is_read = change.read; if ('starred' in change) m.is_starred = change.starred; if (change.move) m.folder = change.move;
     if (change.addLabels || change.removeLabels) m.labels = [...new Set([...(m.labels || []).filter((l) => !(change.removeLabels || []).includes(l)), ...(change.addLabels || [])])];
@@ -830,22 +885,34 @@ async function modify(ids, change, opts = {}) {
       if (next && paneOn() && opts.advance !== false) { MAIL.sel = MAIL.threads.indexOf(next); }
     }
   } else MAIL.threads = threadsOf(MAIL.list);
+  // Counts move in the same instant as the list.
+  const known = new Set((S.idx || []).map((m) => m.id));
+  S.idx = (S.idx || []).map((m) => (ids.includes(m.id) ? changed(m, change) : m)).concat(touched.filter((m) => !known.has(m.id)).map((m) => changed(m, change)));
+  countSeq++; recount(); R.renderSide();
   if (MAIL.open) { paint(true); (change.addLabels || change.removeLabels) ? paintReader() : refreshBar(); } else paint();
-  bumpCounts(touched, change);
+  for (const id of ids) PENDING.set(id, [...(PENDING.get(id) || []), change]);
+  // Kept a few seconds past the answer: a read that began before it may still be on its way.
+  const settle = (after) => setTimeout(() => { for (const id of ids) { const left = (PENDING.get(id) || []).filter((p) => p !== change); left.length ? PENDING.set(id, left) : PENDING.delete(id); } }, after);
+  // Say so (with Undo) at once; if the provider refuses, the message below replaces it.
+  if (!opts.quiet && change.move) {
+    const verb = { archive: 'Archived', trash: 'Moved to Trash', inbox: 'Moved to Inbox', spam: 'Marked as spam' }[change.move];
+    const n = new Set(touched.map((m) => m.account_id + '|' + m.thread_key)).size;
+    // Undo puts every message back in the folder it came from, after the move itself has finished.
+    const back = {}; touched.forEach((m) => { if (m.folder !== change.move) (back[m.folder] = back[m.folder] || []).push(m.id); });
+    const done = new Promise((r) => { finished = r; });
+    toast(n > 1 ? `${verb} ${n} conversations` : verb, Object.keys(back).length ? () => done.then(() => Promise.all(Object.entries(back).map(([f, list]) => modify(list, { move: f }, { quiet: true, advance: false })))).then(fetchList) : null);
+  }
   try {
     const r = await R.mailApi('modify', { ids, ...(('read' in change) ? { read: change.read } : {}), ...(('starred' in change) ? { starred: change.starred } : {}), ...(change.move ? { move: change.move } : {}), ...(change.addLabels ? { add_labels: change.addLabels } : {}), ...(change.removeLabels ? { remove_labels: change.removeLabels } : {}) });
     if (r.failed && r.failed.length) {
       const reauth = r.failed.some((f) => f.error === 'reauth');
       toast(reauth ? 'An account needs you to sign in again before Letter can change its mail.' : `${r.failed.length} message${r.failed.length === 1 ? '' : 's'} couldn’t be changed. Letter will re-sync them.`);
       fetchList(); loadCounts().then(R.renderSide);
-    } else if (!opts.quiet && change.move) {
-      const verb = { archive: 'Archived', trash: 'Moved to Trash', inbox: 'Moved to Inbox', spam: 'Marked as spam' }[change.move];
-      const n = new Set(touched.map((m) => m.account_id + '|' + m.thread_key)).size;
-      // Undo puts every message back in the folder it came from
-      const back = {}; touched.forEach((m) => { if (m.folder !== change.move) (back[m.folder] = back[m.folder] || []).push(m.id); });
-      toast(n > 1 ? `${verb} ${n} conversations` : verb, Object.keys(back).length ? () => Promise.all(Object.entries(back).map(([f, list]) => modify(list, { move: f }, { quiet: true, advance: false }))).then(fetchList) : null);
     }
+    settle(r.failed && r.failed.length ? 0 : 4000);
+    finished();
   } catch (e) {
+    settle(0); finished();
     // Put Letter's copy back the way the provider has it.
     fail(e, 'Couldn’t change that in ' + (S.accounts.length > 1 ? 'your mail account' : provName((S.accounts[0] || {}).provider)));
     fetchList(); loadCounts().then(R.renderSide);
@@ -857,18 +924,6 @@ function keepsIn(m) {
   if (f === 'all') return m.folder !== 'trash' && m.folder !== 'spam';
   if (f === 'snoozed') return false;
   return m.folder === f;
-}
-function bumpCounts(before, change) {
-  let d = 0; const per = {};
-  for (const m of before) {
-    const wasUnreadInbox = m.folder === 'inbox' && !m.is_read;
-    const after = { ...m }; if ('read' in change) after.is_read = change.read; if (change.move) after.folder = change.move;
-    const isUnreadInbox = after.folder === 'inbox' && !after.is_read;
-    const k = 'a:' + m.account_id; const delta = (isUnreadInbox ? 1 : 0) - (wasUnreadInbox ? 1 : 0);
-    d += delta; per[k] = (per[k] || 0) + delta;
-  }
-  for (const [k, v] of Object.entries(per)) { const c = (S.per || {})[k.slice(2)]; if (c) c.inbox = Math.max(0, (c.inbox || 0) + v); }
-  sumCounts(); R.renderSide();
 }
 // The preview line: drop a repeat of the subject or the sender at its start (common in notifications)
 function cleanSnip(m, subj) {
@@ -1171,8 +1226,15 @@ R.startLive = () => {
         .subscribe((status) => { if (status === 'SUBSCRIBED') { if (joined) bump(); joined = true; } });
     } catch (e) { chan = null; }
   }
-  // A safety net under Realtime: look again every minute while visible, so the inbox and the sync health are never silently stale.
-  healthT = setInterval(() => { if (document.visibilityState === 'visible' && S.loaded) { R.reloadAccounts().then(() => { if (R.route.name === 'mail' && !MAIL.loading) fetchList(); }).catch(() => {}); } }, 60_000);
+  // A safety net under Realtime. Changes arrive by themselves, so each minute only the accounts' health is read;
+  // the list is read again when Realtime is down, and every five minutes in case something was missed.
+  let beat = 0;
+  healthT = setInterval(() => {
+    if (document.visibilityState !== 'visible' || !S.loaded) return;
+    const full = ++beat % 5 === 0 || !chan || chan.state !== 'joined';
+    R.D.accounts().then((a) => { S.accounts = a; S.acctAt = Date.now(); R.renderSide(); if (R.route.name === 'mail') { if (full && !MAIL.loading) { fetchList(); loadCounts().then(R.renderSide); } else paint(true); } }).catch(() => {});
+    loadDomains();
+  }, 60_000);
   syncT = setInterval(autoSync, 30_000);
   autoSync();
 };

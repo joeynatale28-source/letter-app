@@ -172,6 +172,8 @@ const live = (m) => visibleInbox(m) && !m.is_read;
 Object.assign(R.D, {
   async p4() { return true; },
   async domains() { return DOMAINS; },
+  async countRows() { return rows.map((m) => ({ ...m })); },
+  async draftAccounts() { return drafts.filter((d) => ['draft', 'scheduled', 'failed'].includes(d.status)).map((d) => d.account_id); },
   async counts() {
     return Object.fromEntries(accounts.map((a) => { const x = rows.filter((m) => m.account_id === a.id), n = (f) => x.filter(f).length, cat = (m) => (m.category === 'social' ? 'promotions' : m.category || 'primary');
       return [a.id, { inbox: n(live), primary: n((m) => live(m) && cat(m) === 'primary'), updates: n((m) => live(m) && cat(m) === 'updates'), promotions: n((m) => live(m) && cat(m) === 'promotions'),

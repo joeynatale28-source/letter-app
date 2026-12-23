@@ -114,7 +114,9 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
     if (!a) continue
     let token: string
     try { token = await accessToken(db, a as Account) } catch (e) { list.forEach((r) => failed.push({ id: r.id, error: a.status === 'reauth' ? 'reauth' : String((e as Error).message) })); continue }
-    for (const r of list) {
+    // Six at a time: a large selection finishes quickly without crowding the provider.
+    let next = 0
+    const one = async () => { while (next < list.length) { const r = list[next++]
       try {
         const patch: Record<string, unknown> = {}
         if (a.provider === 'gmail') {
@@ -162,7 +164,8 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
         if (e instanceof ProviderError && e.status === 404) { await db.from('mail_messages').delete().eq('id', r.id); failed.push({ id: r.id, error: 'gone' }); continue }
         failed.push({ id: r.id, error: clip((e as Error).message, 200) })
       }
-    }
+    } }
+    await Promise.all(Array.from({ length: Math.min(6, list.length) }, one))
   }
   return { done, failed }
 }

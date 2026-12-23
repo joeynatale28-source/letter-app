@@ -37,6 +37,41 @@ async function mine(uid: string, idsIn: unknown) {
   if (!data?.length) throw Error('None of those messages are in Letter')
   return data
 }
+// A conversation, counted as the Letter app counts it: one account and thread, and the same automated notice sent
+// again and again is one. `rows` come newest first.
+const AUTOMATED = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|auto[-_.]?reply|notifications?|alerts?|security[\w-]*|renewals?|receipts?)([-_.+@]|$)/i
+function conversations(rows: any[]) {
+  const threads = new Map<string, any>()
+  for (const m of rows) {
+    const k = m.account_id + '|' + m.thread_key
+    let t = threads.get(k)
+    if (!t) { t = { last: m, ids: [] as string[], category: null as string | null, unread: false }; threads.set(k, t) }
+    t.ids.push(m.id); if (m.category && !t.category) t.category = m.category; if (!m.is_read) t.unread = true
+  }
+  const seen = new Map<string, any>(), out: any[] = []
+  for (const t of threads.values()) {
+    const m = t.last, subj = String(m.subject || '').trim().toLowerCase()
+    const k = subj && m.folder !== 'sent' && AUTOMATED.test(m.from_email || '') ? m.account_id + '|' + m.from_email + '|' + subj : null
+    const first = k ? seen.get(k) : null
+    if (!first) { if (k) seen.set(k, t); out.push(t); continue }
+    first.ids.push(...t.ids); first.unread = first.unread || t.unread
+  }
+  // Social mail sits under Promotions, as in the app.
+  for (const t of out) t.category = !t.category ? 'primary' : t.category === 'social' ? 'promotions' : t.category
+  return out
+}
+// Archiving or reading a conversation means all of it, as in the app: acting on one message alone left the rest
+// behind, and the conversation seemed to come back.
+async function wholeConversations(uid: string, rows: any[]) {
+  const folders = [...new Set(rows.map((r) => r.folder))]
+  const { data } = await db.from('mail_messages').select('id,folder,is_read,is_starred,labels,account_id,snoozed_until,thread_key,subject,from_email,category').eq('user_id', uid).in('folder', folders).order('received_at', { ascending: false }).limit(1000)
+  const wanted = new Set(rows.map((r) => r.id)), out = new Map<string, any>(rows.map((r) => [r.id, r]))
+  const byId = new Map((data || []).map((m: any) => [m.id, m]))
+  for (const folder of folders) for (const t of conversations((data || []).filter((m: any) => m.folder === folder))) {
+    if (t.ids.some((i: string) => wanted.has(i))) for (const i of t.ids) out.set(i, byId.get(i))
+  }
+  return [...out.values()].slice(0, 200)
+}
 const textOf = (html: string) => String(html || '').replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n\s*\n\s*\n+/g, '\n\n').trim()
 const esc = (s: string) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c])
 const asHtml = (body: string) => /<\/?(p|div|br|ul|ol|li|b|i|strong|em|a)\b/i.test(body) ? body : body.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
@@ -70,18 +105,22 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     case 'list_accounts': return A.map((x) => ({ id: x.id, provider: x.provider, email: x.email, label: x.label, status: x.status }))
     case 'list_threads': {
       const lim = Math.min(Math.max(Number(a.limit) || 25, 1), 100), f = a.folder || 'inbox', now = new Date().toISOString()
-      let q = db.from('mail_messages').select(LIST).eq('user_id', uid).order('received_at', { ascending: false }).limit(lim * 3)
-      if (f === 'starred') q = q.eq('is_starred', true).neq('folder', 'trash')
+      let q = db.from('mail_messages').select(LIST).eq('user_id', uid).order('received_at', { ascending: false }).limit(1000)
+      if (f === 'starred') q = q.eq('is_starred', true).neq('folder', 'trash').neq('folder', 'spam')
       else if (f === 'snoozed') q = q.gt('snoozed_until', now)
       else { q = q.eq('folder', f); if (f === 'inbox') q = q.or(`snoozed_until.is.null,snoozed_until.lt.${now}`) }
-      if (a.unread_only) q = q.eq('is_read', false)
       if (a.account_id) q = q.eq('account_id', a.account_id)
-      if (a.category) q = q.eq('category', a.category)
       if (a.before) q = q.lt('received_at', String(a.before))
       const { data } = await q
-      const seen = new Set<string>(), out: any[] = []
-      for (const m of data || []) { const k = m.account_id + m.thread_key; if (seen.has(k)) continue; seen.add(k); out.push(m); if (out.length >= lim) break }
-      return { threads: await briefs(uid, out, A), next_before: out.length >= lim ? out[out.length - 1].received_at : null }
+      const cat = a.category === 'social' ? 'promotions' : a.category
+      const all = conversations(data || []).filter((t) => (!cat || t.category === cat) && (!a.unread_only || t.unread))
+      const page = all.slice(0, lim)
+      const out = await briefs(uid, page.map((t) => t.last), A)
+      return {
+        threads: out.map((b: any, i: number) => ({ ...b, category: page[i].category, unread: page[i].unread, message_ids: page[i].ids })),
+        total_conversations: all.length, unread_conversations: all.filter((t) => t.unread).length,
+        next_before: all.length > lim ? page[page.length - 1].last.received_at : null,
+      }
     }
     case 'search_mail': {
       const lim = Math.min(Math.max(Number(a.limit) || 25, 1), 100)
@@ -112,15 +151,15 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     }
     case 'triage_summary': {
       const now = new Date().toISOString()
-      const { data } = await db.from('mail_messages').select(LIST).eq('user_id', uid).eq('folder', 'inbox').or(`snoozed_until.is.null,snoozed_until.lt.${now}`).order('received_at', { ascending: false }).limit(400)
+      const { data } = await db.from('mail_messages').select(LIST).eq('user_id', uid).eq('folder', 'inbox').or(`snoozed_until.is.null,snoozed_until.lt.${now}`).order('received_at', { ascending: false }).limit(1000)
       const own = new Set(A.map((x) => x.email.toLowerCase()))
       const rows = data || []
       const person = (m: any) => (m.category || 'primary') === 'primary' && !/^(no-?reply|notifications?|news|info|hello|team|support|billing|alerts?)[@+.]/i.test(m.from_email)
       const unreadPeople = rows.filter((m) => !m.is_read && person(m) && !m.risk)
       const needsReply = rows.filter((m) => person(m) && !m.risk && (m.to_addrs || []).some((t: any) => own.has(String(t.email).toLowerCase())) && /\?|let me know|can you|could you|please|thoughts|when (are|can)|are you free/i.test(`${m.subject} ${m.snippet}`))
-      const counts: Record<string, number> = {}; for (const m of rows.filter((m) => !m.is_read)) counts[m.category || 'primary'] = (counts[m.category || 'primary'] || 0) + 1
+      const convs = conversations(rows), counts: Record<string, number> = { primary: 0, updates: 0, promotions: 0 }; for (const t of convs.filter((t) => t.unread)) counts[t.category]++
       const events = rows.filter((m) => !m.risk && /\binvit(e|ation)\b|\brsvp\b|\bappointment\b|\breservation\b|\bflight\b|\bitinerary\b|\bmeet(ing)? (on|at)\b|\b(mon|tues|wednes|thurs|fri|satur|sun)day at \d/i.test(`${m.subject} ${m.snippet}`))
-      return { unread_from_people: await briefs(uid, unreadPeople.slice(0, 20), A), likely_needs_reply: await briefs(uid, needsReply.slice(0, 15), A), possible_spam_or_phishing: await briefs(uid, rows.filter((m) => m.risk).slice(0, 15), A), events_detected: await briefs(uid, events.slice(0, 10), A), unread_by_category: counts, inbox_total: rows.length }
+      return { unread_from_people: await briefs(uid, unreadPeople.slice(0, 20), A), likely_needs_reply: await briefs(uid, needsReply.slice(0, 15), A), possible_spam_or_phishing: await briefs(uid, rows.filter((m) => m.risk).slice(0, 15), A), events_detected: await briefs(uid, events.slice(0, 10), A), unread_by_category: counts, inbox_total: convs.length, unread_total: convs.filter((t) => t.unread).length, counted_in: 'conversations' }
     }
     case 'list_labels': { const { data } = await db.from('mail_labels').select('account_id,name,kind').eq('user_id', uid).eq('kind', 'user'); return (data || []).map((l) => ({ account: (A.find((x) => x.id === l.account_id) || {}).email, name: l.name })) }
     case 'list_rules': {
@@ -135,7 +174,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     }
     // ---------- triage ----------
     case 'archive': case 'move_to_inbox': case 'report_spam': {
-      const rows = await mine(uid, a.message_ids)
+      const rows = await wholeConversations(uid, await mine(uid, a.message_ids))
       const move = tool === 'archive' ? 'archive' : tool === 'report_spam' ? 'spam' : 'inbox'
       const r = await internal(uid, { action: 'modify', ids: rows.map((x) => x.id), move })
       await audit(`${r.done.length} message(s)`, `${tool === 'archive' ? 'Archived' : tool === 'report_spam' ? 'Moved to Spam' : 'Moved to Inbox'} ${r.done.length}${r.failed.length ? `, ${r.failed.length} failed` : ''}`, { moves: rows.filter((x) => r.done.includes(x.id)).map((x) => ({ id: x.id, folder: x.folder })) })
@@ -148,7 +187,8 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       return r
     }
     case 'mark_read': case 'star': {
-      const rows = await mine(uid, a.message_ids)
+      const picked = await mine(uid, a.message_ids)
+      const rows = tool === 'mark_read' ? await wholeConversations(uid, picked) : picked
       const key = tool === 'mark_read' ? 'read' : 'starred', val = tool === 'mark_read' ? !!a.read : !!a.starred
       const r = await internal(uid, { action: 'modify', ids: rows.map((x) => x.id), [key]: val })
       await audit(`${r.done.length} message(s)`, `${tool === 'mark_read' ? (val ? 'Marked read' : 'Marked unread') : (val ? 'Starred' : 'Unstarred')} ${r.done.length}`, { flags: rows.filter((x) => r.done.includes(x.id)).map((x) => ({ id: x.id, [key]: tool === 'mark_read' ? x.is_read : x.is_starred })) })
