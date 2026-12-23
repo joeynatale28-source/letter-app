@@ -222,8 +222,7 @@ function renderSide() {
   const initials = who.trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase()).slice(0, 2).join('') || '?';
   const html = `<div class="side-top">
       <div class="brand-row">
-        <button type="button" class="brand-home" data-act="account" data-id="" aria-label="Letter home" title="Letter home">${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span></button>
-        <button type="button" class="app-switch" data-act="apps" title="Switch app" aria-label="Switch app" aria-haspopup="menu" aria-expanded="false">${dlIcon('switch', 16)}</button>
+        <button type="button" class="brand-home app-switch" data-act="apps" title="Switch app" aria-label="Letter, switch app" aria-haspopup="menu" aria-expanded="false">${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span><span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>
         ${rail ? '' : `<button class="icon-btn" id="collapseBtn" data-act="rail" data-v="1" title="Collapse sidebar" aria-label="Collapse sidebar">${dlIcon('collapse', 16)}</button>`}
       </div>
       ${create}
@@ -284,7 +283,7 @@ const APPS = [['letter', 'Letter', ''], ['daylight', 'Daylight', 'https://calend
 const ACT = {
   // The switcher beside the logo: a menu over the page, with the app you're in ticked.
   apps: (b) => {
-    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); } })), { left: true });
+    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); else ACT.account({ dataset: {} }); } })), { left: true });   // your own app's row goes home
     const cur = R.menu.el && R.menu.el.querySelector('[aria-checked="true"]');
     if (cur) { R.menu.el.classList.add('app-menu'); cur.focus({ preventScroll: true }); }
   },

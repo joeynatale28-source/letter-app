@@ -288,11 +288,15 @@ body.reduce-motion .create-main:active { transform: none !important; }
 /* Daylight snaps its calendar list to rows. Here the mailboxes scroll with it, so snapping would jump past them. */
 #sidebar > .side-scroll { scroll-snap-type: none; }
 /* The app switcher beside the logo, and its menu. */
-#sidebar .app-switch { flex: none; display: grid; place-items: center; width: 28px; height: 32px; margin-left: -6px; border-radius: 8px; color: var(--muted); transition: background-color 160ms, color 160ms; }
-#sidebar .app-switch:hover, #sidebar .app-switch[aria-expanded="true"] { background: var(--sidebar-hover); color: var(--text); }
+/* the whole brand block is the app switcher: logo, name, subtitle and chevrons under one highlight */
+#sidebar .brand-home.app-switch { flex: 0 1 auto; }
+#sidebar .brand-home.app-switch:hover, #sidebar .brand-home.app-switch[aria-expanded="true"] { background: var(--sidebar-hover); }
+#sidebar .app-chev { flex: none; display: grid; place-items: center; width: 16px; margin-left: -4px; color: var(--muted); }
+#sidebar .app-switch:hover .app-chev, #sidebar .app-switch[aria-expanded="true"] .app-chev { color: var(--text); }
 #sidebar.rail .brand-row { flex-direction: column; gap: 4px; }
-#sidebar.rail .app-switch { margin: 0; height: 24px; width: 38px; }
-@media (max-width: 899px) and (min-width: 640px) { #sidebar .brand-row { flex-direction: column; gap: 4px; } #sidebar .app-switch { margin: 0; height: 24px; width: 38px; } }
+#sidebar.rail .brand-home.app-switch { flex-direction: column; gap: 4px; }
+#sidebar.rail .app-chev { margin: 0; }
+@media (max-width: 899px) and (min-width: 640px) { #sidebar .brand-row { flex-direction: column; gap: 4px; } #sidebar .brand-home.app-switch { flex-direction: column; gap: 4px; } #sidebar .app-chev { margin: 0; } }
 .menu.app-menu { width: 232px; }
 .menu.app-menu .mi { min-height: 44px; }
 
