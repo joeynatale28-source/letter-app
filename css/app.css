@@ -1380,3 +1380,6 @@ html.side-rail .bs-side { padding: 84px 14px; }
 
 /* A fitted logo paints its whole circle, so nothing sits behind it to show as a pale rim round the edge. */
 .av.pav.logo.full:has(img[src^="data:"]) { background: transparent; }
+/* Accent color (Appearance): room for the ring around the chosen color */
+.settings .accent-sw { padding: 12px 0 8px; }
+.theme-card.on::after { color: var(--on-accent); }

@@ -24,18 +24,21 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700;800&display=swap">
+<script src="js/look.js?v=202612232022"></script>
 <script>
-/* Paint the saved theme before anything shows, so light mode never flashes dark ("system" follows the OS). */
-try { var c = JSON.parse(localStorage.getItem('letter.settings.v1') || '{}'), pref = c.theme || 'system';
+/* Paint the saved theme before anything shows, so light mode never flashes dark ("system" follows the OS).
+   The look shared with Daylight and Shelf (js/look.js) wins over this device's own copy. */
+try { var c = JSON.parse(localStorage.getItem('letter.settings.v1') || '{}'), look = JNLook.boot(), pref = (look && look.mode) || c.theme || 'system';
   var t = pref === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : pref;
   document.documentElement.dataset.theme = t;
   if (t === 'light') { document.querySelector('meta[name="theme-color"]').content = '#FAFAF8'; }
+  JNLook.paint(look ? look.accent : c.accent);
   if (localStorage.getItem('letter.rail') === '1') document.documentElement.classList.add('side-rail');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="css/base.css?v=202612231956">
-<link rel="stylesheet" href="css/app.css?v=202612231956">
-<link rel="stylesheet" href="css/sidebar.css?v=202612231956">
+<link rel="stylesheet" href="css/base.css?v=202612232022">
+<link rel="stylesheet" href="css/app.css?v=202612232022">
+<link rel="stylesheet" href="css/sidebar.css?v=202612232022">
 </head>
 <body>
 <div class="boot" id="boot"><div class="boot-shell" aria-hidden="true"><div class="bs-side"><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i></div><div class="bs-list"><div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div><div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div><div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div><div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div><div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div><div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div><div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div><div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div></div><div class="bs-read"></div></div><span class="sr-only" role="progressbar" aria-label="Loading Letter"></span></div>
@@ -48,21 +51,21 @@ try { var c = JSON.parse(localStorage.getItem('letter.settings.v1') || '{}'), pr
 </div>
 <div id="layer"></div>
 <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-<script src="config.js?v=202612231956"></script>
+<script src="config.js?v=202612232022"></script>
 <script src="vendor/supabase-2.120.0.js"></script>
-<script src="js/core.js?v=202612231956"></script>
-<script src="js/logos.js?v=202612231956"></script>
-<script src="js/rich.js?v=202612231956"></script>
-<script src="js/mail.js?v=202612231956"></script>
-<script src="js/compose.js?v=202612231956"></script>
-<script src="js/extras.js?v=202612231956"></script>
-<script src="js/settings.js?v=202612231956"></script>
-<script src="js/orders.js?v=202612231956"></script>
-<script src="js/more.js?v=202612231956"></script>
+<script src="js/core.js?v=202612232022"></script>
+<script src="js/logos.js?v=202612232022"></script>
+<script src="js/rich.js?v=202612232022"></script>
+<script src="js/mail.js?v=202612232022"></script>
+<script src="js/compose.js?v=202612232022"></script>
+<script src="js/extras.js?v=202612232022"></script>
+<script src="js/settings.js?v=202612232022"></script>
+<script src="js/orders.js?v=202612232022"></script>
+<script src="js/more.js?v=202612232022"></script>
 <script>
 /* Sample data for local screenshots only: localhost with ?demo. Never on the live site. */
-if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]demo(=|&|$)/.test(location.search)) document.write('<script src="js/demo.js?v=202612231956"><\/script>');
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]demo(=|&|$)/.test(location.search)) document.write('<script src="js/demo.js?v=202612232022"><\/script>');
 </script>
-<script src="js/main.js?v=202612231956"></script>
+<script src="js/main.js?v=202612232022"></script>
 </body>
 </html>
