@@ -439,7 +439,7 @@ function entries(list) {
   }
   return [...map.values()].sort((a, b) => nameOf(a.x).localeCompare(nameOf(b.x), undefined, { sensitivity: 'base' }));
 }
-const tick = (email) => { const b = R.brandOf(email); return b && b.verified ? `<span class="vtick" title="Verified sender: ${esc(b.domain)}">${ic('check', 'xs')}</span>` : ''; };
+const tick = (email, name) => { const b = R.brandOf(email, null, name); return b && b.verified ? `<span class="vtick" title="Verified sender: ${esc(b.domain)}">${ic('check', 'xs')}</span>` : ''; };
 async function contactsView(c) {
   R.title = 'Contacts';
   const acct = S.accounts.find((a) => a.id === (R.MAIL && R.MAIL.account));
@@ -457,7 +457,7 @@ async function contactsView(c) {
     const list = entries(CX.auto || CX.q ? match : match.filter((x) => !isAuto(x)));
     const box = c.querySelector('.cx-scroll'); if (!box) return;
     box.removeAttribute('aria-label');
-    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(nameOf(e.x), e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(nameOf(e.x))}</b>${tick(e.x.email)}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` +${e.more.length}` : ''}</span></span></button>`;
+    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(nameOf(e.x), e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(nameOf(e.x))}</b>${tick(e.x.email, nameOf(e.x))}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` +${e.more.length}` : ''}</span></span></button>`;
     const group = (title, xs) => xs.length ? `<div class="grp">${title} <span>${xs.length}</span></div>${xs.map(rowOf).join('')}` : '';
     box.innerHTML = (list.length ? group('People', list.filter((e) => !e.company)) + group('Companies', list.filter((e) => e.company))
       : `<div class="mx-empty">${R.emptyHtml('contact', CX.q ? 'No matches' : 'No contacts yet', CX.q ? 'Try another name or address.' : 'People you email with appear here, with the names their providers send.')}</div>`)
@@ -469,7 +469,7 @@ async function contactsView(c) {
     const box = c.querySelector('.cx-detail'); const x = (S.contacts || []).find((y) => y.email === CX.sel);
     if (!x) { box.innerHTML = `<div class="rd-empty" style="height:100%">${R.emptyHtml('contact', 'Choose a contact', 'See their recent conversations, rename them, or write to them.')}</div>`; return; }
     const nm = x.custom_name || x.name || x.email;
-    box.innerHTML = `<div class="cx-card"><button class="icon-btn rd-back" data-cx="back" aria-label="Back" style="display:none">${ic('chevL')}</button><div class="cx-top">${R.personAv(nm, x.email, 's56')}<div><h2>${esc(nm)}${tick(x.email)}</h2><div class="em">${esc(x.email)}${x.custom_name && x.name && x.name !== x.custom_name ? ` · their name: ${esc(x.name)}` : ''}</div></div></div>
+    box.innerHTML = `<div class="cx-card"><button class="icon-btn rd-back" data-cx="back" aria-label="Back" style="display:none">${ic('chevL')}</button><div class="cx-top">${R.personAv(nm, x.email, 's56')}<div><h2>${esc(nm)}${tick(x.email, nm)}</h2><div class="em">${esc(x.email)}${x.custom_name && x.name && x.name !== x.custom_name ? ` · their name: ${esc(x.name)}` : ''}</div></div></div>
       <div class="cx-acts"><button class="btn primary sm" data-cx="write">${ic('pen', 'sm')}Write</button><button class="btn outline sm" data-cx="rename">${ic('pencil', 'sm')}Rename</button>${R.P3 ? `<button class="btn outline sm" data-cx="merge">${ic('people', 'sm')}Merge with…</button>` : ''}<button class="btn ghost sm" data-cx="search">${ic('search', 'sm')}All mail</button></div>
       <div class="cx-sec">Recent conversations</div><div data-cx-threads>${Array.from({ length: 4 }, () => '<div class="cx-th"><span class="sk sk-line" style="width:70%"></span></div>').join('')}</div></div>`;
     try {

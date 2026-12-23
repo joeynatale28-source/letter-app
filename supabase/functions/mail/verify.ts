@@ -4,7 +4,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import * as P from './providers.ts'
 import { accessToken, type Account } from './sync.ts'
-import { OFFICIAL, orgDomain, lookalike, FREEMAIL_DOMAIN } from './brands.ts'
+import { OFFICIAL, SHOP_SENDERS, orgDomain, lookalike, FREEMAIL_DOMAIN } from './brands.ts'
 
 export type Auth = { dmarc: string; spf: string; dkim: string; domain: string; v?: number; bulk?: boolean; hint?: string | null }
 const VERSION = 3   // bump to read every message's headers again
@@ -60,9 +60,15 @@ async function image(url: string, bimi = false): Promise<string | null> {
   } catch { return null }
 }
 
+const isOfficial = (domain: string) => OFFICIAL.has(orgDomain(domain)) && !FREEMAIL_DOMAIN.test(domain) && !PLATFORM.test(domain)
+// Failed lookups saved before this moment are tried again: there are more places to find a logo now.
+const RETRY_BEFORE = Date.parse('2026-12-23T02:15:00Z')
+// Their home-screen icon is their name written out, unreadable in a circle: the small site icon is used instead.
+const SMALL_ICON_FIRST = new Set(['shutterfly.com'])
+
 export async function lookupDomain(domain: string) {
   const org = orgDomain(domain)
-  const out = { domain, dmarc: null as string | null, bimi: false, official: OFFICIAL.has(org) && !FREEMAIL_DOMAIN.test(domain) && !PLATFORM.test(domain), logo: null as string | null, logo_source: null as string | null }
+  const out = { domain, dmarc: null as string | null, bimi: false, official: isOfficial(domain), logo: null as string | null, logo_source: null as string | null }
   if (!safeHost(domain) || FREEMAIL_DOMAIN.test(domain)) return out      // a person at gmail.com is not Google
   const rec = async (d: string) => (await dnsTxt('_dmarc.' + d)).find((t) => /^v=DMARC1/i.test(t))
   let dm = await rec(domain), sub = false
@@ -77,7 +83,9 @@ export async function lookupDomain(domain: string) {
     if (l) { const img = await image(l, true); if (img) { out.bimi = true; out.logo = img; out.logo_source = 'bimi' } }
   }
   if (!out.logo) {
-    for (const url of [`https://${org}/apple-touch-icon.png`, `https://www.${org}/apple-touch-icon.png`, `https://www.${org}/favicon.ico`, `https://icons.duckduckgo.com/ip3/${org}.ico`]) {
+    const small = `https://www.google.com/s2/favicons?domain=${org}&sz=128`
+    const own = [`https://${org}/apple-touch-icon.png`, `https://www.${org}/apple-touch-icon.png`, `https://www.${org}/favicon.ico`, `https://${org}/favicon.ico`]
+    for (const url of [...(SMALL_ICON_FIRST.has(org) ? [small, ...own] : [...own, small]), `https://icons.duckduckgo.com/ip3/${org}.ico`]) {
       const img = await image(url)
       if (img) { out.logo = img; out.logo_source = 'icon'; break }
     }
@@ -133,14 +141,25 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
   }
   // Domains: only those with mail that passed DMARC.
   let looked = 0
-  let uq = db.from('mail_messages').select('user_id,auth').eq('auth->>dmarc', 'pass').order('received_at', { ascending: false }).limit(1000)
-  if (onlyUser) uq = uq.eq('user_id', onlyUser)
-  const { data: passed } = await uq
   const want = new Map<string, Set<string>>()
-  for (const m of passed || []) { const d = (m.auth as Auth)?.domain; if (d) (want.get(m.user_id) || want.set(m.user_id, new Set()).get(m.user_id)!).add(d) }
+  // Every sender domain, not only the latest thousand messages: page through them all.
+  for (let from = 0; from < 20_000; from += 1000) {
+    let uq = db.from('mail_messages').select('user_id,from_email,auth').eq('auth->>dmarc', 'pass').order('received_at', { ascending: false }).range(from, from + 999)
+    if (onlyUser) uq = uq.eq('user_id', onlyUser)
+    const { data: passed } = await uq
+    for (const m of passed || []) {
+      const set = want.get(m.user_id) || want.set(m.user_id, new Set()).get(m.user_id)!
+      const d = (m.auth as Auth)?.domain; if (d) set.add(d)
+      const shop = SHOP_SENDERS[String(m.from_email || '').toLowerCase()]; if (shop) set.add(shop)
+    }
+    if (!passed || passed.length < 1000) break
+  }
   for (const [uid, set] of want) {
-    const { data: have } = await db.from('mail_domains').select('domain,checked_at').eq('user_id', uid).limit(5000)
-    const fresh = new Set((have || []).filter((d) => Date.now() - new Date(d.checked_at).getTime() < 7 * 864e5).map((d) => d.domain))
+    const { data: have } = await db.from('mail_domains').select('domain,checked_at,official,logo_source').eq('user_id', uid).limit(5000)
+    // The list of known companies can grow between lookups: saved rows follow it at once.
+    const known = (have || []).filter((d) => !d.official && isOfficial(d.domain) && !lookalike(d.domain)).map((d) => d.domain)
+    if (known.length) await db.from('mail_domains').update({ official: true }).eq('user_id', uid).in('domain', known)
+    const fresh = new Set((have || []).filter((d) => { const at = new Date(d.checked_at).getTime(); return Date.now() - at < 7 * 864e5 && (!!d.logo_source || at > RETRY_BEFORE) }).map((d) => d.domain))
     const todo = [...set].filter((d) => !fresh.has(d))
     for (let i = 0; i < todo.length && Date.now() < stop; i += 6) {
       await Promise.all(todo.slice(i, i + 6).map(async (d) => {

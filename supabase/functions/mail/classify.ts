@@ -5,7 +5,7 @@
 //   social     = what providers call social; Letter files social digests under Promotions
 // One sender lands in one place. The only exception is a receipt or notice from a sender who also markets: that
 // message still goes to Updates. Moving a message teaches Letter where that sender belongs.
-import { FREEMAIL_DOMAIN, lookalike, orgDomain } from './brands.ts'
+import { CLAIMS, SHOP_SENDERS, FREEMAIL_DOMAIN, lookalike, orgDomain } from './brands.ts'
 
 export type Category = 'primary' | 'updates' | 'promotions' | 'social'
 export type Msg = { from_email?: string | null; from_name?: string | null; subject?: string | null; snippet?: string | null; list_unsub?: string | null; reply_to?: { email?: string }[] | null; auth?: { dmarc?: string; domain?: string; bulk?: boolean; hint?: string | null } | null }
@@ -83,6 +83,9 @@ export function riskOf(m: Msg, level: Sensitivity = 'normal') {
   else if (!m.subject && !String(m.from_name || '').trim()) weak.push('It has no subject and no sender name')
   const brand = BRANDS.find((b) => new RegExp('\\b' + b + '\\b').test(name) || String(m.subject || '').toLowerCase().includes(b + ' account'))
   if (brand && fromD && !orgDomain(fromD).includes(brand.replace(/\s+/g, '')) && (FREEMAIL_DOMAIN.test(fromD) || !fromD.includes(brand.split(' ')[0]))) strong.push(`Says it’s from ${brand.replace(/\b\w/g, (c) => c.toUpperCase())}, but was sent from ${fromD}`)
+  // "PlayStation Support" from somewhere that isn't PlayStation's.
+  const claim = !SHOP_SENDERS[email] && CLAIMS.find(([n]) => new RegExp(`^(the )?${n}\\b|\\b${n} (support|security|team|billing|account|service)`).test(name))
+  if (claim && fromD && !claim[1].includes(orgDomain(fromD))) strong.push(`Says it’s from ${claim[0].replace(/\b\w/g, (c) => c.toUpperCase())}, but was sent from ${fromD}`)
   if (fromD && lookalike(fromD)) strong.push(`${fromD} is made to look like another company’s domain`)
   const nameEmail = (String(m.from_name || '').match(/[\w.+-]+@[\w-]+\.[\w.]+/) || [])[0]
   if (nameEmail && parts(nameEmail.toLowerCase()).domain !== fromD) strong.push(`The sender’s name shows ${nameEmail}, but the real address is ${email}`)

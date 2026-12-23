@@ -363,17 +363,48 @@ R.viaOf = viaOf;
 // Mail from muse.ai (Muse's own addresses) wears its mascot and the check. A message that does not pass
 // muse.ai's sender check (DMARC) gets neither, so a forged one does not look trusted.
 const MUSE_RE = /@([a-z0-9-]+\.)*muse\.ai$/i;
-function brandOf(email, msg) {
-  if (MUSE_RE.test(String(email || ''))) return msg && !(msg.auth && msg.auth.dmarc === 'pass') ? null : { logo: 'assets/muse-circle.png', verified: true, domain: 'muse.ai' };
-  if (platformOf(email)) return null;
-  const d = (S.domains || {})[String(email || '').toLowerCase().split('@')[1]];
-  if (!d || (msg && !(msg.auth && msg.auth.dmarc === 'pass'))) return null;
-  return { logo: d.logo || '', bimi: d.logo_source === 'bimi', verified: !!d.official, domain: d.domain };
+// One known shop on a shared sending service: the service signs the mail and assigns the number in the address.
+const SHOP_SENDERS = { 'store+79488909564@t.shopifyemail.com': 'shop-worldaquatics.com' };
+// Names impostors borrow, and the domains that may use them. A mismatch gets no logo and no check.
+const CLAIMS = [['paypal', 'paypal.com'], ['apple', 'apple.com icloud.com'], ['amazon', 'amazon.com amazon.co.uk'], ['microsoft', 'microsoft.com microsoftonline.com office.com microsoftadvertising.com'],
+  ['google', 'google.com youtube.com googlemail.com'], ['netflix', 'netflix.com'], ['venmo', 'venmo.com'], ['usps', 'usps.com usps.gov'], ['fedex', 'fedex.com'], ['coinbase', 'coinbase.com'], ['docusign', 'docusign.com docusign.net'],
+  ['playstation', 'playstation.com sony.com'], ['rockstar games', 'rockstargames.com'], ['claude', 'claude.com claude.ai anthropic.com'], ['anthropic', 'anthropic.com claude.com'], ['openai', 'openai.com chatgpt.com'],
+  ['chatgpt', 'openai.com chatgpt.com'], ['github', 'github.com'], ['supabase', 'supabase.com supabase.io'], ['namecheap', 'namecheap.com'], ['doordash', 'doordash.com'], ['shutterfly', 'shutterfly.com'], ['world aquatics', 'worldaquatics.com shop-worldaquatics.com']]
+  .map(([n, d]) => [new RegExp(`^(the )?${n}\\b|\\b${n} (support|security|team|billing|account|service)`, 'i'), d.split(' ')]);
+const orgOf = (d) => { const p = d.split('.'); const n = p.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(p[p.length - 2]) && p[p.length - 1].length === 2 ? 3 : 2; return p.slice(-n).join('.'); };
+const AUTO_LOCAL = /^(no-?reply|do-?not-?reply|donotreply|info|hello|hi|team|news|newsletter|support|help|notifications?|alerts?|updates?|marketing|billing|accounts?|service|mail|email|admin)\b/i;
+// A colleague or teacher writing by hand from a work address: a person, so their initial and no check.
+function isPerson(email, name, msg) {
+  if (msg && (!msg.auth || msg.auth.bulk)) return false;
+  const [local, domain] = email.split('@'), words = String(name || '').trim().split(/\s+/);
+  if (words.length < 2 || words.length > 3 || AUTO_LOCAL.test(local) || !words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w))) return false;
+  const first = words[0].toLowerCase(), last = words[words.length - 1].toLowerCase().replace(/[^a-z]/g, '');
+  return !orgOf(domain).includes(first) && (local.includes(first) || (last.length > 2 && local.includes(last)));
+}
+function brandOf(email, msg, name) {
+  const addr = String(email || '').toLowerCase(), domain = addr.split('@')[1] || '';
+  const passed = !msg || !!(msg.auth && msg.auth.dmarc === 'pass');
+  if (MUSE_RE.test(addr)) return passed ? { logo: 'assets/muse-circle.png', verified: true, domain: 'muse.ai' } : null;
+  const shop = SHOP_SENDERS[addr];
+  if (!shop && platformOf(addr)) return null;
+  const rows = S.domains || {};
+  let d = rows[shop || domain];
+  if (!d || !passed) return null;
+  const org = orgOf(d.domain), who = String(name || (msg && msg.from_name) || '');
+  if (!shop && CLAIMS.some(([re, ok]) => re.test(who) && !ok.includes(org))) return null;
+  if (!shop && isPerson(addr, who, msg)) return null;
+  // A sending subdomain with no icon of its own wears its company's.
+  const art = d.logo ? d : (rows[org] && rows[org].logo ? rows[org] : d);
+  // The check: a company Letter knows, or one that publishes a logo for its mail (BIMI), or one that tells providers to
+  // refuse forgeries and has its own logo. Mail already flagged as suspicious is trusted only for known companies.
+  const strict = d.dmarc === 'reject' || d.dmarc === 'quarantine';
+  const verified = !!shop || !!d.official || (!(msg && (msg.risk || msg.folder === 'spam')) && (art.logo_source === 'bimi' || (strict && !!art.logo)));
+  return { logo: art.logo || '', bimi: art.logo_source === 'bimi', verified, domain: d.domain };
 }
 R.brandOf = brandOf;
 function personAv(name, email, cls = 's36', msg) {
   let h = 0; for (const ch of String(email || name).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const b = brandOf(email, msg);
+  const b = brandOf(email, msg, name);
   const letter = (String(name || email || '?').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
   if (b && b.logo) {
     const fitted = b.domain === 'muse.ai' || !/^data:/.test(b.logo) ? { src: b.logo, ready: true } : R.logoImg(b.logo);
