@@ -61,11 +61,18 @@ R.compose = async function compose(opts = {}) {
   else { let local = null; try { local = !R.P3 ? JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null') : null; } catch (e) {} d = local || { account_id: (accts.find((a) => a.id === (R.MAIL && R.MAIL.account)) || accts[0] || {}).id || '', mode: 'new', to_addrs: [], cc_addrs: [], bcc_addrs: [], subject: '', html: '', attachments: [] }; }
   if (opts.to) d.to_addrs = [].concat(opts.to).map((x) => typeof x === 'string' ? parseAddr(x) : x);
   if (!accts.some((a) => a.id === d.account_id)) d.account_id = (accts[0] || {}).id || '';
-  // A signature from the account, once, on new messages
+  // The account's signature, once, on anything you start: new messages, replies and forwards.
   const acct0 = accts.find((a) => a.id === d.account_id);
-  if (!opts.draft && !d.html && acct0 && acct0.signature_html) d.html = `<p><br></p><div class="sig">${acct0.signature_html}</div>`;
+  if (!opts.draft && !d.html && signatureOf(acct0)) d.html = `<p><br></p>${signatureOf(acct0)}`;
   build(d, opts);
 };
+function signatureOf(a) { const s = a && a.signature_html ? R.rich.clean(a.signature_html) : ''; return s ? `<div class="sig">${s}</div>` : ''; }
+// Sending from another account swaps in that account's signature.
+function swapSignature() {
+  const body = CS.el.querySelector('.cs-body'), next = signatureOf(S.accounts.find((a) => a.id === CS.d.account_id));
+  const old = body.querySelector(':scope > .sig');
+  if (old) old.outerHTML = next; else if (next) body.insertAdjacentHTML('beforeend', (body.textContent.trim() ? '' : '<p><br></p>') + next);
+}
 function titleOf(d) { return d.subject ? d.subject : d.mode === 'forward' ? 'Forward' : d.mode && d.mode.startsWith('reply') ? 'Reply' : 'New message'; }
 function build(d, opts) {
   const el = document.createElement('section'); el.className = 'cs'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Compose');
@@ -85,12 +92,10 @@ function build(d, opts) {
     ${d.quoted ? '<button type="button" class="cs-quote-t" data-quote title="Show the quoted message">•••</button>' : ''}
     <div class="cs-sched-box"></div><div class="cs-err-box"></div>
     <div class="cs-atts"></div>
+    <div class="cs-rt" hidden>${R.rich.toolbar()}</div>
     <div class="cs-foot">
       <div class="cs-send"><button type="button" data-send title="Send (⌘Enter)">${ic('send', 'sm')}<span>Send</span></button><button type="button" class="split" data-sched aria-label="Schedule send" title="Schedule send">${ic('chevD', 'xs')}</button></div>
-      <button type="button" class="icon-btn sm" data-fmt="bold" data-tip="Bold  ⌘B" aria-label="Bold">${ic('bold', 'sm')}</button>
-      <button type="button" class="icon-btn sm" data-fmt="italic" data-tip="Italic  ⌘I" aria-label="Italic">${ic('italic', 'sm')}</button>
-      <button type="button" class="icon-btn sm" data-fmt="link" data-tip="Link  ⌘K" aria-label="Link">${ic('link', 'sm')}</button>
-      <button type="button" class="icon-btn sm" data-fmt="ulist" data-tip="Bulleted list" aria-label="Bulleted list">${ic('ulist', 'sm')}</button>
+      <button type="button" class="icon-btn sm rt-toggle" data-rtt data-tip="Formatting" aria-label="Formatting" aria-pressed="false"><b>Aa</b></button>
       <span class="sep"></span>
       <button type="button" class="icon-btn sm" data-attach data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${ic('clip', 'sm')}</button>
       <span class="sp"></span><span class="cs-saved" aria-live="polite"></span>
@@ -135,7 +140,7 @@ function showErr(msg) {
   box.innerHTML = msg ? `<div class="cs-err" role="alert">${ic('warn', 'sm')}<span>${esc(msg)}</span><button type="button" data-retry>Try again</button></div>` : '';
   const r = box.querySelector('[data-retry]'); if (r) r.onclick = () => send();
 }
-const isEmpty = () => { const d = CS.d; const txt = (CS.el.querySelector('.cs-body').textContent || '').trim(); return !d.to_addrs.length && !d.cc_addrs.length && !d.bcc_addrs.length && !String(d.subject || '').trim() && !txt && !(d.attachments || []).length; };
+const isEmpty = () => { const d = CS.d; const own = CS.el.querySelector('.cs-body').cloneNode(true); own.querySelectorAll('.sig').forEach((x) => x.remove()); const txt = (own.textContent || '').trim(); return !d.to_addrs.length && !d.cc_addrs.length && !d.bcc_addrs.length && !String(d.subject || '').trim() && !txt && !(d.attachments || []).length; };
 
 // ---------- Autosave ----------
 let saveT = 0;
@@ -206,7 +211,7 @@ function wire() {
   const el = CS.el, d = CS.d, body = el.querySelector('.cs-body');
   el.querySelector('[data-from]').onclick = (e) => {
     const accts = S.accounts.filter((a) => a.status === 'active');
-    openMenu(e.currentTarget, [{ head: 'Send from' }, ...accts.map((a) => ({ label: R.accFull(a), prov: a.provider, check: a.id === CS.d.account_id, run: () => { CS.d.account_id = a.id; paintFrom(); markDirty(); } }))], { left: true, cls: 'acct-names' });
+    openMenu(e.currentTarget, [{ head: 'Send from' }, ...accts.map((a) => ({ label: R.accFull(a), prov: a.provider, check: a.id === CS.d.account_id, run: () => { CS.d.account_id = a.id; paintFrom(); swapSignature(); markDirty(); } }))], { left: true, cls: 'acct-names' });
   };
   ['to', 'cc', 'bcc'].forEach((n) => {
     const k = n + '_addrs', inp = el.querySelector('#cs-' + n);
@@ -228,8 +233,9 @@ function wire() {
   const ccb = el.querySelector('[data-ccb]'); if (ccb) ccb.onclick = () => { el.querySelectorAll('[data-row="cc"], [data-row="bcc"]').forEach((r) => r.hidden = false); ccb.remove(); el.querySelector('#cs-cc').focus(); };
   el.querySelector('#cs-subj').oninput = markDirty; body.oninput = markDirty;
   const q = el.querySelector('[data-quote]'); if (q) q.onclick = () => { body.insertAdjacentHTML('beforeend', '<br>' + d.quoted); d.quoted = ''; q.remove(); markDirty(); };
-  const cmd = { bold: 'bold', italic: 'italic', ulist: 'insertUnorderedList' };
-  el.querySelectorAll('[data-fmt]').forEach((b) => b.onmousedown = (e) => { e.preventDefault(); body.focus(); const k = b.dataset.fmt; if (cmd[k]) document.execCommand(cmd[k]); else if (k === 'link') linkDialog(); markDirty(); });
+  const rt = el.querySelector('.cs-rt'), rtt = el.querySelector('[data-rtt]');
+  rtt.onclick = () => { rt.hidden = !rt.hidden; rtt.setAttribute('aria-pressed', !rt.hidden); };
+  R.rich.wire(rt, body, markDirty);
   el.querySelector('[data-attach]').onclick = (e) => openMenu(e.currentTarget, [{ label: 'From this device…', icon: 'upload', run: attachUpload }, { label: 'From Shelf…', icon: 'drive', run: () => R.X.shelfPicker((files) => { files.forEach((f) => { if (!CS.d.attachments.some((x) => x.kind === 'shelf' && x.id === f.id)) CS.d.attachments.push({ kind: 'shelf', id: f.id, name: f.name, mime: f.mime, size: f.size }); }); paintAtts(); markDirty(); }) }]);
   el.querySelector('.cs-atts').onclick = (e) => { const b = e.target.closest('[data-rmatt]'); if (b) { CS.d.attachments.splice(+b.dataset.rmatt, 1); paintAtts(); markDirty(); } };
   el.querySelector('[data-send]').onclick = () => send();
@@ -244,16 +250,11 @@ function wire() {
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !AC && !R.menu.el) { e.preventDefault(); e.stopPropagation(); closeSheet(); }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
-    if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && document.activeElement === body) { e.preventDefault(); linkDialog(); }
+    if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && document.activeElement === body) { e.preventDefault(); R.rich.link(body, markDirty); }
   });
   // Drop files to attach
   el.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.types || [])].includes('Files')) e.preventDefault(); });
   el.addEventListener('drop', (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
-}
-function linkDialog() {
-  const sel = getSelection(); const range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-  openDialog({ title: 'Add a link', body: `<div class="field"><label for="ln-u">Address</label><input class="inp" id="ln-u" placeholder="https://" autocomplete="off"></div>`, foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Add link</button>',
-    onMount: (dl, close) => { const inp = dl.querySelector('#ln-u'); const go = () => { let u = inp.value.trim(); if (!u) return; if (!/^(https?:|mailto:)/i.test(u)) u = 'https://' + u; close(); const body = CS.el.querySelector('.cs-body'); body.focus(); if (range) { sel.removeAllRanges(); sel.addRange(range); } if (range && !range.collapsed) document.execCommand('createLink', false, u); else document.execCommand('insertHTML', false, `<a href="${esc(u)}">${esc(u)}</a>`); markDirty(); }; dl.querySelector('[data-ok]').onclick = go; inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }; } });
 }
 async function attachUpload() { const files = await R.pickFile('', true); addFiles(files); }
 function addFiles(files) {

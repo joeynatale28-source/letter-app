@@ -81,6 +81,8 @@ function acctCard(a) {
     ${bad ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('warn', 'sm')}</span><div class="k"><span>${esc(R.acctProblem(a))}${a.last_error && a.status !== 'reauth' ? ' · ' + esc(a.last_error) : ''}</span></div></div>` : ''}
     <div class="set-row"><div class="k"><b>Name in Letter</b></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || '')}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
     <div class="set-row"><div class="k"><b>Color</b></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
+    <div class="set-row sig-row"><div class="k"><b>Signature</b><span>Added to new messages, replies and forwards from this account. Saves as you type.</span></div>
+      <div class="sig-ed">${R.rich.toolbar()}<div class="sig-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Signature for ${esc(a.email)}" data-sig="${a.id}" data-ph="Your name, title, links…">${R.rich.clean(a.signature_html)}</div></div></div>
     <div class="set-row"><div class="k"><b>Remove from Letter</b><span>Deletes Letter’s copy. Nothing changes in ${provName(a.provider)}.</span></div><button class="link subtle-danger" data-s="remove" data-id="${a.id}">Remove</button></div>
   </div>`;
 }
@@ -200,8 +202,17 @@ function draw() {
   pane.dataset.sec = sec;
   pane.innerHTML = `<div class="pane-inner${same ? '' : ' enter'}">${SEC[sec]()}</div>${saveBar()}`;
   pane.scrollTop = keep;
+  pane.querySelectorAll('.sig-ed').forEach((box) => { const ed = box.querySelector('[data-sig]'); R.rich.wire(box, ed, () => saveSignature(ed)); });
 }
-R.redrawSettings = () => { if (SET) draw(); };
+const sigT = {};
+function saveSignature(ed) {
+  const id = ed.dataset.sig, acct = S.accounts.find((x) => x.id === id); if (!acct) return;
+  acct.signature_html = R.rich.clean(ed.innerHTML);
+  const html = acct.signature_html;
+  clearTimeout(sigT[id]); sigT[id] = setTimeout(() => { if (!R.demo) q(sb.from('mail_accounts').update({ signature_html: html }).eq('id', id)).catch((x) => fail(x, 'Couldn’t save the signature')); }, 600);
+}
+// A background refresh leaves the page alone while a signature is being typed, so the cursor stays put.
+R.redrawSettings = () => { if (SET && !document.activeElement?.closest?.('.sig-ed')) draw(); };
 // The rail, narrowed to the sections that mention what was typed (their names, row titles and descriptions).
 const words = {};
 function sectionText(k) {
@@ -294,6 +305,7 @@ R.openSettings = (sec = 'general', onClose) => {
   pane.addEventListener('click', click);
   pane.addEventListener('input', (e) => {
     if (e.target.dataset.cfg === 'name') { DRAFT.name = e.target.value; syncBar(); }
+    if (e.target.dataset.sig) saveSignature(e.target);
     const id = e.target.dataset.acctLabel;
     if (id) {
       const acct = S.accounts.find((x) => x.id === id); acct.label = e.target.value.trim() || null; R.renderSide();
