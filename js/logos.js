@@ -16,17 +16,31 @@ function fit(img, bimi) {
   const near = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 36;
   // An official BIMI logo that is square with its own background is made for a circle: shown as published.
   if (bimi && Math.abs(nw / nh - 1) < 0.02 && [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)].every((c) => c[3] > 250)) {
-    const c0 = px(1, 1);
-    let a0 = w, b0 = h, a1 = -1, b1 = -1;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!near(px(x, y), c0)) { if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
     const full = document.createElement('canvas'); full.width = full.height = S;
-    const f = full.getContext('2d'); f.imageSmoothingQuality = 'high'; f.fillStyle = `rgb(${c0[0]},${c0[1]},${c0[2]})`; f.fillRect(0, 0, S, S);
-    if (a1 < 0) return full.toDataURL();
-    // The mark sits about 15% in from the rim: large enough to read, and the circle never cuts it.
+    const f = full.getContext('2d'); f.imageSmoothingQuality = 'high';
+    const published = () => { f.drawImage(src, 0, 0, S, S); return full.toDataURL(); };
+    const c0 = px(1, 1);
+    // Artwork that runs into the corners in several colours has no background to work with.
+    if (![px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)].every((c) => near(c, c0))) {
+      // Still a background if both top corners have it and it covers most of the picture (art standing on the rim).
+      let flat = 0; for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) if (near(px(x, y), c0)) flat++;
+      if (!near(px(w - 2, 1), c0) || flat < 0.55 * Math.ceil(w / 4) * Math.ceil(h / 4)) return published();
+    }
+    // A barely different shade (an off-white box behind a wordmark) is background, not artwork.
+    const art = (x, y) => { const c = px(x, y); return Math.abs(c[0] - c0[0]) + Math.abs(c[1] - c0[1]) + Math.abs(c[2] - c0[2]) > 60; };
+    let a0 = w, b0 = h, a1 = -1, b1 = -1;
+    // The outermost pixels are skipped: some files carry a hairline frame there, which is not the mark.
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) if (art(x, y)) { if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
+    if (a1 < 0) return published();
     const mw = a1 - a0 + 1, mh = b1 - b0 + 1, mx = a0 + mw / 2, my = b0 + mh / 2;
     let far = 1;
-    for (let y = b0; y <= b1; y++) for (let x = a0; x <= a1; x++) if (!near(px(x, y), c0)) far = Math.max(far, Math.hypot(x + 0.5 - mx, y + 0.5 - my));
+    for (let y = b0; y <= b1; y++) for (let x = a0; x <= a1; x++) if (art(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - mx, y + 0.5 - my));
+    // Left as published unless the circle would cut into the mark, or the mark is lost in its own margin.
+    const cut = Math.hypot(mx - w / 2, my - h / 2) + far > w * 0.52;
+    const small = Math.max(mw, mh) < w * 0.66 && Math.min((w * 0.7) / Math.max(mw, mh), (w * 0.46) / far) > 1.08;
+    if (!cut && !small) return published();
     const z = Math.min((S * 0.7) / Math.max(mw, mh), (S * 0.47) / far);
+    f.fillStyle = `rgb(${c0[0]},${c0[1]},${c0[2]})`; f.fillRect(0, 0, S, S);
     f.drawImage(src, a0, b0, mw, mh, S / 2 - (mw * z) / 2, S / 2 - (mh * z) / 2, mw * z, mh * z);
     return full.toDataURL();
   }
@@ -86,7 +100,7 @@ function fit(img, bimi) {
   const tile = tileOf();
   if (tile) return drawTile(tile.x + tile.in, tile.y + tile.in, tile.w - 2 * tile.in, tile.h - 2 * tile.in, tile.c);
   // A long wordmark cannot be read in a circle: the initial is clearer.
-  if (!bimi && bw / bh > (bg ? 1.9 : 2.4)) return '';
+  if (!bimi && bw / bh > 2.4) return '';
   // Anything else is a mark: centred, and sized by its area so round, square and narrow marks look alike.
   let far = 1;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
