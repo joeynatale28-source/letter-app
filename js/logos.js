@@ -68,14 +68,14 @@ function fit(img, bimi) {
     // A wordmark printed on its own tile is just as unreadable.
     let a0 = w, b0 = h, a1 = -1, b1 = -1;
     for (let y = y0 + inset * 2; y <= y1 - inset * 2; y++) for (let x = x0 + inset * 2; x <= x1 - inset * 2; x++) if (!near(px(x, y), tone)) { if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
-    if (a1 - a0 > bw * 0.55 && (a1 - a0) / Math.max(1, b1 - b0) > 2.4) return '';
+    if (!bimi && a1 - a0 > bw * 0.55 && (a1 - a0) / Math.max(1, b1 - b0) > 2.4) return '';
     return drawTile(x0 + inset, y0 + inset, bw - 2 * inset, bh - 2 * inset, tone);
   }
   // A coloured tile with a little something beside it (a ™): the tile alone fills the circle.
   const tile = tileOf();
   if (tile) return drawTile(tile.x + tile.in, tile.y + tile.in, tile.w - 2 * tile.in, tile.h - 2 * tile.in, tile.c);
   // A long wordmark cannot be read in a circle: the initial is clearer.
-  if (bw / bh > 2.4) return '';
+  if (!bimi && bw / bh > 2.4) return '';
   // Anything else is a mark: centred, and sized by its area so round, square and narrow marks look alike.
   let far = 1;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));

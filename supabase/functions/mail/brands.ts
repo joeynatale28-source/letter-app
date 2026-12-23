@@ -13,6 +13,8 @@ umusic-online.com documentation.ai patreon.com resend.com posthog.com tomtom.com
 export const FREEMAIL_DOMAIN = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\.(com|net|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i
 export function orgDomain(d: string) {
   const p = String(d || '').toLowerCase().split('.')
+  // Public school systems: henrico.k12.va.us, not va.us.
+  if (p.length > 3 && p[p.length - 1] === 'us' && p[p.length - 3] === 'k12') return p.slice(-4).join('.')
   const n = p.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(p[p.length - 2]) && p[p.length - 1].length === 2 ? 3 : 2
   return p.slice(-n).join('.')
 }

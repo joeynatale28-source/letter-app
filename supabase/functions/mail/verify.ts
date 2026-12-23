@@ -42,27 +42,32 @@ const safeHost = (h: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(h
 const MAX_LOGO = 90_000
 // `bimi`: the record promises an SVG, so one served under a generic type is still read, and it may be a little larger.
 async function image(url: string, bimi = false): Promise<string | null> {
+  // A published BIMI logo that can't be used is noted in the function's log, with the reason.
+  const no = (why: string) => { if (bimi) console.warn('bimi', url, why); return null }
   try {
     const u = new URL(url)
-    if (u.protocol !== 'https:' || u.port || !safeHost(u.hostname)) return null
-    const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(6000) })
-    if (!r.ok || !safeHost(new URL(r.url).hostname)) return null
-    const max = bimi ? 250_000 : MAX_LOGO
+    if (u.protocol !== 'https:' || u.port || !safeHost(u.hostname)) return no('not a plain https address')
+    const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(bimi ? 10_000 : 6000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; LetterMail/1.0)', accept: 'image/svg+xml,image/*;q=0.9,*/*;q=0.5' } })
+    if (!r.ok) return no('http ' + r.status)
+    if (!safeHost(new URL(r.url).hostname)) return no('redirected away')
+    const max = bimi ? 400_000 : MAX_LOGO
     let type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-    if (Number(r.headers.get('content-length') || 0) > max) return null
-    const bytes = new Uint8Array(await r.arrayBuffer())
-    if (bytes.length < 70 || bytes.length > max) return null
-    if (bimi && /<svg[\s>]/i.test(new TextDecoder().decode(bytes.subarray(0, 2000)))) type = 'image/svg+xml'
+    if (Number(r.headers.get('content-length') || 0) > max) return no('too large')
+    let bytes = new Uint8Array(await r.arrayBuffer())
+    // Some logos are published compressed (.svgz) without saying so.
+    if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+    if (bytes.length < 70 || bytes.length > max) return no('size ' + bytes.length)
+    if (bimi && /<svg[\s>]/i.test(new TextDecoder().decode(bytes))) type = 'image/svg+xml'
     const mime = /^image\/(png|jpeg|gif|webp|svg\+xml|x-icon|vnd\.microsoft\.icon)$/.test(type) ? type : null
-    if (!mime) return null
+    if (!mime) return no('type ' + type)
     let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
     return `data:${mime};base64,${btoa(s)}`
-  } catch { return null }
+  } catch (e) { return no((e as Error).message) }
 }
 
 const isOfficial = (domain: string) => OFFICIAL.has(orgDomain(domain)) && !FREEMAIL_DOMAIN.test(domain) && !PLATFORM.test(domain)
-// Failed lookups saved before this moment are tried again: there are more places to find a logo now.
-const RETRY_BEFORE = Date.parse('2026-12-23T02:40:00Z')
+// Every domain without its official (BIMI) logo that was looked up before this moment is looked up again.
+const RECHECK_BEFORE = Date.parse('2026-12-23T02:58:00Z')
 // Their home-screen icon is their name written out, unreadable in a circle: the small site icon is used instead.
 const SMALL_ICON_FIRST = new Set(['shutterfly.com'])
 
@@ -78,7 +83,7 @@ async function pageIcons(org: string): Promise<string[]> {
   } catch { return [] }
 }
 // A shop's own domain, when it has no icon, wears its organization's.
-const PARENT: Record<string, string> = { 'shop-worldaquatics.com': 'worldaquatics.com' }
+const PARENT: Record<string, string> = { 'shop-worldaquatics.com': 'worldaquatics.com', 'umusic-online.com': 'universalmusic.com' }
 
 export async function lookupDomain(domain: string) {
   const org = orgDomain(domain)
@@ -180,7 +185,7 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
     // The list of known companies can grow between lookups: saved rows follow it at once.
     const known = (have || []).filter((d) => !d.official && isOfficial(d.domain) && !lookalike(d.domain)).map((d) => d.domain)
     if (known.length) await db.from('mail_domains').update({ official: true }).eq('user_id', uid).in('domain', known)
-    const fresh = new Set((have || []).filter((d) => { const at = new Date(d.checked_at).getTime(); return Date.now() - at < 7 * 864e5 && (!!d.logo_source || at > RETRY_BEFORE) }).map((d) => d.domain))
+    const fresh = new Set((have || []).filter((d) => { const at = new Date(d.checked_at).getTime(); return Date.now() - at < 7 * 864e5 && (d.logo_source === 'bimi' || at > RECHECK_BEFORE) }).map((d) => d.domain))
     const todo = [...set].filter((d) => !fresh.has(d))
     for (let i = 0; i < todo.length && Date.now() < stop; i += 6) {
       await Promise.all(todo.slice(i, i + 6).map(async (d) => {
