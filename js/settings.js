@@ -151,6 +151,12 @@ function setScope(g, k, on) {
 // A setting saved on its own, at once; the page's unsaved changes are left as they are.
 R.setPref = async (k, v) => { S.cfg = { ...S.cfg, [k]: v }; if (DRAFT) DRAFT.cfg[k] = v; R.saveLocal(); R.applyTheme(); await R.saveSettingsRow(S.cfg, k); };
 const accentName = () => (JNLook.ACCENTS.find(([v]) => v === (S.cfg.accent || '')) || [])[1];
+// A colour too close to the background isn't used as it is (look.js): the swatch shows what is really on screen.
+const faint = () => !accentName() && document.documentElement.getAttribute('data-accent') === 'low';
+const accentLabel = () => accentName() || (faint() ? `${esc(S.cfg.accent)} is too faint on this theme, so ${document.documentElement.dataset.theme === 'light' ? 'black' : 'white'} is used` : 'Custom ' + esc(S.cfg.accent));
+// Small pictures of what Density and the reading pane do.
+const densityPreview = (rows) => `<div class="pv-rows${rows === 'one' ? ' one' : ''}" data-preview="rows" aria-hidden="true">${[['Maya Chen', 'Homepage review, final round', 'Round four is up. We tightened the hero.'], ['Sam Ortiz', 'Notes from Thursday', 'Attached, sorted by sign-up date.']].map(([w, s, p]) => `<div><i></i><span><b>${w}</b><em>${s}</em><small>${p}</small></span></div>`).join('')}</div>`;
+const panePreview = (v) => `<div class="pv-pane${v === 'off' ? ' off' : ''}" data-preview="readingPane" aria-hidden="true"><i></i><i></i><i></i></div>`;
 // The look changed (here, in Daylight or in Shelf): Settings shows it, and it never counts as an unsaved change
 R.lookChanged = () => { if (!SET) return; DRAFT.cfg.theme = S.cfg.theme; DRAFT.cfg.accent = S.cfg.accent; if (SET.sec === 'appearance' && !(document.activeElement && document.activeElement.matches('[data-accent-custom]'))) R.redrawSettings(); };
 const extra = (k) => (R.setExtra && R.setExtra[k] ? R.setExtra[k]() : '');
@@ -161,14 +167,15 @@ const SEC = {
       <button class="btn sm outline" data-s="avatar">${S.me.avatarUrl ? 'Change photo' : 'Upload photo'}</button>${S.me.avatarUrl ? '<button class="btn sm ghost" data-s="avatar-remove">Remove</button>' : ''}</div>
       <div class="set-row"><div class="k"><b>Display name</b><span>How you appear across your apps</span></div><input class="inp inline" data-cfg="name" value="${esc(DRAFT.name)}" maxlength="60" aria-label="Display name"></div>
       <div class="set-row"><div class="k"><b>Log out</b><span>Signs you out of Letter on this device</span></div><button class="btn sm outline" data-s="signout">${ic('signout', 'sm')}Log out</button></div></div>`,
-  appearance: () => `<h2>Appearance</h2><p class="lede">Theme and accent apply right away, in Letter, Daylight and Shelf.</p>
+  appearance: () => `${''}<h2>Appearance</h2><p class="lede">Theme and accent apply right away, in Letter, Daylight and Shelf.</p>
     <div class="theme-cards" role="radiogroup" aria-label="Theme">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="theme-card ${S.cfg.theme === v ? 'on' : ''}" data-seg="theme" data-v="${v}" role="radio" aria-checked="${S.cfg.theme === v}">${tc(v)}<span>${l}</span></button>`).join('')}</div>
     <div class="set-group"><div class="set-group-title">Accent color</div>
       <div class="accent-sw" role="radiogroup" aria-label="Accent color">${JNLook.ACCENTS.map(([v, l, shown]) => `<button class="swatch ${(S.cfg.accent || '') === v ? 'on' : ''}" style="--sw:${shown || v};--sw-check:${JNLook.onAccent(shown || v)}" data-seg="accent" data-v="${v}" role="radio" aria-checked="${(S.cfg.accent || '') === v}" aria-label="${l}" title="${l}"></button>`).join('')}
-        <label class="swatch custom ${accentName() ? '' : 'on'}" style="--sw:${esc(S.cfg.accent || '#888888')};--sw-check:${JNLook.onAccent(S.cfg.accent || '#888888')}" title="Custom color"><input type="color" value="${esc((S.cfg.accent || '#888888').toLowerCase())}" data-accent-custom aria-label="Custom accent color"><span>${ic('plus', 'xs')}</span></label>
-        <span class="sw-name">${accentName() || 'Custom ' + esc(S.cfg.accent)}</span></div></div>
+        <label class="swatch custom ${accentName() ? '' : 'on'}" style="--sw:${faint() ? 'var(--accent)' : esc(S.cfg.accent || '#888888')};--sw-check:${faint() ? 'var(--on-accent)' : JNLook.onAccent(S.cfg.accent || '#888888')}" title="Custom color"><input type="color" value="${esc((S.cfg.accent || '#888888').toLowerCase())}" data-accent-custom aria-label="Custom accent color"><span>${ic('plus', 'xs')}</span></label>
+        <span class="sw-name">${accentLabel()}</span></div></div>
     <div class="set-group"><div class="set-group-title">Display</div>
       <div class="set-row"><div class="k"><b>Density</b><span>Comfortable shows a preview line under each subject</span></div>${R.seg('rows', DRAFT.cfg.rows, [['two', 'Comfortable'], ['one', 'Compact']])}</div>
+      ${densityPreview(DRAFT.cfg.rows)}
       <div class="set-row"><div class="k"><b>Text size</b><span>Mail lists, conversations and writing</span></div>${R.seg('textSize', DRAFT.cfg.textSize || 'm', [['s', 'Small'], ['m', 'Default'], ['l', 'Large']])}</div>
       <div class="set-row"><div class="k"><b>Unread count</b><span>The small number next to Inbox. Hide it if it’s distracting.</span></div>${R.seg('unreadCount', DRAFT.cfg.unreadCount || 'show', [['show', 'Show'], ['hide', 'Hide']])}</div>
       <div class="set-row"><div class="k"><b>Designed emails in dark mode</b><span>White card shows the sender’s own colors. Darkened flips them to match Letter.</span></div>${R.seg('darkMail', DRAFT.cfg.darkMail === 'invert' ? 'invert' : 'original', [['original', 'White card'], ['invert', 'Darkened']])}</div></div>`,
@@ -176,6 +183,7 @@ const SEC = {
     <div class="set-group"><div class="set-group-title">Inbox</div>
       <div class="set-row"><div class="k"><b>Group by category</b><span>Primary, Updates and Promotions tabs at the top of the Inbox</span></div>${R.tog('categories', DRAFT.cfg.categories !== false, R.P3 ? '' : 'disabled')}</div>
       <div class="set-row"><div class="k"><b>Reading pane</b><span>Side by side, or the conversation takes the whole page</span></div>${R.seg('readingPane', DRAFT.cfg.readingPane || 'right', [['right', 'Side by side'], ['off', 'Full page']])}</div>
+      ${panePreview(DRAFT.cfg.readingPane || 'right')}
       <div class="set-row"><div class="k"><b>Mark as read</b><span>When a conversation counts as read</span></div>${R.seg('markRead', DRAFT.cfg.markRead, [['open', 'When opened'], ['manual', 'Only when I say']])}</div></div>
     <div class="set-group"><div class="set-group-title">Sending</div>
       <div class="set-row"><div class="k"><b>Undo send</b><span>Seconds you have to take a message back after pressing Send</span></div>${R.seg('undoSend', String(DRAFT.cfg.undoSend ?? 5), [['0', 'Off'], ['5', '5 s'], ['10', '10 s'], ['20', '20 s']])}</div>
@@ -326,7 +334,10 @@ function click(e) {
     $$(`[data-seg="${k}"]`, SET.wrap).forEach((x) => { const on = x === sg; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
     if (k === 'spamSensitivity') { S.cfg = { ...S.cfg, spamSensitivity: v }; DRAFT.cfg.spamSensitivity = v; R.saveLocal(); draw(); R.saveSettingsRow({ ...S.cfg }).then(() => R.mailApi('retriage')).then(() => { toast('Warnings updated', { icon: 'check' }); R.refreshList && R.refreshList(); }).catch((x) => fail(x, 'Couldn’t apply that')); return; }
     if (k === 'theme' || k === 'accent') { R.pickLook({ [k]: v }); R.saveSettingsRow({ ...S.cfg }).catch(() => {}); return; }
-    DRAFT.cfg[k] = k === 'undoSend' ? Number(v) : v; return syncBar();
+    DRAFT.cfg[k] = k === 'undoSend' ? Number(v) : v;
+    const pv = SET.wrap.querySelector(`[data-preview="${k}"]`);
+    if (pv) pv.classList.toggle(k === 'rows' ? 'one' : 'off', v === (k === 'rows' ? 'one' : 'off'));
+    return syncBar();
   }
   const b = e.target.closest('[data-s]'); if (!b) return;
   return act(b.dataset.s, b);

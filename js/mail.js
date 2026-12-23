@@ -485,10 +485,10 @@ function bulkHtml() {
   const moreToPick = all && (MAIL.threads.length > n || (MAIL.list.length >= 400 && MAIL.allKey !== viewKeyOf(MAIL) && !(MAIL.folder === 'inbox' && !MAIL.q)));
   const ts = MAIL.threads.filter((t) => SEL.has(t.key)), anyUnread = ts.some((t) => t.unread), allStar = ts.length && ts.every((t) => t.starred);
   const inArch = MAIL.folder === 'archive' && !MAIL.q, gone = (MAIL.folder === 'trash' || MAIL.folder === 'spam') && !MAIL.q;
-  const b = (m, icn, l) => `<button class="icon-btn sm" data-m="${m}" data-tip="${l}" aria-label="${l}">${ic(icn, 'sm')}</button>`;
+  const b = (m, icn, l) => `<button class="icon-btn sm" data-m="${m}" data-tip="${l}" data-tip-up aria-label="${l}" title="">${ic(icn, 'sm')}</button>`;
   const sent = MAIL.folder === 'sent' && !MAIL.q && !MAIL.label;
   return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><span class="n">${n} selected</span>${moreToPick ? `<button class="link" data-m="pick-every">Select all${MAIL.threads.length > n && MAIL.list.length < 400 ? ' ' + MAIL.threads.length : ' matching'}</button>` : ''}
-    ${gone ? (MAIL.folder === 'spam' ? b('bulk-notspam', 'shieldOk', 'Not spam') : b('bulk-inbox', 'inbox', 'Restore to Inbox')) + b('bulk-forever', 'x', 'Delete forever') : (sent ? '' : b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'inbox' : 'archive', inArch ? 'Move to Inbox' : 'Archive')) + b('bulk-trash', 'trash', 'Move to Trash')}${b('bulk-read', anyUnread ? 'mailOpen' : 'unread', anyUnread ? 'Mark as read' : 'Mark as unread')}${gone ? '' : b('bulk-star', 'star', allStar ? 'Unstar' : 'Star') + (sent ? '' : b('bulk-snooze', 'snooze', 'Snooze')) + b('bulk-label', 'label', 'Label') + b('bulk-more', 'more', 'More')}
+    ${gone ? (MAIL.folder === 'spam' ? b('bulk-notspam', 'shieldOk', 'Not spam') : b('bulk-inbox', 'inbox', 'Restore to Inbox')) + b('bulk-forever', 'x', 'Delete forever') : (sent ? '' : b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'inbox' : 'archive', inArch ? 'Move to Inbox' : 'Archive')) + b('bulk-trash', 'trash', 'Move to Trash')}${b('bulk-read', anyUnread ? 'mailOpen' : 'unread', anyUnread ? 'Mark as read' : 'Mark as unread')}${gone ? '' : b('bulk-star', 'star', allStar ? 'Unstar' : 'Star') + (sent ? '' : b('bulk-snooze', 'snooze', 'Snooze')) + b('bulk-label', 'label', 'Label') + b('bulk-move', 'moveTo', 'Move to') + b('bulk-more', 'more', 'More')}
     <span class="sp"></span><button class="btn sm ghost" data-m="pick-none">Clear</button></div>`;
 }
 // The first day Letter has mail from: each account's first sync copied the 60 days before it was connected.
@@ -502,12 +502,12 @@ function searchNote() {
   const scope = where === 'any' ? 'every folder' : where === 'all' ? 'every folder but Trash and Spam' : (FOLDER_NAME[where] || where);
   const st = MAIL.remote && MAIL.remote.q === MAIL.q ? MAIL.remote : null;
   const since = sinceDate(), names = provList();
-  const range = st && st.busy ? `Looking for older mail in ${names}…` : st ? `Searched your mail${since ? ` since ${since}` : ''} and older mail in ${names} (up to 50 older matches per account)` : `Searching the last 60 days${since ? ` and newer (since ${since})` : ''}`;
+  const range = st && st.busy ? `Looking for older mail in ${names}…` : st ? `Searched your mail${since ? ` since ${since}` : ''} and older mail in ${names} (up to 50 older matches per account)` : `Covers the last 60 days${since ? ` and newer (since ${since})` : ''}`;
   const btn = st ? (st.busy ? `<span class="spin sm"></span>` : `<span class="muted">${st.found ? `Found ${st.found} older` : 'No older matches'}${st.errs ? ` · ${st.errs} account${st.errs === 1 ? '' : 's'} didn’t answer` : ''}</span>`)
     : `<button class="link" data-m="search-remote">Search older mail</button>`;
   const hidden = MAIL.hidden ? ` <button class="link" data-m="search-anywhere">${MAIL.hidden} more in Trash and Spam</button>` : '';
-  const n = MAIL.loading && !MAIL.have ? 'Searching…' : `${MAIL.threads.length} result${MAIL.threads.length === 1 ? '' : 's'}`;
-  return `<div class="note srch" role="status"><span class="n-ic">${ic('search', 'sm')}</span><span class="t"><span><b>${n}</b> in ${esc(scope)}</span>${pq.bad.length ? ` · ignored ${esc(pq.bad.join(' '))}` : ''}${hidden}${R.saveSearch ? ' <button class="link" data-m="save-search">Save this search</button>' : ''}<small>${esc(range)} · sender, subject and preview</small></span>${S.accounts.length ? btn : ''}</div>`;
+  const n = MAIL.loading && !MAIL.have && !MAIL.list.length ? 'Searching…' : `${MAIL.threads.length} result${MAIL.threads.length === 1 ? '' : 's'}`;
+  return `<div class="note srch" role="status"><span class="n-ic">${ic('search', 'sm')}</span><span class="t"><span><b>${n}</b> in ${esc(scope)}</span>${pq.bad.length ? ` · ignored ${esc(pq.bad.join(' '))}` : ''}${hidden}${R.saveSearch ? ' <button class="link" data-m="save-search">Save this search</button>' : ''}<small>${esc(range)} · sender, subject and preview · try from: subject: has:attachment is:unread</small></span>${S.accounts.length ? btn : ''}</div>`;
 }
 function acctNote() {
   const a = acctOf(MAIL.account); if (!a || MAIL.q) return '';
@@ -571,7 +571,7 @@ const MUSE_RE = /@([a-z0-9-]+\.)*muse\.ai$/i;
 // One known shop on a shared sending service: the service signs the mail and assigns the number in the address.
 const SHOP_SENDERS = { 'store+79488909564@t.shopifyemail.com': 'shop-worldaquatics.com' };
 // Names impostors borrow, and the domains that may use them. A mismatch gets no logo and no check.
-const CLAIMS = [['paypal', 'paypal.com'], ['apple', 'apple.com icloud.com'], ['amazon', 'amazon.com amazon.co.uk'], ['microsoft', 'microsoft.com microsoftonline.com office.com microsoftadvertising.com'],
+const CLAIMS = [['paypal', 'paypal.com'], ['apple', 'apple.com icloud.com'], ['amazon', 'amazon.com amazon.co.uk'], ['microsoft outlook', 'microsoft.com outlook.com office.com'], ['microsoft', 'microsoft.com microsoftonline.com office.com microsoftadvertising.com'],
   ['google', 'google.com youtube.com googlemail.com'], ['netflix', 'netflix.com'], ['venmo', 'venmo.com'], ['usps', 'usps.com usps.gov'], ['fedex', 'fedex.com'], ['coinbase', 'coinbase.com'], ['docusign', 'docusign.com docusign.net'],
   ['playstation', 'playstation.com sony.com'], ['rockstar games', 'rockstargames.com'], ['claude', 'claude.com claude.ai anthropic.com'], ['anthropic', 'anthropic.com claude.com'], ['openai', 'openai.com chatgpt.com'],
   ['chatgpt', 'openai.com chatgpt.com'], ['github', 'github.com'], ['supabase', 'supabase.com supabase.io'], ['namecheap', 'namecheap.com'], ['doordash', 'doordash.com'], ['shutterfly', 'shutterfly.com'], ['world aquatics', 'worldaquatics.com shop-worldaquatics.com']]
@@ -589,7 +589,7 @@ function isPerson(email, name, msg) {
 function brandOf(email, msg, name) {
   const addr = String(email || '').toLowerCase(), domain = addr.split('@')[1] || '';
   const passed = !msg || !!(msg.auth && msg.auth.dmarc === 'pass');
-  if (MUSE_RE.test(addr)) return passed ? { logo: 'assets/muse-circle.png', verified: true, domain: 'muse.ai' } : null;
+  if (MUSE_RE.test(addr)) return passed ? { logo: 'assets/muse-circle.png', verified: true, official: true, domain: 'muse.ai' } : null;
   const shop = SHOP_SENDERS[addr];
   if (!shop && platformOf(addr)) return null;
   const rows = S.domains || {};
@@ -603,11 +603,12 @@ function brandOf(email, msg, name) {
   // The check: a company Letter knows, or one that publishes a logo for its mail (BIMI), or one that tells providers to
   // refuse forgeries and has its own logo. Mail already flagged as suspicious is trusted only for known companies.
   const strict = d.dmarc === 'reject' || d.dmarc === 'quarantine';
-  const verified = !!shop || !!d.official || (!(msg && (msg.risk || msg.folder === 'spam')) && (art.logo_source === 'bimi' || (strict && !!art.logo)));
+  // Mail sent through a shared service never carries the check: the service signed it, not the writer.
+  const verified = !shop && (!!d.official || (!(msg && (msg.risk || msg.folder === 'spam')) && (art.logo_source === 'bimi' || (strict && !!art.logo))));
   // PlayStation's mark as Joey supplied it, cropped for the circle.
   if (org === 'anthropic.com') return { logo: 'assets/claude-avatar.svg', bimi: true, verified, domain: d.domain };
   if (org === 'playstation.com') return { logo: 'assets/playstation.png', bimi: true, verified, domain: d.domain };
-  return { logo: art.logo || '', bimi: art.logo_source === 'bimi', verified, domain: d.domain };
+  return { logo: art.logo || '', bimi: art.logo_source === 'bimi', verified, official: !!d.official, domain: d.domain };
 }
 R.brandOf = brandOf;
 function personAv(name, email, cls = 's36', msg) {
@@ -673,14 +674,17 @@ function rowHtml(t, i) {
   const at = viewFolder(t.folders || [m.folder]);
   const rb = (act, icon, tip) => `<button class="icon-btn" data-m="${act}" data-k="${k}" data-tip="${tip}" aria-label="${tip}">${ic(icon, 'sm')}</button>`;
   const readBtn = rb('toggle-read', t.unread ? 'mailOpen' : 'unread', t.unread ? 'Mark as read' : 'Mark as unread');
-  const acts = m._unsub ? '' : at === 'trash' ? rb('inbox', 'inbox', 'Restore to Inbox') + rb('forever', 'x', 'Delete forever') + readBtn
+  const acts = at === 'trash' ? rb('inbox', 'inbox', 'Restore to Inbox') + rb('forever', 'x', 'Delete forever') + readBtn
     : at === 'spam' ? rb('not-spam-row', 'shieldOk', 'Not spam') + rb('forever', 'x', 'Delete forever') + readBtn
     : dr ? rb('draft-del', 'trash', 'Discard draft')
     : at === 'sent' ? rb('trash', 'trash', 'Move to Trash') + rb('label', 'label', 'Label')
-    : (at === 'archive' ? rb('inbox', 'inbox', 'Move to Inbox') : rb('archive', 'archive', 'Archive')) + rb('trash', 'trash', 'Move to Trash') + readBtn + rb('label', 'label', 'Label') + rb('move', 'folder', 'Move to');
-  const hov = `<span class="r-acts">${acts}</span>`;
-  const star = dr || m._unsub ? '' : `<button class="r-star ${t.starred ? 'on' : ''}" data-m="star" data-k="${k}" aria-pressed="${t.starred}" aria-label="${t.starred ? 'Unstar' : 'Star'}" title="${t.starred ? 'Unstar' : 'Star'}">${ic('star', 'xs' + (t.starred ? ' filled' : ''))}</button>`;
-  const later = dr || m._unsub || at === 'trash' || at === 'spam' || at === 'sent' ? '' : `<button class="r-star r-snz ${m.snoozed_until && new Date(m.snoozed_until) > new Date() ? 'on' : ''}" data-m="snooze" data-k="${k}" aria-label="Snooze" title="Snooze">${ic('snooze', 'xs')}</button>`;
+    : (at === 'archive' ? rb('inbox', 'inbox', 'Move to Inbox') : rb('archive', 'archive', 'Archive')) + rb('trash', 'trash', 'Move to Trash') + readBtn + rb('label', 'label', 'Label') + rb('move', 'moveTo', 'Move to');
+  const own = !dr;
+  const starBtn = own ? rb('star', 'star', t.starred ? 'Unstar' : 'Star') : '';
+  const snzBtn = own && at !== 'trash' && at !== 'spam' && at !== 'sent' ? rb('snooze', 'snooze', 'Snooze') : '';
+  const hov = `<span class="r-acts">${acts}${snzBtn}${starBtn}</span>`;
+  const star = dr ? '' : `<button class="r-star ${t.starred ? 'on' : ''}" data-m="star" data-k="${k}" aria-pressed="${t.starred}" aria-label="${t.starred ? 'Unstar' : 'Star'}" title="${t.starred ? 'Unstar' : 'Star'}">${ic('star', 'xs' + (t.starred ? ' filled' : ''))}</button>`;
+  const later = dr || at === 'trash' || at === 'spam' || at === 'sent' ? '' : `<button class="r-star r-snz ${m.snoozed_until && new Date(m.snoozed_until) > new Date() ? 'on' : ''}" data-m="snooze" data-k="${k}" aria-label="Snooze" title="Snooze">${ic('snooze', 'xs')}</button>`;
   const who = peopleLabel(t);
   const av = MAIL.folder === 'sent' || MAIL.folder === 'drafts' ? personAv((m.to_addrs[0] || {}).name, (m.to_addrs[0] || {}).email) : personAv(R.nameFor(m.from_email, m.from_name), m.from_email, 's36', m);
   return `<div class="row ${t.unread ? 'unread' : ''} ${sel ? 'sel' : ''} ${picked ? 'picked' : ''} ${i === MAIL.sel && MAIL.kb ? 'kb' : ''}" data-open="${k}" role="option" aria-selected="${!!(sel || picked)}">
@@ -697,11 +701,11 @@ function rowHtml(t, i) {
 const skRows = (n) => Array.from({ length: n }, (_, i) => `<div class="row sk-row" aria-hidden="true"><span class="r-av"><span class="av s36 sk"></span></span><span class="r-main"><span class="r-l1"><span class="sk sk-line" style="width:${38 + (i * 17) % 30}%"></span></span><span class="r-l2"><span class="sk sk-line" style="width:${55 + (i * 23) % 40}%"></span></span><span class="r-l3"><span class="sk sk-line" style="width:${64 + (i * 13) % 30}%"></span></span></span></div>`).join('');
 function listHtml() {
   if (!S.accounts.length) return `<div class="mx-empty">${R.emptyHtml('mail', 'Connect your first account', 'Add your Gmail and Outlook accounts. Every inbox shows up here, together.', `<button class="btn primary" data-m="add" data-p="gmail">Add Gmail</button><button class="btn outline" data-m="add" data-p="outlook">Add Outlook</button>`)}</div>`;
-  if (MAIL.loading && !MAIL.have && !MAIL.list.length) return skRows(9);
+  if (MAIL.loading && !MAIL.have && !MAIL.list.length) return skRows(MAIL.q ? 3 : 9);
   if (MAIL.err) return `<div class="mx-empty">${R.emptyHtml('warn', 'Couldn’t load your mail', esc(MAIL.err), '<button class="btn primary" data-m="retry">Try again</button>')}</div>`;
   if (!MAIL.threads.length) {
     const firstSync = S.accounts.some((a) => !a.last_sync_ok_at && a.status === 'active');
-    const msg = MAIL.q ? ['search', 'No results', `Nothing matches “${esc(MAIL.q)}”. Try fewer words, or search older mail.`] : firstSync ? ['sync', 'Bringing in your mail', 'The first sync copies the last 60 days. Messages appear as they arrive.']
+    const msg = MAIL.q ? ['search', 'No results', `Nothing matches “${esc(MAIL.q)}”. Try fewer words, or search older mail. You can also type from:, subject:, has:attachment or is:unread.`] : firstSync ? ['sync', 'Bringing in your mail', 'The first sync copies the last 60 days. Messages appear as they arrive.']
       : MAIL.filter === 'unread' ? ['check2', 'No unread mail', 'You’ve read everything here.'] : MAIL.filter === 'starred' ? ['star', 'Nothing starred here', 'Press s on a conversation to star it.']
       : tabsOn() && MAIL.cat !== 'primary' ? [MAIL.cat === 'promotions' ? 'promo' : 'bell', `No ${MAIL.cat}`, MAIL.cat === 'promotions' ? 'Deals and newsletters land here, out of your way.' : 'Receipts, notifications and updates land here.']
       : (EMPTY[MAIL.folder] || EMPTY.inbox);
@@ -775,10 +779,6 @@ let listSeq = 0;
 // The rows of one view, from the database (and Letter's own drafts for Drafts).
 async function loadRows(v) {
   let rows = await R.D.list(MAIL.allKey === viewKeyOf(v) ? { ...v, all: true } : v);
-  if (R.P3 && v.folder === 'sent' && !v.q && !v.label) {
-    const u = await unsubSent(v.account).catch(() => []);
-    if (u.length) rows = [...rows, ...u].sort((x, y) => (x.received_at < y.received_at ? 1 : -1));
-  }
   // Drafts: Letter's own drafts (yours and Muse's) open back in compose; provider drafts show below them
   if (R.P3 && v.folder === 'drafts' && !v.q) {
     const ds = await R.D.letterDrafts().catch(() => []);
@@ -824,7 +824,7 @@ R.prefetchViews = prefetchViews;
 let prefetching = false;
 async function prefetchBodies() {
   if (prefetching || R.demo) return; prefetching = true;
-  for (const t of MAIL.threads.slice(0, 8)) {
+  for (const t of MAIL.threads.slice(0, 20)) {
     if (t.last._draft) continue;
     const all = cachedThread(t.account_id, tkeys(t), false), latest = all && all.length ? all[all.length - 1] : t.last;
     if (BODY.has(latest.id)) continue;
@@ -835,25 +835,15 @@ async function prefetchBodies() {
 R.refreshList = fetchList;
 R.regroup = () => { MAIL.threads = threadsOf(MAIL.list); if (R.route.name === 'mail') paint(); };
 R.dropCached = () => { CACHE.clear(); THREADS.clear(); TRIED.clear(); };
-// A one-click unsubscribe leaves no message in the mailbox, so Sent shows Letter's own record of it.
-async function unsubSent(account) {
-  if (!S.senders) S.senders = await R.D.senders().catch(() => []);
-  return (S.senders || []).filter((x) => x.kind === 'unsubscribed').map((x) => {
-    let n = {}; try { n = JSON.parse(x.note || '{}'); } catch (e) {}
-    if (n.method !== 'one_click') return null;   // the emailed kind is a real message and arrives with the sync
-    const acct = S.accounts.find((a) => a.id === n.account_id) || S.accounts[0];
-    if (!acct || (account && acct.id !== account)) return null;
-    const name = x.name || x.address;
-    return { id: 'u:' + x.address, account_id: acct.id, thread_key: 'unsub:' + x.address, _unsub: { address: x.address, name, to: n.to || '' }, folder: 'sent', labels: [], from_email: acct.email, from_name: '', to_addrs: [{ name, email: x.address }], cc_addrs: [], subject: 'Unsubscribed from ' + name, snippet: 'One-click unsubscribe request sent' + (n.to ? ' to ' + n.to : ''), received_at: n.at || x.created_at, is_read: true, is_starred: false };
-  }).filter(Boolean);
-}
 
 // ---------- The reading pane ----------
 const BODY = new Map();   // message id -> {html, text, attachments} | Promise
 R.BODY = BODY; R.BRES = new Map();
 function emptyReader() {
   if (!MAIL.threads.length) return '';   // the list already says it is empty
-  return `<div class="rd-empty">${R.emptyHtml('mail', 'Select a conversation', 'Use <kbd>j</kbd>&thinsp;<kbd>k</kbd> to move and <kbd>Enter</kbd> to open.')}</div>`;
+  const keys = [['j  k', 'Move up and down'], ['Enter', 'Open'], ['e', 'Archive'], ['r', 'Reply'], ['c', 'Compose'], ['/', 'Search']];
+  const at = S.accounts.map((a) => Date.parse(a.last_sync_ok_at || '')).filter(Boolean);
+  return `<div class="rd-empty">${R.emptyHtml('mail', 'Select a conversation', `${S.accounts.length} account${S.accounts.length === 1 ? '' : 's'}${at.length ? ` · last checked ${esc(R.fmtTime(new Date(Math.min(...at)).toISOString()))}` : ''}`)}<dl class="rd-keys">${keys.map(([k, v]) => `<div><dt>${k.split('  ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
 }
 const paneSkeleton = () => `<div class="rd-col rd-skel" aria-hidden="true"><span class="sk sk-line" style="width:58%;height:18px"></span><span class="sk sk-line" style="width:24%"></span><div style="display:flex;gap:12px;align-items:center;margin-top:18px"><span class="av s36 sk"></span><span class="sk sk-line" style="width:180px"></span></div>${bodySk()}</div>`;
 function revealReader() {}
@@ -873,7 +863,7 @@ async function warmThreads() {
   if (warming || !R.D.threads) return;
   const want = new Map();
   for (const t of MAIL.threads.slice(0, Math.min(MAIL.limit, 80))) {
-    if (t.last._draft || t.last._unsub) continue;
+    if (t.last._draft) continue;
     const have = new Set((cachedThread(t.account_id, tkeys(t), true) || []).map((m) => m.id));
     if (t.ids.every((id) => have.has(id))) continue;
     const sig = t.key + ':' + t.ids.join();
@@ -912,7 +902,6 @@ async function openThread(key, opts = {}) {
   const [accountId, threadKey] = key.split('|');
   const keys = (t && t.keys) || [threadKey];
   const inTrash = trashView();
-  if (t && t.last._unsub) { MAIL.open = { key, account_id: accountId, note: t.last, msgs: null }; MAIL.sel = MAIL.threads.indexOf(t); return paint(); }
   const known = MAIL.list.filter((m) => m.account_id === accountId && keys.includes(m.thread_key) && !m._draft).sort((x, y) => (x.received_at < y.received_at ? -1 : 1));
   const byId = new Map(known.map((m) => [m.id, m]));
   let cached = cachedThread(accountId, keys, inTrash);
@@ -964,12 +953,6 @@ function paintReader() {
   const box = $('#content .mx-read'); if (!box) return;
   const o = MAIL.open;
   if (!o) { box._rd = ''; box.innerHTML = paneOn() ? emptyReader() : ''; return; }
-  if (o.note) {
-    const n = o.note; box._rd = '';
-    box.innerHTML = `<div class="rd-scroll"><header class="rd-head"><div class="rd-col"><div class="rd-title"><h2>${esc(n.subject)}</h2></div>${paneOn() ? `<div class="rd-acts"><button class="icon-btn" data-m="close" aria-label="Close">${ic('x', 'sm')}</button></div>` : `<div class="rd-acts"><button class="icon-btn" data-m="close" aria-label="Back to the list">${ic('chevL', 'sm')}</button></div>`}</div></header>
-      <div class="rd-col"><p class="rd-note">${esc(n.snippet)} on ${esc(fullWhen(n.received_at))}, from ${esc(n.from_email)}. Their earlier mail went to Trash, and anything more from ${esc(n._unsub.address)} goes to Spam. You can undo this in Settings, under Spam &amp; senders.</p></div></div>`;
-    return;
-  }
   if (!o.msgs) { box._rd = ''; box.innerHTML = loadingHtml(o); return; }
   const a = acctOf(o.account_id) || { color: 'var(--ink3)', email: '' };
   const msgs = o.msgs, head = msgs[msgs.length - 1] || {};
@@ -1043,7 +1026,7 @@ function headHtml(m, latest) {
   const to = all.length ? all.map((x) => (me(x) ? 'me' : esc(R.nameFor(x.email, x.name) || x.email))).join(', ') : 'undisclosed recipients';
   return `<div class="m-head" data-m="collapse" data-id="${m.id}">${personAv(who, m.from_email, 's36', m)}
       <div class="m-who"><div class="m-from"><b>${esc(mine ? who + ' (me)' : who)}</b>${tickFor(m)}${via ? `<span class="chip" title="Sent from ${esc(m.from_email)} through ${esc(via)}, so Letter can’t verify who wrote it">via ${esc(via)}</span>` : ''}</div>
-        <div class="m-to">${addr ? `<span class="em">${esc(addr)}</span> · ` : ''}to ${to} · <time datetime="${esc(m.received_at)}" title="${esc(fullWhen(m.received_at))}">${esc(headWhen(m.received_at))}</time></div></div>
+        <div class="m-to">${addr ? `<span class="em">${via ? 'replies go to ' : ''}${esc(addr)}</span> · ` : ''}to ${to} · <time datetime="${esc(m.received_at)}" title="${esc(fullWhen(m.received_at))}">${esc(headWhen(m.received_at))}</time></div></div>
       <span class="m-tools">${latest ? `<button class="btn outline sm m-reply" data-m="reply-to" data-id="${m.id}" aria-label="Reply to this message">${ic('reply', 'sm')}<span>Reply</span></button>` : `<button class="icon-btn sm" data-m="reply-to" data-id="${m.id}" data-tip="Reply" aria-label="Reply to this message">${ic('reply', 'sm')}</button>`}<button class="icon-btn sm" data-m="msg-more" data-id="${m.id}" data-tip="More" aria-label="More for this message">${ic('more', 'sm')}</button></span></div>`;
 }
 const threadSnip = (m) => {
@@ -1082,7 +1065,10 @@ function attsHtml(m, atts) {
 }
 // Message text already read once is kept in this browser (for this account only, cleared on sign out),
 // so opening it again is instant.
-const HEIGHTS = new Map();   // message id : pane width -> frame height
+const HEIGHTS = new Map();   // message id : pane width : theme -> frame height, kept so a reopened message has its room at once
+try { for (const [k, v] of JSON.parse(localStorage.getItem('letter.heights') || '[]')) HEIGHTS.set(k, v); } catch (e) {}
+let heightsT = 0;
+const keepHeights = () => { clearTimeout(heightsT); heightsT = setTimeout(() => { try { localStorage.setItem('letter.heights', JSON.stringify([...HEIGHTS].slice(-300))); } catch (e) {} }, 800); };
 let store = null;
 const bodyDb = () => store || (store = new Promise((ok, no) => {
   const rq = indexedDB.open('letter-bodies', 1);
@@ -1211,8 +1197,9 @@ function renderBody(el, res, noImages, m) {
   if (known && sk) { sk.remove(); sk = null; }
   if (!known && !sk) { el.innerHTML = bodySk(); sk = el.querySelector('.m-body-sk'); }
   f.srcdoc = frameDoc(res, noImages, m.subject);
-  f.onload = () => {
-    const d = f.contentDocument; if (!d || !d.body) return;
+  const ready = () => {
+    const d = f.contentDocument; if (f.dataset.up || !d || !d.body || !d.body.childNodes.length) return;
+    f.dataset.up = '1';
     nativeBody(d, f, m.id);
     let wide = 0, zoom = null, ratio = 1, natural = 0, shrunk = [];
     // Mail built wider than the pane is scaled down, so nothing clips, rewraps or scrolls sideways. A wide table
@@ -1232,7 +1219,7 @@ function renderBody(el, res, noImages, m) {
       if (need > W + 1 && need !== w) { w = need; b.style.width = w + 'px'; b.style.transform = `scale(${W / w})`; ratio = Math.min(ratio, W / w); natural = Math.max(natural, w); }
       const h = Math.min(Math.ceil(b.getBoundingClientRect().height) + 1, 40000);
       f.style.height = h + 'px';
-      HEIGHTS.set(m.id + ':' + el.clientWidth + ':' + document.documentElement.dataset.theme, h);
+      HEIGHTS.set(m.id + ':' + el.clientWidth + ':' + document.documentElement.dataset.theme, h); keepHeights();
       const scaled = ratio < 0.97;
       if (scaled && !zoom) { zoom = document.createElement('button'); zoom.type = 'button'; zoom.className = 'm-zoom'; zoom.innerHTML = `${ic('search', 'xs')}Scaled to fit · View original`; zoom.onclick = () => zoomBody(m, res, noImages, Math.ceil(natural)); el.appendChild(zoom); }
       if (!scaled && zoom) { zoom.remove(); zoom = null; }
@@ -1244,7 +1231,11 @@ function renderBody(el, res, noImages, m) {
     d.addEventListener('toggle', fit, true);
     f.classList.add('in'); revealReader(); if (MAIL.open && MAIL.open.toLatest) { scrollToLatest(); MAIL.open.toLatest = false; }
   };
+  // The words are there well before the last picture has loaded: show them then, not at the load event.
+  const early = () => { if (f.dataset.up || !f.isConnected) return; const d = f.contentDocument; if (d && d.readyState !== 'loading' && d.body && d.body.childNodes.length) ready(); else requestAnimationFrame(early); };
+  f.onload = ready;
   el.appendChild(f);
+  requestAnimationFrame(early);
 }
 function zoomBody(m, res, noImages, width) {
   openDialog({ title: 'Original size', cls: 'zoom-dlg', body: '<div class="zoom-box"></div>', onMount: (dlg) => {
@@ -1334,7 +1325,6 @@ async function downloadAtt(id, attId) {
 // Applies a change to Letter's copy at once (so the list answers instantly), asks the server to make it in Gmail or
 // Outlook, and puts things back with a clear message if the provider refuses.
 async function modify(ids, change, opts = {}) {
-  ids = ids.filter((id) => !String(id).startsWith('u:'));
   if (!ids.length) return;
   // The rows as they are now, from wherever Letter has them (an Undo acts on rows that have already left the list).
   const have = new Map([...SEEN.values(), ...(S.idx || []), ...((MAIL.open && MAIL.open.msgs) || []), ...MAIL.list].map((m) => [m.id, m]));
@@ -1412,7 +1402,11 @@ function cleanSnip(m, subj) {
   // A forward's preview starts with the phone signature and the forwarding header: say who it came from instead.
   x = x.replace(/^Sent from my [\w]+(?: [A-Z]\w+)?\.?\s*(?=Begin forwarded|-{3}|$)/i, '');
   const fw = /^(?:Begin forwarded message:|-{3,} ?Forwarded message ?-{3,})\s*(?:From:\s*([^<\n]{1,60}?)\s*(?:<|Date:|Sent:|$))?/i.exec(x);
-  if (fw) x = fw[1] ? 'Forwarded from ' + fw[1].replace(/^['"](.*?)['"]/, '$1').replace(/^['"]|['"]$/g, '') : 'Forwarded message';
+  if (fw) {
+    // Words that follow the forwarded header fill the rest of the line.
+    const to = /\bTo:\s*(?:[^<>]{0,60}<[^<>]*>|\S+@\S+)\s*/i.exec(x), rest = to ? x.slice(to.index + to[0].length).trim() : '';
+    x = (fw[1] ? 'Forwarded from ' + fw[1].replace(/^['"](.*?)['"]/, '$1').replace(/^['"]|['"]$/g, '') : 'Forwarded message') + (rest.length > 3 ? ': ' + rest : '');
+  }
   // "Acme Logo" or "Trump Store Logo COLLECTIONS…": a picture's description, not words from the message.
   const names = [m.from_name, String(m.from_name || '').split(' ')[0], orgOf(String(m.from_email || '').split('@')[1] || '.').split('.')[0]].filter((n) => n && n.length > 2);
   for (const n of names) x = x.replace(new RegExp('^' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[\\s-]*logo\\b\\s*', 'i'), '');
@@ -1441,7 +1435,7 @@ function fixMoney(subject, snippet) {
 function rowWhen(iso) {
   const g = groupOf(iso), d = new Date(iso);
   if (g === 'Today' || g === 'Yesterday') return R.fmtTime(iso);
-  if (g === 'This week') return d.toLocaleDateString([], { weekday: 'short' });
+  // A bare weekday name is ambiguous: anything before yesterday shows its date (the full time is in the tooltip).
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
 }
 function labelsOn(t) { return (t.labels || []).map((pid) => S.labels.find((l) => l.account_id === t.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean); }
@@ -1504,7 +1498,7 @@ function pick(k, range) {
 function bulkMenu(b) {
   const ids = pickedIds(), back = () => bulkMenu(b);
   const mark = (read) => { const list = msgsOf(ids).filter((x) => x.is_read !== read).map((x) => x.id); toast(read ? 'Marked as read' : 'Marked as unread', () => modify(list, { read: !read }, { quiet: true })); modify(list, { read }); };
-  openMenu(b, [{ label: 'Mark as read', icon: 'mailOpen', run: () => mark(true) }, { label: 'Mark as unread', icon: 'unread', run: () => mark(false) }, { label: 'Move to…', icon: 'folder', hint: 'v', run: () => moveMenu(b, ids, back) }, { label: 'Label…', icon: 'label', hint: 'l', run: () => labelMenu(b, ids, back) }, { sep: 1 }, { label: 'Mark as spam', icon: 'spam', hint: '!', run: () => bulk('spam') },
+  openMenu(b, [{ label: 'Mark as read', icon: 'mailOpen', run: () => mark(true) }, { label: 'Mark as unread', icon: 'unread', run: () => mark(false) }, { label: 'Move to…', icon: 'moveTo', hint: 'v', run: () => moveMenu(b, ids, back) }, { label: 'Label…', icon: 'label', hint: 'l', run: () => labelMenu(b, ids, back) }, { sep: 1 }, { label: 'Mark as spam', icon: 'spam', hint: '!', run: () => bulk('spam') },
     { label: 'Unsubscribe', icon: 'mailX', disabled: !msgsOf(ids).some((m) => m.list_unsub), run: () => R.X.unsubscribeMany(msgsOf(ids), () => { SEL.clear(); paint(true); }) },
     { label: 'Block senders', icon: 'ban', run: () => { const em = [...new Set(msgsOf(ids).map((m) => m.from_email.toLowerCase()))]; SEL.clear(); em.forEach((x) => R.X.block(x)); } }]);
 }
@@ -1633,7 +1627,7 @@ function moreMenu(b) {
     !['trash', 'spam', 'sent'].includes(h.folder) && { label: 'Snooze…', icon: 'snooze', hint: 'b', run: () => snoozeMenu(b, ids) },
     { label: 'Print', icon: 'printer', hint: '⌘P', run: () => R.printThread() },
     { label: 'Label…', icon: 'label', hint: 'l', run: () => labelMenu(b, ids, () => moreMenu(b)) },
-    { label: 'Move to…', icon: 'folder', hint: 'v', run: () => moveMenu(b, ids, () => moreMenu(b)) },
+    { label: 'Move to…', icon: 'moveTo', hint: 'v', run: () => moveMenu(b, ids, () => moreMenu(b)) },
     { sep: 1 },
     { label: 'Add to Daylight…', icon: 'calPlus', run: () => R.X.eventDialog(t, h) },
     { label: 'Create a rule from this…', icon: 'filter', run: () => R.X.ruleDialog({ from: from }) },
@@ -1710,8 +1704,7 @@ async function onClick(e) {
     if (act === 'draft-del') { const t = threadByKey(k); const d = t.last._draft; try { await R.D.deleteDraft(d.id); MAIL.list = MAIL.list.filter((m) => m.id !== 'd:' + d.id); MAIL.threads = threadsOf(MAIL.list); paint(true); loadCounts().then(R.renderSide); toast('Draft discarded', async () => { const { id, ...rest } = d; await R.D.saveDraft({ ...rest, id }); fetchList(); loadCounts().then(R.renderSide); }); } catch (x) { fail(x, 'Couldn’t discard the draft'); } return; }
     if (act === 'cat') {
       MAIL.cat = b.dataset.v; MAIL.sel = 0; MAIL.threads = threadsOf(MAIL.list);
-      // A conversation from another tab doesn't stay open beside a list it isn't in.
-      if (MAIL.open && !MAIL.threads.some((t) => t.key === MAIL.open.key)) { MAIL.open = null; history.replaceState(null, '', BASE + urlFor(MAIL)); return paint(); }
+      // What you were reading stays open beside the new list.
       return paint(true);
     }
     if (act === 'not-spam') return R.X.notSpam(idsOf(k || MAIL.open.key));

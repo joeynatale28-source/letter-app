@@ -118,7 +118,7 @@ function build(d, opts) {
 function placeCaretStart(elm) { try { const r = document.createRange(); r.setStart(elm, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {} }
 function paintFrom() {
   const a = S.accounts.find((x) => x.id === CS.d.account_id);
-  CS.el.querySelector('[data-from]').innerHTML = a ? `${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span>${ic('chevD', 'xs')}` : '<span class="em">Connect an account to send</span>';
+  CS.el.querySelector('[data-from]').innerHTML = a ? `<span class="cs-prov" aria-hidden="true">${R.provLogo(a.provider)}</span><span>${esc(R.accFull(a))}</span>${ic('chevD', 'xs')}` : '<span class="em">Connect an account to send</span>';
 }
 function paintList(k) {
   const box = CS.el.querySelector(`[data-list="${k}"]`), inp = box.querySelector('input');
@@ -292,8 +292,8 @@ R.closeCompose = closeSheet;
 // Throwing away something you wrote asks first; an empty draft just closes.
 function discard() {
   collect();
-  if (untouched()) return reallyDiscard(true);
-  R.confirmDialog({ title: 'Discard this draft?', ok: 'Discard', text: 'What you wrote here is thrown away.', run: reallyDiscard });
+  // No "are you sure": it goes at once, and the message that says so can bring it back.
+  reallyDiscard();
 }
 async function reallyDiscard(quiet) {
   if (!CS) return;

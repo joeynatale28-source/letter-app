@@ -35,7 +35,7 @@ function words(o) {
 }
 const field = (label, value, mono) => value ? `<button type="button" class="oc-f" data-oc="copy" data-v="${esc(value)}" aria-label="Copy ${esc(label.toLowerCase())} ${esc(value)}"><span>${label}</span><b${mono ? ' class="mono"' : ''}>${esc(value)}</b><i class="oc-cp">${ic('copy', 'xs')}</i><i class="oc-ok">${ic('check', 'xs')}Copied</i></button>` : '';
 const fact = (label, value) => value ? `<div class="oc-v"><span>${label}</span><b>${esc(value)}</b></div>` : '';
-const drawn = new Set(), OPEN = new Set();
+const OPEN = new Set();
 function card(o, msgs) {
   const { at, state, big } = words(o);
   const carrier = CARRIER[o.carrier];
@@ -111,8 +111,6 @@ R.wireOrders = (box) => {
   box.querySelectorAll('.oc-wrap').forEach((w) => {
     w.onclick = onClick;
     const o = (S.orders || []).find((x) => x.id === w.dataset.oid);
-    const key = o && o.id + ':' + o.status;
-    if (key && !drawn.has(key)) { drawn.add(key); w.querySelector('.oc-steps').classList.add('go'); }
     setOpen(w, OPEN.has(w.dataset.oid));
   });
   box.querySelectorAll('.oc-pic img').forEach((i) => {

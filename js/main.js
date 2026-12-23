@@ -89,6 +89,7 @@ function renderToolbar(title, actions = '', opts = {}) {
   const qi = $('#tb-q'); if (!qi) return;
   const qx = tb.querySelector('[data-search-x]'), kb = tb.querySelector('.tb-search kbd');
   let t = 0;
+  const tq = $('#tb-q'); if (tq && !opts.ph) { tq.onfocus = () => { tq.placeholder = 'Try from: or has:attachment'; }; tq.onblur = () => { tq.placeholder = 'Search mail'; }; }
   const onQ = opts.onSearch || ((v) => R.search && R.search(v));
   const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : 240); };
   // The suggestions step aside as you type, so the results can be seen filtering.
@@ -204,7 +205,8 @@ const DL_ICONS = {
 };
 const dlIcon = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DL_ICONS[name]}</svg>`;
 const rowIcon = (name) => ic(name).replace('<svg class="', '<svg width="18" height="18" class="ic ');
-const sideCount = (n, what) => `<span class="rail-hide side-num" aria-label="${n} ${what}">${num(n)}</span><b class="rail-badge" aria-hidden="true">${n > 99 ? '99+' : n}</b>`;
+// Collapsed, unread is a dot; waiting drafts show nothing there.
+const sideCount = (n, what) => `<span class="rail-hide side-num" aria-label="${n} ${what}">${num(n)}</span>${what === 'unread' ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}`;
 let sideHtml = '';
 const tabletRail = matchMedia('(min-width: 640px) and (max-width: 899px)');   // the width where the sidebar is only its icons
 tabletRail.addEventListener('change', () => { closeMenu(); if (S.me && $('#sidebar').firstElementChild) renderSide(); });
@@ -216,8 +218,8 @@ function renderSide() {
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
   const showCount = S.cfg.unreadCount !== 'hide';
-  // One rule for counts: unread mail on Inbox, Trash and each account, and how many drafts are waiting. Nothing else.
-  const WHAT = { inbox: 'unread', trash: 'unread', drafts: 'saved' };
+  // One rule for counts: unread mail on Inbox and each account, and how many drafts are waiting. Zero shows nothing.
+  const WHAT = { inbox: 'unread', drafts: 'saved' };
   const sideRow = (attrs, icon, label, on, extra = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
@@ -235,7 +237,7 @@ function renderSide() {
     const on = M.account === a.id;
     const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
     const tip = `${a.email}${warn ? ' · ' + R.acctProblem(a) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}`;
-    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a.provider)}<i class="rail-mark" style="--c:${esc(a.color || '#8a8a8a')}">${esc(R.accInitial(a))}</i>${n && showCount ? `<b class="rail-badge">${n > 99 ? '99+' : n}</b>` : ''}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">@${esc(a.email.split('@')[1] || '')}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}${showCount ? `<span class="row-end side-num rail-hide">${num(n)}</span>` : ''}</button>`;
+    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a.provider)}${n && showCount ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">@${esc(a.email.split('@')[1] || '')}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}${showCount ? `<span class="row-end side-num rail-hide">${n ? num(n) : ''}</span>` : ''}</button>`;
   };
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
@@ -243,7 +245,7 @@ function renderSide() {
   const labelRow = (l) => {
     const path = l.name.split('/'), depth = path.length > 1 && byName.some((x) => x.name.toLowerCase() === path.slice(0, -1).join('/').toLowerCase()) ? path.length - 1 : 0;
     const sel = onMail && M.label === l.id, a = S.accounts.find((x) => x.id === l.account_id), c = esc(l.color || (a ? a.color : '#8a8a8a'));
-    return `<button class="cal-row" data-act="label" data-id="${l.id}" aria-pressed="${sel}" title="${esc(l.name)}" style="padding-left:${8 + depth * 16}px"><span class="cal-check" style="background:${c};border-color:${c}"></span><span class="cal-name">${esc(depth ? path[path.length - 1] : l.name)}</span>${sel ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}</button>`;
+    return `<button class="cal-row" data-act="label" data-id="${l.id}" aria-pressed="${sel}" title="${esc(l.name)}" style="padding-left:${8 + depth * 16}px">${rail ? `<span class="cal-check row-prov" style="color:${c}">${ic('label', 'sm')}</span>` : `<span class="cal-check" style="background:${c};border-color:${c}"></span>`}<span class="cal-name">${esc(depth ? path[path.length - 1] : l.name)}</span>${sel ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}</button>`;
   };
   const labels = (labelsAll ? byName : byName.slice(0, 6)).map(labelRow).join('')
     + (!byName.length ? `<button class="cal-row" data-act="add-label"><span class="cal-check row-prov">${dlIcon('plus', 16)}</span><span class="cal-name off">New label</span></button>` : '')
@@ -257,7 +259,7 @@ function renderSide() {
   // Apps are switched from the open sidebar only. Collapsed, the chevrons open the sidebar first, then the menu.
   const shut = rail || tabletRail.matches;
   const brandInner = `${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span>`;
-  const brand = rail && !tabletRail.matches ? `<button type="button" class="brand-home app-switch" data-act="rail-apps" title="Switch app" aria-label="Expand sidebar and switch app">${brandInner}<span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>`
+  const brand = rail && !tabletRail.matches ? `<button type="button" class="brand-home app-switch" data-act="rail-apps" title="Switch app" aria-label="Expand sidebar and switch app">${brandInner}<span class="app-chev app-grid" aria-hidden="true">${[5, 12, 19].map((y) => [5, 12, 19].map((x) => `<i style="left:${x - 2}px;top:${y - 2}px"></i>`).join('')).join('')}</span></button>`
     : shut ? `<button type="button" class="brand-home" data-act="account" data-id="" aria-label="Letter home" title="Letter home">${brandInner}</button>`
     : `<button type="button" class="brand-home app-switch" data-act="apps" title="Switch app" aria-label="Letter, switch app" aria-haspopup="menu" aria-expanded="false">${brandInner}<span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>`;
   const html = `<div class="side-top">
@@ -630,7 +632,7 @@ function hideBoot() { const b = $('#boot'); if (!b || b.classList.contains('out'
 function showBoot() {
   if ($('#boot')) return;
   const b = document.createElement('div'); b.className = 'boot'; b.id = 'boot';
-  b.innerHTML = `<div class="boot-shell" aria-hidden="true"><div class="bs-side">${'<i class="sk"></i>'.repeat(9)}</div><div class="bs-list">${'<div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div>'.repeat(8)}</div><div class="bs-read"></div></div><span class="sr-only" role="progressbar" aria-label="Loading Letter"></span>`;
+  b.innerHTML = `<div class="boot-shell" aria-hidden="true"><div class="bs-side"><span class="bs-brand"><img class="l" src="assets/letter-light.svg" alt=""><img class="d" src="assets/letter-dark.svg" alt=""><b>Letter</b></span>${'<i class="sk"></i>'.repeat(9)}</div><div class="bs-list">${'<div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div>'.repeat(8)}</div><div class="bs-read"></div></div><span class="sr-only" role="progressbar" aria-label="Loading Letter"></span>`;
   document.body.appendChild(b);
 }
 function clearData() {

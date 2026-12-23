@@ -521,7 +521,8 @@ function entries(list) {
 }
 // People listed twice under the same name, to merge with one click.
 const duplicates = (list) => { const by = new Map(); for (const e of list) if (!e.company && /\s/.test(e.name)) by.set(e.name.toLowerCase(), [...(by.get(e.name.toLowerCase()) || []), e]); return [...by.values()].filter((g) => g.length > 1); };
-const tick = (email, name) => { const b = R.brandOf(email, null, name); return b && b.verified ? `<span class="vtick" title="Verified sender: ${esc(b.domain)}">${ic('check', 'xs')}</span>` : ''; };
+// In Contacts the check is only for a company Letter knows: a service desk or a system address gets none.
+const tick = (email, name) => { const b = R.brandOf(email, null, name); return b && b.verified && b.official && isCompany({ email, name }) ? `<span class="vtick" title="Verified sender: ${esc(b.domain)}">${ic('check', 'xs')}</span>` : ''; };
 
 // ----- Import and export (CSV or vCard) -----
 const download = (name, type, text) => { const url = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
@@ -603,7 +604,7 @@ async function contactsView(c) {
     const key = JSON.stringify([x, nm, emails]); if (box._k === key) return; box._k = key;
     const blocked = (S.senders || []).some((s) => s.kind === 'block' && s.address === x.email);
     const btn = (k, icon, label, cls = 'outline') => `<button class="btn ${cls} sm" data-cx="${k}">${ic(icon, 'sm')}${label}</button>`;
-    box.innerHTML = `<div class="cx-card"><button class="icon-btn rd-back" data-cx="back" aria-label="Back" style="display:none">${ic('chevL')}</button><div class="cx-top">${R.personAv(nm, x.email, 's56')}<div><h2>${esc(nm)}${tick(x.email, nm)}</h2><div class="em">${emails.slice(0, 8).map(esc).join('<br>')}${emails.length > 8 ? `<br>and ${emails.length - 8} more` : ''}${x.custom_name && x.name && x.name !== x.custom_name ? `<br>their name: ${esc(x.name)}` : ''}</div></div></div>
+    box.innerHTML = `<div class="cx-card"><button class="icon-btn rd-back" data-cx="back" aria-label="Back" style="display:none">${ic('chevL')}</button><div class="cx-top">${R.personAv(nm, x.email, 's56')}<div><h2>${esc(nm)}${tick(x.email, nm)}</h2>${R.viaOf(x.email) ? `<span class="chip" title="This address belongs to ${esc(R.viaOf(x.email))}, not to the name shown, so Letter can’t verify who writes from it">via ${esc(R.viaOf(x.email))}</span>` : ''}<div class="em">${emails.slice(0, 8).map(esc).join('<br>')}${emails.length > 8 ? `<br>and ${emails.length - 8} more` : ''}${x.custom_name && x.name && x.name !== x.custom_name ? `<br>their name: ${esc(x.name)}` : ''}</div></div></div>
       <div class="cx-acts">${btn('write', 'pen', 'Write', 'primary')}${btn('fav', 'star', x.favorite ? 'Unfavorite' : 'Favorite')}${btn('vip', 'bell', x.vip ? 'Remove VIP' : 'VIP')}${btn('group', 'people', 'Groups')}${btn('rename', 'pencil', 'Rename')}${R.P3 ? btn('merge', 'people', 'Merge with…') : ''}${btn('block', 'ban', blocked ? 'Unblock' : 'Block')}${btn('delete', 'trash', 'Delete', 'ghost')}${btn('search', 'search', 'All mail', 'ghost')}</div>
       ${(x.groups || []).length ? `<p class="muted" style="font-size:12.5px;margin:-14px 0 8px">In ${esc(x.groups.join(', '))}</p>` : ''}
       <div class="cx-sec">Recent conversations</div><div data-cx-threads>${Array.from({ length: 4 }, () => '<div class="cx-th"><span class="sk sk-line" style="width:70%"></span></div>').join('')}</div></div>`;

@@ -1383,3 +1383,41 @@ html.side-rail .bs-side { padding: 84px 14px; }
 /* Accent color (Appearance): room for the ring around the chosen color */
 .settings .accent-sw { padding: 12px 0 8px; }
 .theme-card.on::after { color: var(--on-accent); }
+
+/* ---- Hover: one group of actions, on a solid ground over the date. It never takes a click meant for the row. ---- */
+.row > .r-acts, .row .r-acts { top: 6px; bottom: auto; right: 8px; background: var(--raised); pointer-events: none; z-index: 3; }
+.row .r-acts * { pointer-events: none; }
+.row:hover .r-acts, .row:focus-within .r-acts { pointer-events: auto; }
+.row:hover .r-acts *, .row:focus-within .r-acts * { pointer-events: auto; }
+@media (hover: hover) {
+  /* The row's own star and snooze only show what is already on; the buttons live in the group. */
+  .row .r-star:not(.on), .row:hover .r-star:not(.on), .row:focus-within .r-star:not(.on) { display: none; }
+  .row .r-star.on { pointer-events: none; }
+}
+/* While the message is still on its way, Reply and Forward wait for it, so nothing is pushed down in front of you. */
+.mx-read .rd-col:has(.m-body-sk) > .rd-reply { visibility: hidden; }
+/* Nothing open: the pane is the same warm ground as the list beside it. */
+:root[data-theme="light"] .mx:not(.reading) .mx-read { --bg: #f6f5f1; background: #f6f5f1; }
+/* Expanded compose is a page the width of the reader, not the whole window. */
+.cs.big { width: min(760px, calc(100vw - 32px)); height: min(720px, calc(100dvh - 48px)); }
+.cs-prov { display: inline-flex; flex: none; } .cs-prov .plogo { width: 14px; height: 14px; }
+.settings [data-seg="rows"], .settings [data-seg="readingPane"] { min-height: 36px; padding-left: 16px; padding-right: 16px; }
+.pv-rows { margin: 2px 16px 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.pv-rows > div { display: flex; gap: 10px; align-items: center; padding: 10px 12px; } .pv-rows > div + div { border-top: 1px solid var(--line); }
+.pv-rows i { width: 28px; height: 28px; border-radius: 50%; background: var(--fill); flex: none; }
+.pv-rows span { display: grid; min-width: 0; font-size: 12.5px; line-height: 1.45; } .pv-rows b, .pv-rows em, .pv-rows small { font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pv-rows small { color: var(--ink3); font-size: 12px; }
+.pv-rows.one > div { padding-top: 4px; padding-bottom: 4px; } .pv-rows.one small { display: none; } .pv-rows.one i { width: 22px; height: 22px; }
+.pv-pane { display: flex; gap: 4px; height: 64px; width: 120px; margin: 2px 16px 12px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; }
+.pv-pane i { border-radius: 4px; background: var(--fill); } .pv-pane i:nth-child(1) { width: 14px; } .pv-pane i:nth-child(2) { width: 38px; } .pv-pane i:nth-child(3) { flex: 1; background: var(--press); }
+.pv-pane.off i:nth-child(2) { flex: 1; } .pv-pane.off i:nth-child(3) { display: none; }
+.cx-count, .cx-row .em, .cx-dup span { overflow-wrap: anywhere; }
+.rd-empty:has(.rd-keys) { flex-direction: column; justify-content: center; }
+.rd-keys { display: grid; grid-template-columns: repeat(2, auto); gap: 8px 28px; margin: 18px 0 0; font-size: 12.5px; color: var(--ink3); }
+.rd-keys div { display: flex; align-items: center; gap: 10px; } .rd-keys dt { min-width: 52px; text-align: right; } .rd-keys dd { margin: 0; }
+.oc-pic.load .svg { visibility: hidden; }
+.oc-meta { font-size: 13px; gap: 4px; margin-top: 6px; } .oc-meta .icon-btn { width: 32px; height: 32px; }
+.rd-count { white-space: nowrap; }
+.bs-brand { display: flex; align-items: center; gap: 10px; position: absolute; top: 20px; left: 24px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.bs-side { position: relative; } .bs-brand img { width: 32px; height: 32px; } .bs-brand .d { display: none; }
+:root:not([data-theme="light"]) .bs-brand .d { display: block; } :root:not([data-theme="light"]) .bs-brand .l { display: none; }
+html.side-rail .bs-brand { left: 16px; } html.side-rail .bs-brand b { display: none; }
