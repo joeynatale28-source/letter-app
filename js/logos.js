@@ -3,22 +3,37 @@
 (() => {
 'use strict';
 const R = (window.R = window.R || {});
-const S = 128, done = new Map();   // original data: URL -> fitted PNG
+// Drawn close to the size it is shown at (the largest circle is 56px), so the browser never has to shrink it much.
+const S = Math.min(224, Math.round(56 * Math.max(1, window.devicePixelRatio || 1))), done = new Map();   // original data: URL -> fitted PNG
 
 // Pure: pixels in, pixels drawn out. Returns a data: URL, or null when there is nothing to draw.
 function fit(img, bimi) {
   const nw = img.naturalWidth || S, nh = img.naturalHeight || S, k = 256 / Math.max(nw, nh);
   const w = Math.max(1, Math.round(nw * k)), h = Math.max(1, Math.round(nh * k));
   const src = document.createElement('canvas'); src.width = w; src.height = h;
-  const g = src.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h);
+  const g = src.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w, h);
   const d = g.getImageData(0, 0, w, h).data;
   const px = (x, y) => { const i = (y * w + x) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; };
+  // Puts part of the picture on a filled square. A vector logo stays a vector, so it is sharp on any screen.
+  const vector = /^data:image\/svg\+xml/.test(img.src);
+  const place = (fill, sx, sy, sw, sh, dx, dy, dw, dh) => {
+    if (vector) {
+      const zx = dw / sw, zy = dh / sh;
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}">`
+        + (fill ? `<rect width="${S}" height="${S}" fill="${fill}"/>` : '')
+        + `<svg x="${dx}" y="${dy}" width="${dw}" height="${dh}" viewBox="0 0 ${dw} ${dh}" overflow="hidden">`
+        + `<image x="${-sx * zx}" y="${-sy * zy}" width="${w * zx}" height="${h * zy}" preserveAspectRatio="none" href="${img.src}"/></svg></svg>`);
+    }
+    const c = document.createElement('canvas'); c.width = c.height = S;
+    const o = c.getContext('2d'); o.imageSmoothingQuality = 'high';
+    if (fill) { o.fillStyle = fill; o.fillRect(0, 0, S, S); }
+    o.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
+    return c.toDataURL();
+  };
   const near = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 36;
   // An official BIMI logo that is square with its own background is made for a circle: shown as published.
   if (bimi && Math.abs(nw / nh - 1) < 0.02 && [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)].every((c) => c[3] > 250)) {
-    const full = document.createElement('canvas'); full.width = full.height = S;
-    const f = full.getContext('2d'); f.imageSmoothingQuality = 'high';
-    const published = () => { f.drawImage(src, 0, 0, S, S); return full.toDataURL(); };
+    const published = () => (vector ? img.src : place('', 0, 0, w, h, 0, 0, S, S));
     const c0 = px(1, 1);
     // Artwork that runs into the corners in several colours has no background to work with.
     if (![px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)].every((c) => near(c, c0))) {
@@ -40,9 +55,7 @@ function fit(img, bimi) {
     if ([a0 <= 2, b0 <= 2, a1 >= w - 3, b1 >= h - 3].filter(Boolean).length === 1) return published();
     if (Math.hypot(mx - w / 2, my - h / 2) + far <= w * 0.52) return published();
     const z = Math.min((S * 0.7) / Math.max(mw, mh), (S * 0.47) / far);
-    f.fillStyle = `rgb(${c0[0]},${c0[1]},${c0[2]})`; f.fillRect(0, 0, S, S);
-    f.drawImage(src, a0, b0, mw, mh, S / 2 - (mw * z) / 2, S / 2 - (mh * z) / 2, mw * z, mh * z);
-    return full.toDataURL();
+    return place(`rgb(${c0[0]},${c0[1]},${c0[2]})`, a0, b0, mw, mh, S / 2 - (mw * z) / 2, S / 2 - (mh * z) / 2, mw * z, mh * z);
   }
   // A background is four solid corners of one colour.
   const corners = [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)];
@@ -53,10 +66,8 @@ function fit(img, bimi) {
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
     const p = px(x, y); n++; if (p[0] > 225 && p[1] > 225 && p[2] > 225) white++;
   }
-  const out = document.createElement('canvas'); out.width = out.height = S;
-  const o = out.getContext('2d'); o.imageSmoothingQuality = 'high';
   const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
-  if (!n) { if (!bg) return null; o.fillStyle = rgb(bg); o.fillRect(0, 0, S, S); return out.toDataURL(); }
+  if (!n) return bg ? place(rgb(bg), 0, 0, w, h, 0, 0, S, S) : null;
   const bw = x1 - x0 + 1, bh = y1 - y0 + 1, cx = x0 + bw / 2, cy = y0 + bh / 2;
   // A tile's colour fills the circle. Its artwork is drawn as large as it can be without the rim cutting into it.
   function drawTile(x, y, tw, th, c) {
@@ -68,9 +79,7 @@ function fit(img, bimi) {
     const rim = [0.2, 0.35, 0.5, 0.65, 0.8].flatMap((t) => [px(Math.round(x + tw * t), y + q), px(Math.round(x + tw * t), y + th - q), px(x + q, Math.round(y + th * t)), px(x + tw - q, Math.round(y + th * t))]);
     const flat = rim.filter((p) => Math.abs(p[0] - c[0]) + Math.abs(p[1] - c[1]) + Math.abs(p[2] - c[2]) < 9).length >= 14;
     const fill = S / Math.min(tw, th), z = flat ? Math.min(fill, (S * 0.4) / far) : fill;
-    o.fillStyle = rgb(c); o.fillRect(0, 0, S, S);
-    o.drawImage(src, x, y, tw, th, S / 2 - (tw * z) / 2, S / 2 - (th * z) / 2, tw * z, th * z);
-    return out.toDataURL();
+    return place(rgb(c), x, y, tw, th, S / 2 - (tw * z) / 2, S / 2 - (th * z) / 2, tw * z, th * z);
   }
   function tileOf() {
     const seen = new Map();
@@ -109,14 +118,11 @@ function fit(img, bimi) {
       reach = Math.max(reach, Math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2));
       far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
     }
-    o.fillStyle = bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff'; o.fillRect(0, 0, S, S);
+    const under = bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff';
     // A round badge fills the circle. A square file that already fits is drawn as published.
-    if (!round && w === h && reach <= w * 0.5) o.drawImage(src, 0, 0, S, S);
-    else {
-      const z = round ? S / (2 * mid) : Math.min((S * 0.8) / (2 * mid), (S * 0.47) / far);
-      o.drawImage(src, x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
-    }
-    return out.toDataURL();
+    if (!round && w === h && reach <= w * 0.5) return place(under, 0, 0, w, h, 0, 0, S, S);
+    const z = round ? S / (2 * mid) : Math.min((S * 0.8) / (2 * mid), (S * 0.47) / far);
+    return place(under, x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
   }
   // A long wordmark cannot be read in a circle: the initial is clearer.
   if (bw / bh > 2.4) return '';
@@ -126,9 +132,7 @@ function fit(img, bimi) {
   // A round badge fills the circle too; other marks stop short of the rim.
   const disc = square && (!bg || (bg[0] > 240 && bg[1] > 240 && bg[2] > 240)) && far <= (Math.max(bw, bh) / 2) * 1.04 && n / (bw * bh) > 0.7;
   const z = disc ? S / Math.max(bw, bh) : Math.min((S * 0.62) / Math.sqrt(bw * bh), (S * 0.7) / Math.max(bw, bh), (S * 0.46) / far);
-  o.fillStyle = bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff'; o.fillRect(0, 0, S, S);
-  o.drawImage(src, x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
-  return out.toDataURL();
+  return place(bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff', x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
 }
 
 // The picture for a logo: the fitted one once it has been made, else the original (hidden until it is fitted).
