@@ -297,8 +297,16 @@ body.reduce-motion .create-main:active { transform: none !important; }
 #sidebar.rail .brand-home.app-switch { flex-direction: column; gap: 4px; }
 #sidebar.rail .app-chev { margin: 0; }
 @media (max-width: 899px) and (min-width: 640px) { #sidebar .brand-row { flex-direction: column; gap: 4px; } #sidebar .brand-home.app-switch { flex-direction: column; gap: 4px; } #sidebar .app-chev { margin: 0; } }
-.menu.app-menu { width: 232px; }
-.menu.app-menu .mi { min-height: 44px; }
+/* the switcher's menu, value for value Daylight's */
+.menu.app-menu { width: 232px; padding: 6px; border-radius: 12px; background: #fffefa; border: 1px solid rgba(40,36,28,.13); box-shadow: 0 8px 24px rgba(40,36,28,.1), 0 1px 3px rgba(40,36,28,.08); animation: appMenuIn 140ms cubic-bezier(.2,.8,.2,1) both; }
+:root[data-theme="dark"] .menu.app-menu { background: #282828; border-color: #333333; box-shadow: 0 12px 40px rgba(0,0,0,.28), 0 2px 8px rgba(0,0,0,.12); }
+.menu.app-menu.out { animation: popOut 120ms forwards; }
+.menu.app-menu .mi { min-height: 44px; padding: 0 12px; gap: 12px; border-radius: 8px; font-size: 15px; font-weight: 500; }
+.menu.app-menu .mi:hover, .menu.app-menu .mi:focus-visible { background: #ECEBE6; }
+:root[data-theme="dark"] .menu.app-menu .mi:hover, :root[data-theme="dark"] .menu.app-menu .mi:focus-visible { background: #2e2e2e; }
+.menu.app-menu .mic { width: 20px; height: 20px; flex: none; display: grid; place-items: center; }
+.menu.app-menu .mck { width: 16px; }
+@keyframes appMenuIn { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
 
 /* account rows: the whole address on two lines, every row the same height; less air above section headings */
 #sidebar:not(.rail) .cal-row.acct { height: 46px !important; min-height: 46px !important; }

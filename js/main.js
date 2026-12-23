@@ -181,6 +181,8 @@ const dlIcon = (name, size = 18) => `<svg class="ic" width="${size}" height="${s
 const rowIcon = (name) => ic(name).replace('<svg class="', '<svg width="18" height="18" class="ic ');
 const sideCount = (n, what) => `<span class="rail-hide side-num" aria-label="${n} ${what}">${num(n)}</span>`;
 let sideHtml = '';
+const tabletRail = matchMedia('(min-width: 640px) and (max-width: 899px)');   // the width where the sidebar is only its icons
+tabletRail.addEventListener('change', () => { closeMenu(); if (S.me && $('#sidebar').firstElementChild) renderSide(); });
 function renderSide() {
   const rail = railOn(); document.documentElement.classList.toggle('side-rail', rail);
   const side = $('#sidebar'); side.classList.toggle('rail', rail);
@@ -224,9 +226,14 @@ function renderSide() {
     : `<div class="create-pill"><button class="create-main" data-act="compose" title="Compose (c)" aria-label="Compose">${dlIcon('plus', 20)}<span class="create-label">Compose</span></button></div>`;
   const who = S.me.name || S.me.email || '';
   const initials = who.trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase()).slice(0, 2).join('') || '?';
+  // Apps are switched from the open sidebar only. Collapsed to icons, the logo just goes home.
+  const shut = rail || tabletRail.matches;
+  const brandInner = `${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span>`;
+  const brand = shut ? `<button type="button" class="brand-home" data-act="account" data-id="" aria-label="Letter home" title="Letter home">${brandInner}</button>`
+    : `<button type="button" class="brand-home app-switch" data-act="apps" title="Switch app" aria-label="Letter, switch app" aria-haspopup="menu" aria-expanded="false">${brandInner}<span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>`;
   const html = `<div class="side-top">
       <div class="brand-row">
-        <button type="button" class="brand-home app-switch" data-act="apps" title="Switch app" aria-label="Letter, switch app" aria-haspopup="menu" aria-expanded="false">${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span><span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>
+        ${brand}
         ${rail ? '' : `<button class="icon-btn" id="collapseBtn" data-act="rail" data-v="1" title="Collapse sidebar" aria-label="Collapse sidebar">${dlIcon('collapse', 16)}</button>`}
       </div>
       ${create}
