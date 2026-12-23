@@ -132,7 +132,7 @@ function paintList(k) {
 }
 function paintAtts() {
   const box = CS.el.querySelector('.cs-atts');
-  box.innerHTML = (CS.d.attachments || []).map((x, i) => `<span class="cs-att" title="${esc(x.name)}">${ic(x.kind === 'shelf' ? 'drive' : /^image\//.test(x.mime || '') ? 'image' : 'file', 'sm')}<span>${esc(x.name)}</span><small>${esc(R.fmtSize(x.size))}</small><button type="button" data-rmatt="${i}" aria-label="Remove ${esc(x.name)}">${ic('x', 'xs')}</button></span>`).join('');
+  box.innerHTML = (CS.d.attachments || []).map((x, i) => `<span class="cs-att" title="${esc(x.name)}">${ic(x.kind === 'shelf' ? 'shelf' : /^image\//.test(x.mime || '') ? 'image' : 'file', 'sm')}<span>${esc(x.name)}</span><small>${esc(R.fmtSize(x.size))}</small><button type="button" data-rmatt="${i}" aria-label="Remove ${esc(x.name)}">${ic('x', 'xs')}</button></span>`).join('');
 }
 function paintSched() {
   const box = CS.el.querySelector('.cs-sched-box');
@@ -245,7 +245,7 @@ function wire() {
   const rt = el.querySelector('.cs-rt'), rtt = el.querySelector('[data-rtt]');
   rtt.onclick = () => { rt.hidden = !rt.hidden; rtt.setAttribute('aria-pressed', !rt.hidden); };
   R.rich.wire(rt, body, markDirty);
-  el.querySelector('[data-attach]').onclick = (e) => openMenu(e.currentTarget, [{ label: 'From this device…', icon: 'upload', run: attachUpload }, { label: 'From Shelf…', icon: 'drive', run: () => R.X.shelfPicker((files) => { files.forEach((f) => { if (!CS.d.attachments.some((x) => x.kind === 'shelf' && x.id === f.id)) CS.d.attachments.push({ kind: 'shelf', id: f.id, name: f.name, mime: f.mime, size: f.size }); }); paintAtts(); markDirty(); }) }]);
+  el.querySelector('[data-attach]').onclick = (e) => openMenu(e.currentTarget, [{ label: 'From this device…', icon: 'upload', run: attachUpload }, { label: 'From Shelf…', icon: 'shelf', run: () => R.X.shelfPicker((files) => { files.forEach((f) => { if (!CS.d.attachments.some((x) => x.kind === 'shelf' && x.id === f.id)) CS.d.attachments.push({ kind: 'shelf', id: f.id, name: f.name, mime: f.mime, size: f.size }); }); paintAtts(); markDirty(); }) }]);
   el.querySelector('.cs-atts').onclick = (e) => { const b = e.target.closest('[data-rmatt]'); if (b) { CS.d.attachments.splice(+b.dataset.rmatt, 1); paintAtts(); markDirty(); } };
   el.querySelector('[data-send]').onclick = () => send();
   syncSend();

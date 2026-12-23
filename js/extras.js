@@ -77,7 +77,7 @@ X.addContact = async (email, name) => {
 // ---------- Shelf: save an attachment, pick files to attach ----------
 X.saveToShelf = async (msgId, attId, btn) => {
   if (btn) btn.disabled = true;
-  const t = toast('Saving to Shelf…', { icon: 'drive', ms: 60000 });
+  const t = toast('Saving to Shelf…', { icon: 'shelf', ms: 60000 });
   let row = null;
   try {
     const a = await R.mailApi('attachment', { id: msgId, att: attId });

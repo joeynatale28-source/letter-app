@@ -1078,7 +1078,7 @@ function attsHtml(m, atts) {
   return atts.map((x) => { const k = attKind(x); return `<div class="att" title="${esc(x.name)} · ${esc(R.fmtSize(x.size))}">
     <span class="th ${k}" data-thumb="${k === 'img' && x.size < 3e6 && x.id ? '1' : ''}">${ic(KIND_IC[k], 'sm')}</span>
     <span class="ell"><b>${esc(x.name || 'attachment')}</b><small>${esc((extOf(x.name) || (x.mime || '').split('/')[1] || 'file').toUpperCase())} · ${esc(R.fmtSize(x.size))}</small></span>
-    <span class="a-acts">${x.id ? `<button class="icon-btn" data-m="att" data-id="${m.id}" data-att="${esc(x.id)}" data-tip="Download" aria-label="Download ${esc(x.name)}">${ic('download', 'sm')}</button><button class="icon-btn" data-m="att-shelf" data-id="${m.id}" data-att="${esc(x.id)}" data-tip="Save to Shelf" aria-label="Save ${esc(x.name)} to Shelf">${ic('drive', 'sm')}</button>` : ''}</span></div>`; }).join('');
+    <span class="a-acts">${x.id ? `<button class="icon-btn" data-m="att" data-id="${m.id}" data-att="${esc(x.id)}" data-tip="Download" aria-label="Download ${esc(x.name)}">${ic('download', 'sm')}</button><button class="icon-btn" data-m="att-shelf" data-id="${m.id}" data-att="${esc(x.id)}" data-tip="Save to Shelf" aria-label="Save ${esc(x.name)} to Shelf">${ic('shelf', 'sm')}</button>` : ''}</span></div>`; }).join('');
 }
 // Message text already read once is kept in this browser (for this account only, cleared on sign out),
 // so opening it again is instant.
