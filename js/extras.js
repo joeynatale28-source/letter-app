@@ -135,6 +135,21 @@ function unsubLink(msgs) {
 R.looksLikeNewsletter = (msgs) => !!R.P3 && !!unsubLink(msgs);
 // Bulk mail only: something with a list behind it that isn't a receipt, tracking or account notice.
 X.isBulk = (m) => !!m && m.folder !== 'spam' && m.folder !== 'sent' && m.folder !== 'drafts' && (m.category === 'promotions' || (!!m.list_unsub && m.category !== 'updates'));
+// Several at once: only one-click requests are sent from here. Ones that need an email or a web page are listed for you.
+X.unsubscribeMany = (msgs, done) => {
+  const by = new Map(); msgs.filter((m) => m.list_unsub).forEach((m) => by.set(String(m.from_email).toLowerCase(), m));
+  const list = [...by.entries()].map(([sender, m]) => ({ sender, m, one: !!m.list_unsub_post && /<https:/i.test(m.list_unsub) }));
+  const can = list.filter((x) => x.one), rest = list.filter((x) => !x.one);
+  openDialog({ title: `Unsubscribe from ${plural(list.length, 'sender')}`, cls: 'wide',
+    body: `${can.length ? `<p>Letter sends a one-click unsubscribe request for:</p><ul class="miss">${can.map((x) => `<li>${esc(x.sender)} → ${esc((/<https:\/\/([^/>]+)/i.exec(x.m.list_unsub) || [])[1] || '')}</li>`).join('')}</ul>` : ''}${rest.length ? `<p class="dlg-note">These need a web page or an email. Open one of their messages and press Unsubscribe there: ${rest.map((x) => esc(x.sender)).join(', ')}</p>` : ''}<p class="dlg-note">Their mail already here stays where it is.</p>`,
+    foot: `<button class="btn ghost" data-cancel>Cancel</button>${can.length ? '<button class="btn primary" data-ok>Unsubscribe</button>' : ''}`,
+    onMount: (d, close) => { const ok = d.querySelector('[data-ok]'); if (ok) ok.onclick = async () => {
+      ok.disabled = true; ok.textContent = 'Unsubscribing…'; let n = 0;
+      for (const x of can) { try { await R.mailApi('unsubscribe', { message_id: x.m.id, cleanup: 'keep', scope: 'sender', future_spam: false }); n++; } catch (e) {} }
+      close(); if (done) done(); toast(n === can.length ? `Unsubscribed from ${plural(n, 'sender')}` : `Unsubscribed from ${n} of ${can.length}. Try the others one at a time.`, { icon: 'mailX' });
+      S.senders = await R.D.senders().catch(() => S.senders);
+    }; } });
+};
 X.unsubscribe = async (o) => {
   if (!R.P3) return toast('Unsubscribe turns on with Letter’s server update.', { err: true });
   const msgs = o.msgs || [], m = [...msgs].reverse().find((x) => x.from_email && !S.accounts.some((a) => a.email.toLowerCase() === x.from_email.toLowerCase())) || msgs[msgs.length - 1];

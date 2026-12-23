@@ -1075,7 +1075,7 @@ textarea.inp { height: auto; }
 .row .r-star { pointer-events: auto; flex: none; width: 18px; height: 18px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; color: var(--ink3); opacity: .6; cursor: pointer; position: relative; z-index: 2; }
 .row .r-star:hover { opacity: 1; }
 .row .r-star.on { color: #e6b341; opacity: 1; }
-.row > .r-acts, .row .r-acts { top: 6px; bottom: auto; right: 34px; }
+.row > .r-acts, .row .r-acts { top: 6px; bottom: auto; right: 58px; }
 .row .r-acts .icon-btn { width: 26px; height: 24px; }
 .row:hover .r-l3, .row:focus-within .r-l3 { padding-right: 0; }
 .row:hover .r-time, .row:hover .r-prov, .row:focus-within .r-time, .row:focus-within .r-prov { visibility: hidden; }
@@ -1118,3 +1118,20 @@ mark { background: color-mix(in srgb, var(--accent) 32%, transparent); color: in
 /* The verified mark is one drawing (circle and check together), so the check sits dead center at every size and screen. */
 .vtick, .av .tick, .cx-row .t .nm .vtick { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='7' fill='%231d8cf0'/%3E%3Cpath d='M3.85 7.15 6 9.3l4.15-4.45' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
 .vtick .svg, .av .tick .svg { display: none; }
+/* Text size */
+body[data-fs="s"] .mx-scroll > *, body[data-fs="s"] .rd-scroll > *, body[data-fs="s"] .cs-body { zoom: .92; }
+body[data-fs="l"] .mx-scroll > *, body[data-fs="l"] .rd-scroll > *, body[data-fs="l"] .cs-body { zoom: 1.12; }
+/* Select all, snooze on the row, summary, printing */
+.mx-head .mx-all { width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1.5px solid var(--line3); margin: 0 4px 0 3px; }
+.mx-head .mx-all:hover { border-color: var(--ink2); }
+.mx-bulk .link { font-size: 12.5px; white-space: nowrap; margin-right: 4px; }
+.row .r-snz.on { color: var(--accent-ink); opacity: 1; }
+.chip.ai-btn { cursor: pointer; gap: 4px; } .chip.ai-btn:hover { color: var(--ink); background: var(--hover); }
+.ai-sum { border: 1px solid var(--line2); border-radius: 12px; padding: 10px 14px; margin: 0 0 14px; background: var(--raised); }
+.ai-sum-h { display: flex; align-items: center; gap: 8px; font-size: 13px; } .ai-sum-h .sp { flex: 1; }
+.ai-sum-b { white-space: pre-wrap; font-size: 14px; line-height: 1.55; padding-top: 4px; }
+.set-row.vac { flex-wrap: wrap; gap: 14px; } .set-row.vac label { display: flex; align-items: center; gap: 8px; }
+.set-row.sig-row textarea.inp { width: 100%; resize: vertical; min-height: 100px; padding: 10px 12px; height: auto; }
+textarea.inp { height: auto; padding: 10px 12px; resize: vertical; width: 100%; }
+.lab-color { cursor: pointer; border: 0; }
+.set-row.vac input[type="date"] { width: 170px; }

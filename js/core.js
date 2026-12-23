@@ -93,7 +93,7 @@ const P = {
   sparkle: '<path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.9L12 18.5l-1.8-5.8-5.7-1.9L10.2 9z"/><path d="M19 3v3M17.5 4.5h3"/>',
   more: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
   chevR: '<path d="m9 6 6 6-6 6"/>', chevL: '<path d="m15 6-6 6 6 6"/>', chevD: '<path d="m6 9 6 6 6-6"/>', chevU: '<path d="m6 15 6-6 6 6"/>',
-  x: '<path d="M6 6l12 12M18 6 6 18"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', printer: '<path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z"/>',
   check2: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/>', x2: '<circle cx="12" cy="12" r="8.5"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   pencil: '<path d="M14.5 5.5l4 4M4 20l1-4.5L16 4.5a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19z"/>',
@@ -190,12 +190,14 @@ const S = {
   accounts: [], labels: [], config: null, counts: {}, loaded: false,
 };
 function saveLocal() { try { localStorage.setItem(SET_KEY, JSON.stringify(S.cfg)); } catch (e) {} }
-async function saveSettingsRow(c) {
+// These are only ever changed one at a time (R.setPref), so a tab that has been open a while can't put back an old away
+// reply or AI permission when it saves something else.
+const OWN = ['categoryBySender', 'vacation', 'ai', 'templates', 'savedSearches', 'labelColors', 'notify'];
+async function saveSettingsRow(c, changed) {
   if (R.demo) return;
-  // Where you've moved senders is written by the server; keep what is there.
-  const now = await q(sb.from('mail_settings').select('prefs').maybeSingle()).catch(() => null);
-  const kept = now && now.prefs && now.prefs.categoryBySender;
-  await q(sb.from('mail_settings').upsert({ user_id: S.me.id, prefs: { ...c, ...(kept ? { categoryBySender: kept } : {}) } }, { onConflict: 'user_id' }));
+  const now = await q(sb.from('mail_settings').select('prefs').maybeSingle());
+  const kept = {}; OWN.forEach((key) => { if (key !== changed && now && now.prefs && now.prefs[key] !== undefined) kept[key] = now.prefs[key]; });
+  await q(sb.from('mail_settings').upsert({ user_id: S.me.id, prefs: { ...c, ...kept } }, { onConflict: 'user_id' }));
 }
 
 // ---------- Server calls (the `mail` Edge Function) ----------
@@ -222,7 +224,7 @@ function themeOf(pref) { return pref === 'system' ? (matchMedia('(prefers-color-
 function applyTheme(pref) {
   const light = themeOf(pref || S.cfg.theme) === 'light';
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
-  if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); }
+  if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); document.body.dataset.fs = S.cfg.textSize || 'm'; }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
 }
 // ---------- Browser tab: what you're looking at and the unread count in the title; the icon (favicon.svg) never changes with it ----------

@@ -118,7 +118,8 @@ function openPop(qi, setQ) {
   const rec = recents().filter((x) => x !== has);
   const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span></button>`).join('') : '';
   if (!POP) { POP = document.createElement('div'); POP.className = 'spop'; POP.setAttribute('role', 'listbox'); POP.setAttribute('aria-label', 'Search suggestions'); document.body.appendChild(POP); }
-  POP.innerHTML = `${rec.length ? `<div class="mh">Recent</div>${rec.map((x) => `<button class="sp-rec" data-pi data-set="${esc(x)}">${ic('clock', 'sm')}<span>${esc(x)}</span></button>`).join('')}` : ''}
+  const saved = R.savedSearches ? R.savedSearches() : [];
+  POP.innerHTML = `${has ? `<button class="sp-rec" data-pi data-save="${esc(has)}">${ic('plus', 'sm')}<span>Save this search</span></button>` : ''}${saved.length ? `<div class="mh">Saved</div>${saved.map((x) => `<button class="sp-rec" data-pi data-set="${esc(x.q)}">${ic('search', 'sm')}<span>${esc(x.name)}</span></button>`).join('')}` : ''}${rec.length ? `<div class="mh">Recent</div>${rec.map((x) => `<button class="sp-rec" data-pi data-set="${esc(x)}">${ic('clock', 'sm')}<span>${esc(x)}</span></button>`).join('')}` : ''}
     <div class="mh">Filters</div><div class="sp-chips">${chips.map(([l, v]) => `<button data-pi data-add="${v}">${l}</button>`).join('')}</div>
     ${accts ? `<div class="mh">In one account</div><div class="sp-chips">${accts}</div>` : ''}
     <div class="sp-hint">Also <code>in:spam</code> <code>label:travel</code> <code>before:2026-12-01</code> <code>older_than:1y</code></div>`;
@@ -126,6 +127,7 @@ function openPop(qi, setQ) {
   POP.style.left = box.left + 'px'; POP.style.top = box.bottom + 6 + 'px'; POP.style.width = box.width + 'px';
   POP.onmousedown = (e) => {
     e.preventDefault(); const b = e.target.closest('[data-pi]'); if (!b) return;
+    if (b.dataset.save != null) { closePop(); return R.saveSearch(b.dataset.save); }
     if (b.dataset.set != null) { qi.value = b.dataset.set; closePop(); remember(qi.value); return setQ(qi.value, true); }
     const v = b.dataset.add; qi.value = (qi.value.trim() + ' ' + v).trim(); qi.focus();
     if (v.endsWith(':')) { qi.setSelectionRange(qi.value.length, qi.value.length); return; }
@@ -230,9 +232,11 @@ function renderSide() {
   };
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
+  byName.sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()));
   const labelRow = (l) => {
+    const path = l.name.split('/'), depth = path.length > 1 && byName.some((x) => x.name.toLowerCase() === path.slice(0, -1).join('/').toLowerCase()) ? path.length - 1 : 0;
     const sel = onMail && M.label === l.id, a = S.accounts.find((x) => x.id === l.account_id), c = esc(l.color || (a ? a.color : '#8a8a8a'));
-    return `<button class="cal-row" data-act="label" data-id="${l.id}" aria-pressed="${sel}" title="${esc(l.name)}"><span class="cal-check" style="background:${c};border-color:${c}"></span><span class="cal-name">${esc(l.name)}</span>${sel ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}</button>`;
+    return `<button class="cal-row" data-act="label" data-id="${l.id}" aria-pressed="${sel}" title="${esc(l.name)}" style="padding-left:${8 + depth * 16}px"><span class="cal-check" style="background:${c};border-color:${c}"></span><span class="cal-name">${esc(depth ? path[path.length - 1] : l.name)}</span>${sel ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}</button>`;
   };
   const labels = (labelsAll ? byName : byName.slice(0, 6)).map(labelRow).join('')
     + (!byName.length ? `<button class="cal-row" data-act="add-label"><span class="cal-check row-prov">${dlIcon('plus', 16)}</span><span class="cal-name off">New label</span></button>` : '')

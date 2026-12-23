@@ -46,8 +46,8 @@ R.addAccountDialog = () => openDialog({ title: 'Add an account', cls: 'pick-dlg'
 
 // ---------- Settings ----------
 let DRAFT = null, SET = null;
-const SECTIONS = [['general', 'Profile', 'user'], ['appearance', 'Appearance', 'sun'], ['reading', 'Inbox & reading', 'inbox'], ['accounts', 'Accounts', 'mail'], ['labels', 'Labels', 'label'], ['rules', 'Rules', 'filter'], ['spam', 'Spam & senders', 'shield'], ['shortcuts', 'Shortcuts', 'keyboard'], ['ai', 'AI access', 'sparkle'], ['about', 'About & data', 'info']];
-const KEYS = ['theme', 'rows', 'markRead', 'readingPane', 'shortcuts', 'categories', 'unreadCount', 'darkMail', 'undoSend', 'unsubCleanup'];
+const SECTIONS = [['general', 'Profile', 'user'], ['appearance', 'Appearance', 'sun'], ['reading', 'Inbox & reading', 'inbox'], ['accounts', 'Accounts', 'mail'], ['labels', 'Labels', 'label'], ['rules', 'Rules', 'filter'], ['spam', 'Spam & senders', 'shield'], ['shortcuts', 'Shortcuts', 'keyboard'], ['writing', 'Writing & alerts', 'pen'], ['ai', 'AI access', 'sparkle'], ['about', 'About & data', 'info']];
+const KEYS = ['textSize', 'theme', 'rows', 'markRead', 'readingPane', 'shortcuts', 'categories', 'unreadCount', 'darkMail', 'undoSend', 'unsubCleanup'];
 const cfgEq = (a, b) => KEYS.every((k) => String(a[k]) === String(b[k]));
 const dirty = () => !!DRAFT && (!cfgEq(DRAFT.cfg, S.cfg) || DRAFT.name.trim() !== S.me.name);
 function saveBar() {
@@ -64,7 +64,7 @@ async function save() {
     if (!cfgEq(DRAFT.cfg, S.cfg)) await R.saveSettingsRow(DRAFT.cfg);
     if (name !== S.me.name && !R.demo) { const r = await sb.auth.updateUser({ data: { full_name: name } }); if (r.error) throw r.error; S.meta = (r.data && r.data.user && r.data.user.user_metadata) || { ...S.meta, full_name: name }; R.applyProfile(); }
   } catch (e) { fail(e, 'Couldn’t save settings'); syncBar(); return false; }
-  const paneChanged = ['readingPane', 'rows', 'categories', 'unreadCount', 'darkMail'].some((k) => DRAFT.cfg[k] !== S.cfg[k]);
+  const paneChanged = ['textSize', 'readingPane', 'rows', 'categories', 'unreadCount', 'darkMail'].some((k) => DRAFT.cfg[k] !== S.cfg[k]);
   S.cfg = { ...DRAFT.cfg }; R.saveLocal(); R.applyTheme(); applyDensity();
   DRAFT = { cfg: { ...S.cfg }, name: S.me.name };
   R.renderSide(); if (SET) draw(); if (paneChanged && R.paintMail) R.paintMail();
@@ -146,7 +146,11 @@ function setScope(g, k, on) {
   for (const o of ['can_triage', 'can_draft', 'can_organize']) if (!(o in patch) && g[o] == null) patch[o] = !!g.can_write;
   saveGrant(g, patch);
 }
+// A setting saved on its own, at once; the page's unsaved changes are left as they are.
+R.setPref = async (k, v) => { S.cfg = { ...S.cfg, [k]: v }; if (DRAFT) DRAFT.cfg[k] = v; R.saveLocal(); R.applyTheme(); await R.saveSettingsRow(S.cfg, k); };
+const extra = (k) => (R.setExtra && R.setExtra[k] ? R.setExtra[k]() : '');
 const SEC = {
+  writing: () => '<h2>Writing & alerts</h2><p class="lede">Notifications, templates, saved searches and your away reply.</p>',
   general: () => `<h2>Profile</h2><p class="lede">One account for Letter, Daylight, Shelf and Recall. Changes show up in all four.</p>
     <div class="set-group"><div class="set-group-title">Profile</div><div class="set-row">${R.meAv('s56')}<div class="k"><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></div>
       <button class="btn sm outline" data-s="avatar">${S.me.avatarUrl ? 'Change photo' : 'Upload photo'}</button>${S.me.avatarUrl ? '<button class="btn sm ghost" data-s="avatar-remove">Remove</button>' : ''}</div>
@@ -156,6 +160,7 @@ const SEC = {
     <div class="theme-cards" role="radiogroup" aria-label="Theme">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="theme-card ${S.cfg.theme === v ? 'on' : ''}" data-seg="theme" data-v="${v}" role="radio" aria-checked="${S.cfg.theme === v}">${tc(v)}<span>${l}</span></button>`).join('')}</div>
     <div class="set-group"><div class="set-group-title">Display</div>
       <div class="set-row"><div class="k"><b>Density</b><span>Comfortable shows a preview line under each subject</span></div>${R.seg('rows', DRAFT.cfg.rows, [['two', 'Comfortable'], ['one', 'Compact']])}</div>
+      <div class="set-row"><div class="k"><b>Text size</b><span>Mail lists, conversations and writing</span></div>${R.seg('textSize', DRAFT.cfg.textSize || 'm', [['s', 'Small'], ['m', 'Default'], ['l', 'Large']])}</div>
       <div class="set-row"><div class="k"><b>Unread count</b><span>The small number next to Inbox. Hide it if it’s distracting.</span></div>${R.seg('unreadCount', DRAFT.cfg.unreadCount || 'show', [['show', 'Show'], ['hide', 'Hide']])}</div>
       <div class="set-row"><div class="k"><b>Designed emails in dark mode</b><span>Dark keeps newsletters and receipts easy on the eyes. Original shows the sender’s colors on light paper.</span></div>${R.seg('darkMail', DRAFT.cfg.darkMail || 'dark', [['dark', 'Dark'], ['original', 'Original']])}</div></div>`,
   reading: () => `<h2>Inbox & reading</h2><p class="lede">How your inbox is arranged and how conversations open.</p>
@@ -171,7 +176,7 @@ const SEC = {
   accounts: () => `<h2>Accounts</h2><p class="lede">Gmail and Outlook accounts in your unified inbox. Sign-ins stay encrypted on Letter’s server, never in this browser.</p>
     ${S.accounts.map(acctCard).join('')}
     <div class="set-group"><div class="set-row"><span class="prov-ic sm">${ic('plus', 'sm')}</span><div class="k"><b>Add an account</b><span>Gmail, Google Workspace, Outlook.com, work or school</span></div><button class="btn sm outline" data-s="add" data-p="gmail">Gmail</button><button class="btn sm outline" data-s="add" data-p="outlook">Outlook</button></div></div>`,
-  labels: () => { const uls = (S.labels || []).filter((l) => l.kind === 'user'); return `<h2>Labels</h2><p class="lede">Gmail labels and Outlook categories. Labels with the same name in different accounts show as one.</p>
+  labels: () => { if (R.labelsSec) return R.labelsSec(); const uls = (S.labels || []).filter((l) => l.kind === 'user'); return `<h2>Labels</h2><p class="lede">Gmail labels and Outlook categories. Labels with the same name in different accounts show as one.</p>
     <div class="set-group"><div class="list-ed">${uls.length ? uls.map((l) => { const a = S.accounts.find((x) => x.id === l.account_id) || {}; return `<div class="li"><span class="tag-ic" style="color:${l.color || a.color || 'var(--ink3)'}">${ic('label', 'sm')}</span><div class="t"><b>${esc(l.name)}</b><span>${esc(a.email || '')} · ${a.provider === 'outlook' ? 'Outlook category' : 'Gmail label'}</span></div><button class="btn sm ghost" data-s="label-open" data-id="${l.id}">Show mail</button></div>`; }).join('') : '<div class="empty">No labels yet. Add one from any conversation’s … menu.</div>'}</div></div>`; },
   rules: () => { if (!R.P3) return '<h2>Rules</h2><p class="lede">Sort new mail automatically.</p>' + p3Note; const l = loading('rules', R.D.rules); const rules = LOAD.rules && LOAD.rules.v || [];
     const desc = (r) => { const m = [r.match.from && `from ${r.match.from}`, r.match.subject && `subject has “${r.match.subject}”`, r.match.to && `to ${r.match.to}`].filter(Boolean).join(' and '); const a = [r.actions.label && `label “${r.actions.label}”`, r.actions.archive && 'skip the Inbox', r.actions.read && 'mark read', r.actions.star && 'star', r.actions.spam && 'send to Spam'].filter(Boolean).join(', '); return `If ${m}: ${a}`; };
@@ -229,7 +234,7 @@ function draw() {
   const pane = wrap.querySelector('.settings-pane');
   const same = pane.dataset.sec === sec, keep = same ? pane.scrollTop : 0;
   pane.dataset.sec = sec;
-  pane.innerHTML = `<div class="pane-inner${same ? '' : ' enter'}">${SEC[sec]()}</div>${saveBar()}`;
+  pane.innerHTML = `<div class="pane-inner${same ? '' : ' enter'}">${SEC[sec]()}${extra(sec)}</div>${saveBar()}`;
   pane.scrollTop = keep;
   pane.querySelectorAll('.sig-ed').forEach((box) => { const ed = box.querySelector('[data-sig]'); R.rich.wire(box, ed, () => saveSignature(ed)); });
 }
@@ -245,7 +250,7 @@ R.redrawSettings = () => { if (SET && !document.activeElement?.closest?.('.sig-e
 // The rail, narrowed to the sections that mention what was typed (their names, row titles and descriptions).
 const words = {};
 function sectionText(k) {
-  if (words[k] == null) { const d = document.createElement('div'); try { d.innerHTML = SEC[k](); } catch (e) {} words[k] = d.textContent.toLowerCase(); }
+  if (words[k] == null) { const d = document.createElement('div'); try { d.innerHTML = SEC[k]() + extra(k); } catch (e) {} words[k] = d.textContent.toLowerCase(); }
   return words[k];
 }
 function drawRail() {
@@ -337,6 +342,7 @@ R.openSettings = (sec = 'general', onClose) => {
   entry.close = close; R.layers.push(entry);
   wrap.querySelector('.scrim').onclick = close; wrap.querySelector('.settings-close').onclick = close;
   SET = { wrap, sec, close };
+  R.closeSettings = close;
   wrap.querySelector('.settings-rail').onclick = (e) => { const b = e.target.closest('[data-sec]'); if (b) { SET.sec = b.dataset.sec; draw(); } };
   const pane = wrap.querySelector('.settings-pane');
   pane.addEventListener('click', click);

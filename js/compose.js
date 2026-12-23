@@ -13,6 +13,7 @@ const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
 const MAX_UPLOAD = 18 * 1024 * 1024;
 let CS = null;
 R.composeOpen = () => !!CS;
+R.composeRef = () => (CS && CS.d.ref_message_id) || null;
 
 // ---------- People for autocomplete: Contacts first, then everyone you've written to or heard from ----------
 let PEOPLE = null;
@@ -98,6 +99,8 @@ function build(d, opts) {
       <button type="button" class="icon-btn sm rt-toggle" data-rtt data-tip="Formatting" aria-label="Formatting" aria-pressed="false"><b>Aa</b></button>
       <span class="sep"></span>
       <button type="button" class="icon-btn sm" data-attach data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${ic('clip', 'sm')}</button>
+      <button type="button" class="icon-btn sm" data-x="tpl" data-tip="Templates" aria-label="Templates" aria-haspopup="menu">${ic('file', 'sm')}</button>
+      <button type="button" class="icon-btn sm" data-x="ai-compose" data-tip="Write with AI" aria-label="Write with AI" aria-haspopup="menu">${ic('sparkle', 'sm')}</button>
       <span class="sp"></span><span class="cs-saved" aria-live="polite"></span>
       <button type="button" class="icon-btn sm" data-cs="discard" data-tip="Discard draft" aria-label="Discard draft">${ic('trash', 'sm')}</button>
     </div>`;

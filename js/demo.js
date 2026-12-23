@@ -167,6 +167,9 @@ R.demoApi = async (path, b) => {
   if (b.action === 'undo_unsubscribe') { const i = senders.findIndex((x) => x.address === b.address && x.kind === 'unsubscribed'); if (i < 0) throw new R.ApiError('not_found', 'Not on the list'); const s = senders[i]; let restored = 0; try { (JSON.parse(s.note).undo || []).forEach((u) => { const m = rows.find((x) => x.id === u.id); if (m) { m.folder = u.folder; restored++; } }); } catch (e) {} const ri = rules.findIndex((r) => r.id === s.rule_id); if (ri >= 0) rules.splice(ri, 1); senders.splice(i, 1); return { ok: true, restored }; }
   if (b.action === 'undo_mcp') { const e = audit.find((x) => x.id === b.id); if (e) e.undone_at = nowIso(); if (e && e.undo && e.undo.draft) { const i = drafts.findIndex((d) => d.id === e.undo.draft); if (i >= 0) drafts.splice(i, 1); } return { ok: true }; }
   if (b.action === 'triage') return { triaged: 0, moved: 0 };
+  if (b.action === 'raw') { const m = rows.find((x) => x.id === b.id); return { raw: btoa(`From: ${m.from_email}\r\nSubject: ${String(m.subject).replace(/[^\x20-\x7e]/g, '?')}\r\n\r\nFrom the sample mailbox.\r\n`) }; }
+  if (b.action === 'ai') { await wait(300); if (!R.S.cfg.ai || !R.S.cfg.ai[b.kind === 'summarize' ? 'summarize' : 'write']) throw new R.ApiError('ai_off', 'That AI permission is off.'); return { text: b.kind === 'summarize' ? '• Sample summary of this conversation.\n• Nothing is sent to an AI on sample data.' : 'Sample draft. Nothing is sent to an AI on sample data.' }; }
+  if (b.action === 'edit_label') { const l = labels.find((x) => x.id === b.label_id); if (!l) throw new R.ApiError('no_label', 'No such label'); if (b.delete) { rows.forEach((m) => { m.labels = (m.labels || []).filter((p) => p !== l.provider_id); }); labels.splice(labels.indexOf(l), 1); } else l.name = b.name; return { ok: true }; }
   return baseApi(path, b);
 };
 const mark = (bg, ch) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="${bg}"/><text x="32" y="43" font-family="Arial" font-size="32" font-weight="700" text-anchor="middle" fill="#fff">${ch}</text></svg>`);
@@ -175,6 +178,8 @@ const DOMAINS = [['northwind.example', '#1f4fa3', '✈', true], ['github.example
 const live = (m) => visibleInbox(m) && !m.is_read;
 Object.assign(R.D, {
   async p4() { return true; },
+  async exportList(id) { return rows.filter((m) => !id || m.account_id === id).map((m) => ({ ...m })); },
+  async storage() { return accounts.map((a) => { const x = rows.filter((m) => m.account_id === a.id); return { account_id: a.id, messages: x.length, bytes: x.length * 4200 }; }); },
   async p5() { return true; },
   async domains() { return DOMAINS; },
   async countRows() { return rows.filter((m) => !m.older).map((m) => ({ ...m })); },

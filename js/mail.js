@@ -173,6 +173,9 @@ const D = {
     if (f === 'inbox' && !pq) {
       rows = [];
       for (let from = 0; from < 5000; from += 1000) { const page = await q(x.range(from, from + 999)); rows.push(...page); if (page.length < 1000) break; }
+    } else if (v.all) {
+      rows = [];
+      for (let from = 0; from < 5000; from += 1000) { const page = await q(x.range(from, from + 999)); rows.push(...page); if (page.length < 1000) break; }
     } else rows = await q(x.limit(400));
     return pq && pq.to.length ? rows.filter((m) => R.matchesQuery(m, pq)) : rows;
   },
@@ -183,6 +186,17 @@ const D = {
   },
   async message(id) { return q(sb.from('mail_messages').select('id,account_id,thread_key,folder').eq('id', id).maybeSingle()); },
   async snooze(ids, until) { return q(sb.from('mail_messages').update({ snoozed_until: until }).in('id', ids)); },
+  async exportList(accountId) {
+    const rows = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      let x = sb.from('mail_messages').select('id,account_id,folder,from_email,received_at,labels');
+      if (accountId) x = x.eq('account_id', accountId);
+      const page = await q(x.order('received_at', { ascending: true }).order('id').range(from, from + 999));
+      rows.push(...page); if (page.length < 1000) break;
+    }
+    return rows;
+  },
+  async storage() { return q(sb.rpc('mail_storage')); },
   async nextWake() { const r = await q(sb.from('mail_messages').select('snoozed_until').gt('snoozed_until', nowIso()).order('snoozed_until').limit(1)); return r && r[0] ? r[0].snoozed_until : null; },
 };
 R.D = D;
@@ -277,6 +291,7 @@ async function loadAll() {
   if (R.P3) { R.D.senders().then((x) => { S.senders = x; }).catch(() => {}); R.D.dismissals().then((x) => { S.dismissed = x; R.paintBanners && R.paintBanners(); }).catch(() => {}); }
   S.accounts = accounts; S.acctAt = Date.now(); S.labels = labels;
   if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme }; R.saveLocal(); applyAiChange(set.prefs); }
+  if (R.tintLabels) R.tintLabels();
   await Promise.all([loadCounts(), loadDomains()]);
   S.loaded = true;
   R.D.recentPeople().then((rows) => { S.wroteTo = new Set(rows.filter((m) => m.folder === 'sent').flatMap((m) => (m.to_addrs || []).map((a) => String(a.email || '').toLowerCase()))); R.paintBanners && R.paintBanners(); }).catch(() => {});
@@ -299,7 +314,7 @@ R.restoreSnapshot = (uid) => {
   } catch (e) { return false; }
 };
 R.dropSnapshot = () => { try { localStorage.removeItem(SNAP); } catch (e) {} };
-R.reloadAccounts = async () => { S.accounts = await R.D.accounts(); S.acctAt = Date.now(); S.labels = await R.D.labels().catch(() => S.labels); await Promise.all([loadCounts(), loadDomains()]); R.renderSide(); };
+R.reloadAccounts = async () => { S.accounts = await R.D.accounts(); S.acctAt = Date.now(); S.labels = await R.D.labels().catch(() => S.labels); if (R.tintLabels) R.tintLabels(); await Promise.all([loadCounts(), loadDomains()]); R.renderSide(); };
 
 // ---------- View state ----------
 const MAIL = (R.MAIL = { folder: 'inbox', account: null, label: null, q: '', filter: 'all', cat: 'primary', open: null, list: [], threads: [], loading: false, have: false, sel: 0, err: '', limit: 100, hidden: 0 });
@@ -426,7 +441,8 @@ function toolsHtml() {
   const f = (v, l) => `<button class="${MAIL.filter === v ? 'on' : ''}" data-m="chip-filter" data-v="${v}" aria-pressed="${MAIL.filter === v}">${l}</button>`;
   const cur = acctOf(MAIL.account);
   const scope = S.accounts.length > 1 ? `<button class="scope ${cur ? 'one' : ''}" data-m="acct-menu" aria-haspopup="menu" title="Choose which accounts to show">${cur ? R.provLogo(cur.provider) + `<span title="${esc(cur.email)}">${esc(R.accFull(cur))}</span>` : `<span class="stack">${S.accounts.slice(0, 3).map((a) => R.accAv(a)).join('')}</span><span>All accounts</span>`}${ic('chevD', 'xs')}</button>` : '';
-  return `<div class="seg" role="group" aria-label="Show">${f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred')}</div><span class="sp"></span>${scope}<button class="icon-btn tb-sync ${S.syncing ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" data-tip="Check for new mail">${ic('refresh', 'sm')}</button>`;
+  const box = MAIL.threads.length ? `<button class="chk mx-all" data-m="pick-all" aria-label="Select all" data-tip="Select all"></button>` : '';
+  return `${box}<div class="seg" role="group" aria-label="Show">${f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred')}</div><span class="sp"></span>${scope}<button class="icon-btn tb-sync ${S.syncing ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" data-tip="Check for new mail">${ic('refresh', 'sm')}</button>`;
 }
 function paintTools(hide) {
   const tb = $('#toolbar'); if (!tb || !tb.querySelector('#tb-q')) return toolbar();
@@ -436,11 +452,12 @@ function paintTools(hide) {
 const SEL = (MAIL.picked = new Set());
 let lastPick = null;
 function bulkHtml() {
-  const n = SEL.size, all = MAIL.threads.length && MAIL.threads.every((t) => SEL.has(t.key));
+  const n = SEL.size, shown = MAIL.threads.slice(0, MAIL.limit), all = shown.length && shown.every((t) => SEL.has(t.key));
+  const moreToPick = all && (MAIL.threads.length > n || (MAIL.list.length >= 400 && MAIL.allKey !== viewKeyOf(MAIL) && !(MAIL.folder === 'inbox' && !MAIL.q)));
   const ts = MAIL.threads.filter((t) => SEL.has(t.key)), anyUnread = ts.some((t) => t.unread), allStar = ts.length && ts.every((t) => t.starred);
   const inArch = MAIL.folder === 'archive' && !MAIL.q, gone = (MAIL.folder === 'trash' || MAIL.folder === 'spam') && !MAIL.q;
   const b = (m, icn, l) => `<button class="icon-btn sm" data-m="${m}" data-tip="${l}" aria-label="${l}">${ic(icn, 'sm')}</button>`;
-  return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><button class="chk ${all || n ? 'on' : ''}" data-m="pick-all" aria-label="${all ? 'Clear selection' : 'Select all'}">${all ? ic('check', 'xs') : n ? ic('minus', 'xs') : ''}</button><span class="n">${n} selected</span>
+  return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><button class="chk ${all || n ? 'on' : ''}" data-m="pick-all" aria-label="${all ? 'Clear selection' : 'Select all'}">${all ? ic('check', 'xs') : n ? ic('minus', 'xs') : ''}</button><span class="n">${n} selected</span>${moreToPick ? `<button class="link" data-m="pick-every">Select all${MAIL.threads.length > n && MAIL.list.length < 400 ? ' ' + MAIL.threads.length : ' matching'}</button>` : ''}
     ${gone ? (MAIL.folder === 'spam' ? b('bulk-notspam', 'shieldOk', 'Not spam') : b('bulk-inbox', 'inbox', 'Restore to Inbox')) + b('bulk-forever', 'x', 'Delete forever') : b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'inbox' : 'archive', inArch ? 'Move to Inbox' : 'Archive') + b('bulk-trash', 'trash', 'Move to Trash')}${b('bulk-read', anyUnread ? 'mailOpen' : 'unread', anyUnread ? 'Mark as read' : 'Mark as unread')}${gone ? '' : b('bulk-star', 'star', allStar ? 'Unstar' : 'Star') + b('bulk-snooze', 'snooze', 'Snooze') + b('bulk-label', 'label', 'Label') + b('bulk-more', 'more', 'More')}
     <span class="sp"></span><button class="btn sm ghost" data-m="pick-none">Clear</button></div>`;
 }
@@ -602,16 +619,17 @@ function rowHtml(t, i) {
   const acts = m.folder === 'trash' ? rb('inbox', 'inbox', 'Restore to Inbox') + rb('forever', 'x', 'Delete forever') + readBtn
     : m.folder === 'spam' ? rb('not-spam-row', 'shieldOk', 'Not spam') + rb('forever', 'x', 'Delete forever') + readBtn
     : dr ? rb('draft-del', 'trash', 'Discard draft')
-    : (m.folder === 'archive' ? rb('inbox', 'inbox', 'Move to Inbox') : rb('archive', 'archive', 'Archive')) + rb('trash', 'trash', 'Move to Trash') + readBtn + rb('label', 'label', 'Label or move') + rb('snooze', 'snooze', 'Snooze');
+    : (m.folder === 'archive' ? rb('inbox', 'inbox', 'Move to Inbox') : rb('archive', 'archive', 'Archive')) + rb('trash', 'trash', 'Move to Trash') + readBtn + rb('label', 'label', 'Label') + rb('move', 'folder', 'Move to');
   const hov = `<span class="r-acts">${acts}</span>`;
   const star = dr ? '' : `<button class="r-star ${t.starred ? 'on' : ''}" data-m="star" data-k="${k}" aria-pressed="${t.starred}" aria-label="${t.starred ? 'Unstar' : 'Star'}" title="${t.starred ? 'Unstar' : 'Star'}">${ic('star', 'xs' + (t.starred ? ' filled' : ''))}</button>`;
+  const later = dr || m.folder === 'trash' || m.folder === 'spam' ? '' : `<button class="r-star r-snz ${m.snoozed_until && new Date(m.snoozed_until) > new Date() ? 'on' : ''}" data-m="snooze" data-k="${k}" aria-label="Snooze" title="Snooze">${ic('snooze', 'xs')}</button>`;
   const who = peopleLabel(t);
   const av = MAIL.folder === 'sent' || MAIL.folder === 'drafts' ? personAv((m.to_addrs[0] || {}).name, (m.to_addrs[0] || {}).email) : personAv(R.nameFor(m.from_email, m.from_name), m.from_email, 's36', m);
   return `<div class="row ${t.unread ? 'unread' : ''} ${sel ? 'sel' : ''} ${picked ? 'picked' : ''} ${i === MAIL.sel && MAIL.kb ? 'kb' : ''}" data-open="${k}" role="option" aria-selected="${sel}">
     <button class="hit" data-open="${k}" aria-label="${esc(who)}: ${esc(subj)}${t.unread ? ', unread' : ''}"></button>
     <span class="r-av">${av}<button class="r-chk" data-m="pick" data-k="${k}" role="checkbox" aria-checked="${picked}" aria-label="Select"><span class="bx">${ic('check', 'xs')}</span></button></span>
     <span class="r-main">
-      <span class="r-l1"><span class="r-who"><span class="nm">${hi(who)}</span>${tickFor(m)}${t.n > 1 ? `<span class="n">${t.n}</span>` : ''}</span><span class="r-icons">${t.att ? `<span title="Attachment">${ic('clip', 'xs')}</span>` : ''}</span>${acc}<span class="r-time" title="${esc(fullWhen(m.received_at))}">${esc(rowWhen(t.at || m.received_at))}</span>${star}</span>
+      <span class="r-l1"><span class="r-who"><span class="nm">${hi(who)}</span>${tickFor(m)}${t.n > 1 ? `<span class="n">${t.n}</span>` : ''}</span><span class="r-icons">${t.att ? `<span title="Attachment">${ic('clip', 'xs')}</span>` : ''}</span>${acc}<span class="r-time" title="${esc(fullWhen(m.received_at))}">${esc(rowWhen(t.at || m.received_at))}</span>${later}${star}</span>
       <span class="r-l2"><span class="r-subj ${m.subject ? '' : 'none'}">${hi(subj)}</span></span>
       <span class="r-l3">${l3}<span class="r-snip">${hi(snip || (m.from_email ? '' : 'This message has no sender address.'))}</span></span>
     </span>
@@ -698,7 +716,7 @@ R.paintMail = paint;
 let listSeq = 0;
 // The rows of one view, from the database (and Letter's own drafts for Drafts).
 async function loadRows(v) {
-  let rows = await R.D.list(v);
+  let rows = await R.D.list(MAIL.allKey === viewKeyOf(v) ? { ...v, all: true } : v);
   // Drafts: Letter's own drafts (yours and Muse's) open back in compose; provider drafts show below them
   if (R.P3 && v.folder === 'drafts' && !v.q) {
     const ds = await R.D.letterDrafts().catch(() => []);
@@ -800,11 +818,12 @@ function paintReader() {
     <header class="rd-head"><div class="rd-col">
       ${paneOn() ? '' : `<button class="icon-btn rd-back" data-m="close" aria-label="Back to the list" data-tip="Back">${ic('chevL')}</button>`}
       <div class="rd-title"><h2>${hi(fixMoney(subj, head.snippet))}</h2>
-        <div class="rd-meta"><span class="chip acct" title="${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span></span>${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${labels.map((l) => `<span class="chip lab"><i style="--c:${l.color || a.color}"></i>${esc(l.name)}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Remove label ${esc(l.name)}" title="Remove label">${ic('x', 'xs')}</button></span>`).join('')}</div>
+        <div class="rd-meta"><span class="chip acct" title="${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span></span>${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${labels.map((l) => `<span class="chip lab"><i style="--c:${l.color || a.color}"></i>${esc(l.name)}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Remove label ${esc(l.name)}" title="Remove label">${ic('x', 'xs')}</button></span>`).join('')}<button class="chip ai-btn" data-x="ai-sum">${ic('sparkle', 'xs')}Summarize</button></div>
       </div>
       <div class="rd-acts">${barInner(o, folder)}</div>
     </div></header>
     <div class="rd-col">
+      <div class="rd-ai">${R.aiSummary ? R.aiSummary(o.key) : ''}</div>
       <div class="rd-banners" id="rd-banners"></div>
       <div class="rd-msgs">${msgs.map((m) => msgHtml(m, o)).join('')}</div>
       ${folder !== 'spam' && folder !== 'trash' ? replyBar(msgs) : ''}
@@ -832,6 +851,7 @@ function barInner(o, folder) {
   const gone = folder === 'trash' || folder === 'spam';
   return `${main}${gone ? '' : btn('trash', 'trash', 'Move to Trash', 'Trash  #') + btn('snooze', 'snooze', 'Snooze', 'Snooze  b')}
     <button class="icon-btn ${starred ? 'on-star' : ''}" data-m="star" data-k="${k}" data-tip="${starred ? 'Unstar' : 'Star'}  s" aria-label="${starred ? 'Unstar' : 'Star'}">${ic('star', 'sm' + (starred ? ' filled' : ''))}</button>
+    <button class="icon-btn" data-x="print" data-tip="Print  ⌘P" aria-label="Print">${ic('printer', 'sm')}</button>
     ${btn('more', 'more', 'More actions', 'More')}${paneOn() ? `<span class="sep"></span>${btn('close', 'x', 'Close', 'Close  Esc')}` : ''}`;
 }
 const bodySk = () => `<div class="m-body-sk">${[92, 86, 95, 60, 0, 88, 72].map((w) => w ? `<span class="sk sk-line" style="width:${w}%"></span>` : '<span style="height:6px"></span>').join('')}</div>`;
@@ -861,6 +881,8 @@ function attsHtml(m, atts) {
     <span class="ell"><b>${esc(x.name || 'attachment')}</b><small>${esc((extOf(x.name) || (x.mime || '').split('/')[1] || 'file').toUpperCase())} · ${esc(R.fmtSize(x.size))}</small></span>
     <span class="a-acts">${x.id ? `<button class="icon-btn" data-m="att" data-id="${m.id}" data-att="${esc(x.id)}" data-tip="Download" aria-label="Download ${esc(x.name)}">${ic('download', 'sm')}</button><button class="icon-btn" data-m="att-shelf" data-id="${m.id}" data-att="${esc(x.id)}" data-tip="Save to Shelf" aria-label="Save ${esc(x.name)} to Shelf">${ic('drive', 'sm')}</button>` : ''}</span></div>`; }).join('');
 }
+R.getBody = (m) => { let b = BODY.get(m.id); if (!b) { b = R.mailApi('body', { id: m.id }).catch((e) => { BODY.delete(m.id); throw e; }); BODY.set(m.id, b); } return b; };
+R.blockImages = (m) => blockImages(m);
 async function loadBody(m) {
   const box = $('#b-' + m.id); if (!box || box.dataset.ready) return;
   box.dataset.ready = 'loading';
@@ -1049,7 +1071,9 @@ async function modify(ids, change, opts = {}) {
     toast(n > 1 ? `${verb} ${n} conversations` : verb, Object.keys(back).length ? () => done.then(() => Promise.all(Object.entries(back).map(([f, list]) => modify(list, { move: f }, { quiet: true, advance: false })))).then(fetchList) : null);
   }
   try {
-    const r = await R.mailApi('modify', { ids, ...(('read' in change) ? { read: change.read } : {}), ...(('starred' in change) ? { starred: change.starred } : {}), ...(change.move ? { move: change.move } : {}), ...(change.addLabels ? { add_labels: change.addLabels } : {}), ...(change.removeLabels ? { remove_labels: change.removeLabels } : {}) });
+    const body = { ...(('read' in change) ? { read: change.read } : {}), ...(('starred' in change) ? { starred: change.starred } : {}), ...(change.move ? { move: change.move } : {}), ...(change.addLabels ? { add_labels: change.addLabels } : {}), ...(change.removeLabels ? { remove_labels: change.removeLabels } : {}) };
+    const r = { failed: [] };
+    for (let i = 0; i < ids.length; i += 100) { const part = await R.mailApi('modify', { ids: ids.slice(i, i + 100), ...body }); r.failed.push(...((part && part.failed) || [])); }
     if (r.failed && r.failed.length) {
       const reauth = r.failed.some((f) => f.error === 'reauth');
       toast(reauth ? 'An account needs you to sign in again before Letter can change its mail.' : `${r.failed.length} message${r.failed.length === 1 ? '' : 's'} couldn’t be changed. Letter will re-sync them.`);
@@ -1159,13 +1183,28 @@ function pick(k, range) {
   }
   SEL.has(k) ? SEL.delete(k) : SEL.add(k); lastPick = k; paint(true);
 }
+// Everything in this view, including what hasn't been loaded yet.
+async function pickEvery(b) {
+  b.textContent = 'Selecting…';
+  if (MAIL.list.length >= 400 && !(MAIL.folder === 'inbox' && !MAIL.q)) { MAIL.allKey = viewKeyOf(MAIL); await fetchList(); }
+  MAIL.threads.forEach((t) => SEL.add(t.key)); paint(true);
+}
 function bulk(act, at) {
   const ids = pickedIds(); if (!ids.length) return;
   const ts = MAIL.threads.filter((t) => SEL.has(t.key));
   const done = () => { SEL.clear(); };
   if (act === 'archive' || act === 'trash' || act === 'inbox' || act === 'spam') { done(); return modify(ids, { move: act }, { advance: false }); }
-  if (act === 'read') { const on = ts.some((t) => t.unread); return modify(ids, { read: on }); }
-  if (act === 'star') { const on = !ts.every((t) => t.starred); return modify(on ? ts.map((t) => t.ids[t.ids.length - 1]) : ids, { starred: on }); }
+  const rows = msgsOf(ids), count = `${ts.length} conversation${ts.length === 1 ? '' : 's'}`;
+  if (act === 'read') {
+    const on = ts.some((t) => t.unread), changedIds = rows.filter((m) => m.is_read !== on).map((m) => m.id);
+    toast(`Marked ${count} as ${on ? 'read' : 'unread'}`, () => modify(changedIds, { read: !on }, { quiet: true }));
+    return modify(changedIds, { read: on });
+  }
+  if (act === 'star') {
+    const on = !ts.every((t) => t.starred), changedIds = on ? ts.filter((t) => !t.starred).map((t) => t.ids[t.ids.length - 1]) : rows.filter((m) => m.is_starred).map((m) => m.id);
+    toast(`${on ? 'Starred' : 'Unstarred'} ${count}`, () => modify(changedIds, { starred: !on }, { quiet: true }));
+    return modify(changedIds, { starred: on });
+  }
   if (act === 'snooze') return snoozeMenu(at, ids, done);
   if (act === 'label') return labelMenu(at, ids);
   if (act === 'move') return moveMenu(at, ids);
@@ -1303,7 +1342,8 @@ async function onClick(e) {
     const k = b.dataset.k, act = b.dataset.m;
     e.preventDefault(); e.stopPropagation();
     if (act === 'pick') return pick(k, e.shiftKey);
-    if (act === 'pick-all') { const all = MAIL.threads.every((t) => SEL.has(t.key)); all ? SEL.clear() : MAIL.threads.forEach((t) => SEL.add(t.key)); return paint(true); }
+    if (act === 'pick-all') { const shown = MAIL.threads.slice(0, MAIL.limit), all = shown.every((t) => SEL.has(t.key)); all ? SEL.clear() : shown.forEach((t) => SEL.add(t.key)); return paint(true); }
+    if (act === 'pick-every') return pickEvery(b);
     if (act === 'pick-none') { SEL.clear(); return paint(true); }
     if (act.startsWith('bulk-')) return bulk(act.slice(5), b);
     if (act === 'search-remote') return searchRemote();
@@ -1343,7 +1383,7 @@ async function onClick(e) {
     if (act === 'msg-more') { const m = MAIL.open.msgs.find((x) => x.id === b.dataset.id); return openMenu(b, [{ label: 'Reply', icon: 'reply', run: () => R.compose({ mode: 'reply', msg: m }) }, { label: 'Reply all', icon: 'replyAll', run: () => R.compose({ mode: 'reply_all', msg: m }) }, { label: 'Forward', icon: 'forward', run: () => R.compose({ mode: 'forward', msg: m }) }, { sep: 1 }, { label: 'Add sender to contacts', icon: 'contact', run: () => R.X.addContact(m.from_email, m.from_name) }, { label: 'Show original colors', icon: 'sun', disabled: document.documentElement.dataset.theme === 'light', run: () => { (R.ORIGINAL = R.ORIGINAL || new Set()).add(m.id); const el = $('#b-' + m.id); if (el) { el.innerHTML = bodySk(); delete el.dataset.ready; loadBody(m); } } }]); }
     if (act === 'att-shelf') return R.X.saveToShelf(b.dataset.id, b.dataset.att, b);
     if (act === 'unsubscribe') return R.X.unsubscribe(MAIL.open);
-    if (act === 'bulk-more') { const ids = pickedIds(); return openMenu(b, [{ label: 'Move to…', icon: 'folder', hint: 'v', run: () => moveMenu(b, ids) }, { label: 'Mark as spam', icon: 'spam', hint: '!', run: () => bulk('spam') }, { label: 'Block senders', icon: 'ban', run: () => { const em = [...new Set(msgsOf(ids).map((m) => m.from_email.toLowerCase()))]; SEL.clear(); em.forEach((x) => R.X.block(x)); } }]); }
+    if (act === 'bulk-more') { const ids = pickedIds(); return openMenu(b, [{ label: 'Move to…', icon: 'folder', hint: 'v', run: () => moveMenu(b, ids) }, { label: 'Mark as spam', icon: 'spam', hint: '!', run: () => bulk('spam') }, { label: 'Unsubscribe…', icon: 'mailX', disabled: !msgsOf(ids).some((m) => m.list_unsub), run: () => R.X.unsubscribeMany(msgsOf(ids), () => { SEL.clear(); paint(true); }) }, { label: 'Block senders', icon: 'ban', run: () => { const em = [...new Set(msgsOf(ids).map((m) => m.from_email.toLowerCase()))]; SEL.clear(); em.forEach((x) => R.X.block(x)); } }]); }
     return;
   }
   const row = e.target.closest('[data-open]');
