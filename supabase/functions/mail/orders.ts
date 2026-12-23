@@ -6,7 +6,7 @@ export type OrderMail = { from_email: string; from_name: string; subject: string
 export type Parsed = {
   order_no: string; tracking: string; carrier: string; track_url: string; status: '' | 'ordered' | 'shipped' | 'out' | 'delivered'
   delayed: boolean; eta: string; eta_note: string; product: string; items: number; image_url: string
-  merchant: string; merchant_email: string; platform: string
+  merchant: string; merchant_email: string; platform: string; ship_to: string
 }
 export const RANK: Record<string, number> = { '': 0, ordered: 1, shipped: 2, out: 3, delivered: 4 }
 // Which messages are worth reading at all (subject or sender); the parser then decides.
@@ -129,6 +129,14 @@ export function productOf(ls: string[]): { product: string; items: number } {
   return { product, items }
 }
 
+// Only the town and ZIP of where it is going, from the block that says so.
+export function shipTo(ls: string[]): string {
+  const i = ls.findIndex((l) => /^(ship(ping|ped)? to|shipping address|deliver(y|ing)? (to|address))\b/i.test(l))
+  if (i < 0) return ''
+  const x = /([A-Z][A-Za-z .'-]{1,30}),?\s+([A-Z]{2}),?\s+(\d{5})(?!\d)/.exec(ls.slice(i, i + 8).join('\n').split('\n').find((l) => /[A-Z]{2},?\s+\d{5}/.test(l)) || '')
+  return x ? `${x[1].trim()}, ${x[2]} ${x[3]}` : ''
+}
+
 export function parseOrder(m: OrderMail): Parsed | null {
   const ls = lines(m.html, m.text), flat = ls.join(' '), subject = m.subject.replace(/^((re|fwd?|fw):\s*)+/i, '')
   const who = sender(m, ls)
@@ -167,6 +175,6 @@ export function parseOrder(m: OrderMail): Parsed | null {
   return {
     order_no: carrierMail ? '' : order_no, tracking, carrier, track_url, status, delayed, ...when, product, items,
     image_url: productImage(m.html), merchant: carrierMail ? '' : who.name.slice(0, 80), merchant_email: carrierMail ? '' : who.email.slice(0, 160),
-    platform: /shopify/i.test(who.email) || /cdn\.shopify\.com/i.test(m.html) ? 'Shopify' : '',
+    platform: /shopify/i.test(who.email) || /cdn\.shopify\.com/i.test(m.html) ? 'Shopify' : '', ship_to: shipTo(ls),
   }
 }

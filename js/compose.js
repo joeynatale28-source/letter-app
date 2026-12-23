@@ -68,7 +68,8 @@ R.compose = async function compose(opts = {}) {
   build(d, opts);
   if (opts.msg && !opts.draft) CS.prefill = prefillOf();
 };
-function signatureOf(a) { const s = a && a.signature_html ? R.rich.clean(a.signature_html) : ''; return s ? `<div class="sig">${s}</div>` : ''; }
+function signatureOf(a) { // A signature is written in the message's own size: a heading-sized name in it is brought down.
+  const s = a && a.signature_html ? R.rich.clean(a.signature_html).replace(/<(\/?)h[1-6]\b/gi, '<$1div').replace(/font-size\s*:[^;"']+;?/gi, '').replace(/(<font\b[^>]*?)\ssize\s*=\s*("[^"]*"|'[^']*'|\w+)/gi, '$1') : ''; return s ? `<div class="sig">${s}</div>` : ''; }
 // Sending from another account swaps in that account's signature.
 function swapSignature() {
   const body = CS.el.querySelector('.cs-body'), next = signatureOf(S.accounts.find((a) => a.id === CS.d.account_id));

@@ -135,81 +135,62 @@ function unsubLink(msgs) {
 R.looksLikeNewsletter = (msgs) => !!R.P3 && !!unsubLink(msgs);
 // Bulk mail only: something with a list behind it that isn't a receipt, tracking or account notice.
 X.isBulk = (m) => !!m && m.folder !== 'spam' && m.folder !== 'sent' && m.folder !== 'drafts' && (m.category === 'promotions' || (!!m.list_unsub && m.category !== 'updates'));
-// Several at once: only one-click requests are sent from here. Ones that need an email or a web page are listed for you.
-X.unsubscribeMany = (msgs, done) => {
-  const by = new Map(); msgs.filter((m) => m.list_unsub).forEach((m) => by.set(String(m.from_email).toLowerCase(), m));
-  const list = [...by.entries()].map(([sender, m]) => ({ sender, m, one: !!m.list_unsub_post && /<https:/i.test(m.list_unsub) }));
-  const can = list.filter((x) => x.one), rest = list.filter((x) => !x.one);
-  openDialog({ title: `Unsubscribe from ${plural(list.length, 'sender')}`, cls: 'wide',
-    body: `${can.length ? `<p>Letter sends a one-click unsubscribe request for:</p><ul class="miss">${can.map((x) => `<li>${esc(x.sender)} → ${esc((/<https:\/\/([^/>]+)/i.exec(x.m.list_unsub) || [])[1] || '')}</li>`).join('')}</ul>` : ''}${rest.length ? `<p class="dlg-note">These need a web page or an email. Open one of their messages and press Unsubscribe there: ${rest.map((x) => esc(x.sender)).join(', ')}</p>` : ''}<p class="dlg-note">Their mail already here stays where it is.</p>`,
-    foot: `<button class="btn ghost" data-cancel>Cancel</button>${can.length ? '<button class="btn primary" data-ok>Unsubscribe</button>' : ''}`,
-    onMount: (d, close) => { const ok = d.querySelector('[data-ok]'); if (ok) ok.onclick = async () => {
-      ok.disabled = true; ok.textContent = 'Unsubscribing…'; let n = 0;
-      for (const x of can) { try { await R.mailApi('unsubscribe', { message_id: x.m.id, cleanup: 'keep', scope: 'sender', future_spam: false }); n++; } catch (e) {} }
-      close(); if (done) done(); toast(n === can.length ? `Unsubscribed from ${plural(n, 'sender')}` : `Unsubscribed from ${n} of ${can.length}. Try the others one at a time.`, { icon: 'mailX' });
-      S.senders = await R.D.senders().catch(() => S.senders);
-    }; } });
+// Unsubscribe is one press: nothing to fill in. It waits a few seconds so Undo can stop it, then tells the sender in
+// the background (one-click request, or the unsubscribe email), moves their mail to Trash and sends what still
+// arrives to Spam. Nothing opens, and the address with your personal token is never shown.
+const GONE = (R.gone = new Set());
+const howTo = (m) => (m.list_unsub_post && /<https:/i.test(m.list_unsub || '')) ? 'one_click' : /<mailto:/i.test(m.list_unsub || '') ? 'mailto' : '';
+async function canTell(m) {
+  if (howTo(m)) return true;
+  if (R.demo) return false;
+  const info = await R.mailApi('unsubscribe_info', { message_id: m.id }).catch(() => null);   // Outlook keeps the header on its server
+  return !!info && (info.method === 'one_click' || info.method === 'mailto');
+}
+const cantTell = (sender, name, failed) => openDialog({ title: failed ? `Couldn’t unsubscribe from ${name}` : `${name} has no one-click unsubscribe`,
+  body: `<p>${failed ? 'Their unsubscribe address didn’t accept the request.' : 'Their mail doesn’t offer a way for Letter to unsubscribe for you.'} Nothing was changed. You can block them instead: their mail goes to Spam.</p>`,
+  foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Block sender</button>',
+  onMount: (d, close) => { d.querySelector('[data-ok]').onclick = () => { close(); X.block(sender); }; } });
+function start(list) {
+  const who = list.length === 1 ? list[0].name : plural(list.length, 'sender');
+  list.forEach((x) => GONE.add(x.sender));
+  if (R.MAIL.open) { R.MAIL.open = null; history.replaceState(null, '', location.pathname + location.search); }
+  R.regroup();
+  let timer = 0;
+  const run = async () => {
+    clearTimeout(timer); document.removeEventListener('visibilitychange', flush);
+    let done = 0;
+    for (const x of list) {
+      try {
+        const r = await R.mailApi('unsubscribe', { message_id: x.m.id, cleanup: 'trash', scope: 'sender', future_spam: true, send_mailto: true, strict: true });
+        if (r.unsupported) { GONE.delete(x.sender); cantTell(x.sender, x.name, r.failed); } else done++;
+      } catch (e) { GONE.delete(x.sender); fail(e, `Couldn’t unsubscribe from ${x.name}`); }
+    }
+    S.senders = await R.D.senders().catch(() => S.senders);
+    if (done) R.dropCached();
+    await R.fetchList(); list.forEach((x) => GONE.delete(x.sender)); R.regroup(); R.loadCounts().then(R.renderSide);
+  };
+  const flush = () => { if (document.visibilityState === 'hidden') run(); };
+  document.addEventListener('visibilitychange', flush);
+  timer = setTimeout(run, R.unsubWait || 6000);
+  toast(`Unsubscribed from ${who}`, { icon: 'mailX', ms: (R.unsubWait || 6000), undo: () => { clearTimeout(timer); document.removeEventListener('visibilitychange', flush); list.forEach((x) => GONE.delete(x.sender)); R.regroup(); toast('Kept. Nothing was sent.'); } });
+}
+const entry = (m) => { const sender = String(m.from_email).toLowerCase(); return { m, sender, name: R.nameFor(sender, m.from_name) || sender }; };
+X.unsubscribeMany = async (msgs, done) => {
+  const by = new Map(); msgs.filter((m) => m.from_email).forEach((m) => by.set(String(m.from_email).toLowerCase(), m));
+  const all = [...by.values()].map(entry), ok = [];
+  for (const x of all) if (await canTell(x.m)) ok.push(x);
+  if (done) done();
+  if (!ok.length) return toast('None of these offers one-click unsubscribe. Open one to block the sender.', { err: true });
+  if (ok.length < all.length) toast(`${plural(all.length - ok.length, 'sender')} can’t be unsubscribed automatically`);
+  start(ok);
 };
 X.unsubscribe = async (o) => {
   if (!R.P3) return toast('Unsubscribe turns on with Letter’s server update.', { err: true });
-  const msgs = o.msgs || [], m = [...msgs].reverse().find((x) => x.from_email && !S.accounts.some((a) => a.email.toLowerCase() === x.from_email.toLowerCase())) || msgs[msgs.length - 1];
-  const sender = String(m.from_email).toLowerCase(), domain = sender.split('@')[1] || '';
-  const name = R.nameFor(sender, m.from_name) || sender;
-  const link = unsubLink(msgs);
-  // Where the request will go, shown before anything happens.
-  let info = null;
-  if (!R.demo) info = await R.mailApi('unsubscribe_info', { message_id: m.id }).catch(() => null);
-  if (!info || info.method === 'none') {
-    const web = /<(https?:[^>]+)>/i.exec(m.list_unsub || ''), mail = /<mailto:([^>?]+)/i.exec(m.list_unsub || '');
-    info = web ? { method: m.list_unsub_post ? 'one_click' : 'link', url: web[1] } : mail ? { method: 'mailto', url: mail[1] } : link ? { method: 'link', url: link } : { method: 'none', url: null };
-  }
-  if (info.method === 'none') return toast('This message has no unsubscribe address. You can block the sender instead.', { err: true });
-  const how = { one_click: 'Letter sends the sender’s one-click unsubscribe request to this address:', link: 'This sender unsubscribes on a web page. Letter opens this address so you can finish there:', mailto: 'This sender unsubscribes by email. Letter will ask again before sending anything to:' }[info.method];
-  let destHost = info.url; try { destHost = new URL(info.url).hostname; } catch (e) {}
-  const count = async (scope) => { const x = sb.from('mail_messages').select('id', { count: 'exact', head: true }).in('folder', ['inbox', 'archive', 'spam']); const r = await (scope === 'domain' ? x.ilike('from_email', '%@' + domain) : x.ilike('from_email', sender)); return r.count || 0; };
-  const st = { cleanup: 'keep', scope: 'sender', spam: false, n: R.demo ? R.MAIL.list.filter((x) => x.from_email.toLowerCase() === sender).length : await count('sender').catch(() => 0) };
-  openDialog({ title: `Unsubscribe from ${name}`, cls: 'wide',
-    body: `<p>${esc(how)}</p>
-      <div class="un-dest"><b>${esc(destHost)}</b><span>${esc(info.url)}</span></div>
-      <div class="field"><span class="lab">What about the mail already here?</span><div class="radio-list" data-group="cleanup">
-        ${[['keep', 'Keep it where it is', ''], ['archive', 'Archive it', 'Out of your Inbox, still searchable.'], ['trash', 'Move it to Trash', 'You can restore it from Trash, or undo right after.']].map(([v, l, s]) => `<button class="radio-opt ${st.cleanup === v ? 'on' : ''}" data-v="${v}"><span class="rdot"></span><span><b>${l}<span data-n="${v}">${v !== 'keep' ? '' : ''}</span></b>${s ? `<span class="s">${s}</span>` : ''}</span></button>`).join('')}
-      </div></div>
-      <button class="check-line" data-spam><span class="chk"></span><span>Send future mail from ${esc(sender)} to Spam<small>A rule you can remove in Settings → Spam & senders.</small></span></button>
-      ${domain ? `<div class="field"><span class="lab">Apply these choices to</span><div class="radio-list" data-group="scope"><button class="radio-opt on" data-scope="sender"><span class="rdot"></span><span><b>Just this address</b><span class="s">${esc(sender)}</span></span></button><button class="radio-opt" data-scope="domain"><span class="rdot"></span><span><b>Everyone at this domain</b><span class="s">@${esc(domain)}</span></span></button></div></div>` : ''}
-      <p class="dlg-note" id="un-n"></p>`,
-    foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Unsubscribe</button>',
-    onMount: (dl, close) => {
-      const paint = () => {
-        dl.querySelectorAll('[data-group="cleanup"] .radio-opt').forEach((b) => b.classList.toggle('on', b.dataset.v === st.cleanup));
-        const c = dl.querySelector('[data-spam] .chk'); c.classList.toggle('on', st.spam); c.innerHTML = st.spam ? ic('check', 'xs') : '';
-        dl.querySelectorAll('[data-scope]').forEach((b) => b.classList.toggle('on', b.dataset.scope === st.scope));
-        dl.querySelector('#un-n').textContent = st.cleanup === 'keep' ? `${plural(st.n, 'message')} from ${st.scope === 'domain' ? '@' + domain : sender} stay where they are.` : `${plural(st.n, 'message')} from ${st.scope === 'domain' ? '@' + domain : sender} will ${st.cleanup === 'trash' ? 'move to Trash' : 'be archived'}. Nothing is deleted forever.`;
-      };
-      dl.querySelector('[data-group="cleanup"]').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) { st.cleanup = b.dataset.v; paint(); } };
-      dl.querySelector('[data-spam]').onclick = () => { st.spam = !st.spam; paint(); };
-      dl.querySelectorAll('[data-scope]').forEach((b) => b.onclick = async () => { st.scope = b.dataset.scope; st.n = R.demo ? st.n : await count(st.scope).catch(() => st.n); paint(); });
-      paint();
-      const ok = dl.querySelector('[data-ok]');
-      ok.onclick = async () => {
-        ok.classList.add('busy'); ok.innerHTML = '<span class="spin sm"></span>Unsubscribing';
-        try {
-          let r = await R.mailApi('unsubscribe', { message_id: m.id, cleanup: st.cleanup, scope: st.scope, future_spam: st.spam, link });
-          if (r.needs_mailto) {
-            close();
-            const go = await new Promise((res) => openDialog({ title: 'Send the unsubscribe email?', body: `<p>To unsubscribe, ${esc(name)} asks for an email. Letter will send one short message from <b>${esc(r.from)}</b> to <b>${esc(r.mailto)}</b> with the subject “unsubscribe”. Nothing else is sent.</p>`, foot: '<button class="btn ghost" data-cancel>Don’t send</button><button class="btn primary" data-ok>Send it</button>', onClose: () => res(false), onMount: (d2, c2) => { d2.querySelector('[data-ok]').onclick = () => { res(true); c2(); }; } }));
-            if (!go) return toast('Nothing was sent. You’re still subscribed.');
-            r = await R.mailApi('unsubscribe', { message_id: m.id, cleanup: st.cleanup, scope: st.scope, future_spam: st.spam, link, send_mailto: true });
-          } else close();
-          if (r.open_url) window.open(r.open_url, '_blank', 'noopener');
-          const parts = [r.method === 'link' ? 'Finish on their page' : 'Unsubscribed'];
-          if (r.moved) parts.push(`${plural(r.moved, 'email')} ${r.cleanup === 'trash' ? 'moved to Trash' : 'archived'}`);
-          if (r.future_spam) parts.push('future mail → Spam');
-          R.MAIL.open = null; R.fetchList(); R.loadCounts().then(R.renderSide);
-          S.senders = await R.D.senders().catch(() => S.senders);
-          toast(parts.join(' · '), { icon: 'mailX', ms: 9000, undo: async () => { try { const u = await R.mailApi('undo_unsubscribe', { address: r.sender }); toast(`Undone. ${plural(u.restored || 0, 'email')} put back, and the Spam rule is gone.`); R.fetchList(); R.loadCounts().then(R.renderSide); S.senders = await R.D.senders().catch(() => S.senders); } catch (e) { fail(e, 'Couldn’t undo'); } } });
-        } catch (e) { ok.classList.remove('busy'); ok.textContent = 'Try again'; fail(e, 'Couldn’t unsubscribe'); }
-      };
-    } });
+  const msgs = o.msgs || [], mine = (x) => S.accounts.some((a) => a.email.toLowerCase() === String(x.from_email).toLowerCase());
+  const m = [...msgs].reverse().find((x) => x.from_email && !mine(x)); if (!m) return;
+  const x = entry(m);
+  if (!(await canTell(m))) return cantTell(x.sender, x.name, false);
+  start([x]);
 };
 
 // ---------- Rules ----------
@@ -398,7 +379,7 @@ R.paintBanners = () => {
   if (unfamiliar) html.push(b('unfamiliar', 'info', from ? 'You haven’t written to this sender before' : 'This message has no sender address', from ? `Check ${esc(from)} is who you expect before opening links or replying.` : 'Treat its links and attachments with care.', `<button class="btn sm" data-bact="safe">I know them</button><button class="btn sm ghost" data-bact="report">Report spam</button>`, x('unfamiliar')));
   const hidden = msgs.filter((m) => R.imagesHidden(m));
   if (hidden.length) html.push(b('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this.', `<button class="btn sm" data-bact="images">Show pictures</button>`));
-  if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(b('unsub', 'mailX', 'This is bulk mail', 'Unsubscribe to stop getting it. You’ll see where the request goes first.', `<button class="btn sm" data-bact="unsub">Unsubscribe</button>`, x('unsub')));
+  if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(b('unsub', 'mailX', 'Bulk mail', '', `<button class="btn sm" data-bact="unsub">Unsubscribe</button>`, x('unsub')));
   const orders = head.folder !== 'spam' && !risk ? R.orderCards(msgs) : [];
   html.push(...orders);
   if (head.folder !== 'spam' && !risk) {

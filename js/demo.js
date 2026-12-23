@@ -116,7 +116,7 @@ const rules = [{ id: uid(), name: 'Receipts', match: { from: '@northstudio.examp
 const dismissals = [];
 const iso = (days) => { const d = new Date(now + days * D); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const parcel = rows.find((m) => m.thread_key === 't22');
-const demoOrders = [{ id: 'o1', order_no: '1040', tracking: '1Z999AA10123456784', carrier: 'ups', track_url: 'https://www.ups.com/track?tracknum=1Z999AA10123456784', status: 'out', delayed: false, eta: iso(0), eta_note: 'by 8pm',
+const demoOrders = [{ shipped_at: ago(30 * H), ship_to: 'Arlington, VA 22201', id: 'o1', order_no: '1040', tracking: '1Z999AA10123456784', carrier: 'ups', track_url: 'https://www.ups.com/track?tracknum=1Z999AA10123456784', status: 'out', delayed: false, eta: iso(0), eta_note: 'by 8pm',
   product: 'United Stream Hoodie (Warmer Fleece)', items: 1, image_url: '', merchant: 'Parcel Post', merchant_email: 'track@parcelpost.example', platform: 'Shopify', message_ids: [parcel.id], source_id: parcel.id, last_at: ago(4 * H) }];
 const contacts = [];
 const merged = [];
@@ -160,13 +160,15 @@ R.demoApi = async (path, b) => {
   if (b.action === 'unblock_sender') { const i = senders.findIndex((x) => x.address === b.address && x.kind === 'block'); let restored = 0; if (i >= 0) { try { const u = JSON.parse(senders[i].note || '{}').undo || []; rows.forEach((m) => { if (u.includes(m.id)) { m.folder = 'inbox'; restored++; } }); } catch (e) {} senders.splice(i, 1); } return { ok: true, restored }; }
   if (b.action === 'unsubscribe') {
     await wait(500); const m = rows.find((x) => x.id === b.message_id); const sender = m.from_email;
+    (R.unsubLog = R.unsubLog || []).push(b);
+    if (b.strict && !(m.list_unsub_post && /<https:/.test(m.list_unsub || '')) && !/<mailto:/.test(m.list_unsub || '')) return { ok: false, unsupported: true };
     if (/mailto/.test(m.list_unsub || '') && !b.send_mailto) return { needs_mailto: true, mailto: (m.list_unsub.match(/mailto:([^>?]+)/) || [])[1], from: accounts.find((a) => a.id === m.account_id).email };
     const target = b.scope === 'domain' ? '@' + sender.split('@')[1] : sender;
     const old = rows.filter((x) => (target.startsWith('@') ? x.from_email.endsWith(target) : x.from_email === target) && ['inbox', 'archive', 'spam'].includes(x.folder));
     const cleanup = b.cleanup || 'trash'; const undo = old.map((x) => ({ id: x.id, folder: x.folder }));
     if (cleanup !== 'keep') old.forEach((x) => { x.folder = cleanup; });
     const rule = b.future_spam !== false ? { id: uid(), name: 'Unsubscribed: ' + target, match: { from: target }, actions: { spam: true }, enabled: true, created_by: 'unsubscribe', hits: 0, created_at: nowIso() } : null; if (rule) rules.push(rule);
-    senders.unshift({ id: uid(), address: target, kind: 'unsubscribed', name: m.from_name, rule_id: rule && rule.id, note: JSON.stringify({ method: m.list_unsub_post ? 'one_click' : 'link', cleanup, undo }), created_at: nowIso() });
+    senders.unshift({ id: uid(), address: target, kind: 'unsubscribed', name: m.from_name, rule_id: rule && rule.id, note: JSON.stringify({ method: m.list_unsub_post ? 'one_click' : /mailto/.test(m.list_unsub || '') ? 'mailto' : 'link', cleanup, undo, at: nowIso(), account_id: m.account_id, to: 'lists.example' }), created_at: nowIso() });
     return { ok: true, method: m.list_unsub_post ? 'one_click' : /mailto/.test(m.list_unsub || '') ? 'mailto' : 'link', open_url: m.list_unsub_post ? null : (b.link || null), sender: target, moved: cleanup === 'keep' ? 0 : old.length, cleanup, total: old.length, future_spam: !!rule };
   }
   if (b.action === 'undo_unsubscribe') { const i = senders.findIndex((x) => x.address === b.address && x.kind === 'unsubscribed'); if (i < 0) throw new R.ApiError('not_found', 'Not on the list'); const s = senders[i]; let restored = 0; try { (JSON.parse(s.note).undo || []).forEach((u) => { const m = rows.find((x) => x.id === u.id); if (m) { m.folder = u.folder; restored++; } }); } catch (e) {} const ri = rules.findIndex((r) => r.id === s.rule_id); if (ri >= 0) rules.splice(ri, 1); senders.splice(i, 1); return { ok: true, restored }; }

@@ -16,8 +16,19 @@ function fit(img, bimi) {
   const near = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 36;
   // An official BIMI logo that is square with its own background is made for a circle: shown as published.
   if (bimi && Math.abs(nw / nh - 1) < 0.02 && [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)].every((c) => c[3] > 250)) {
+    const c0 = px(1, 1);
+    let a0 = w, b0 = h, a1 = -1, b1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!near(px(x, y), c0)) { if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
     const full = document.createElement('canvas'); full.width = full.height = S;
-    full.getContext('2d').drawImage(src, 0, 0, S, S); return full.toDataURL();
+    const f = full.getContext('2d'); f.imageSmoothingQuality = 'high'; f.fillStyle = `rgb(${c0[0]},${c0[1]},${c0[2]})`; f.fillRect(0, 0, S, S);
+    if (a1 < 0) return full.toDataURL();
+    // The mark sits about 15% in from the rim: large enough to read, and the circle never cuts it.
+    const mw = a1 - a0 + 1, mh = b1 - b0 + 1, mx = a0 + mw / 2, my = b0 + mh / 2;
+    let far = 1;
+    for (let y = b0; y <= b1; y++) for (let x = a0; x <= a1; x++) if (!near(px(x, y), c0)) far = Math.max(far, Math.hypot(x + 0.5 - mx, y + 0.5 - my));
+    const z = Math.min((S * 0.7) / Math.max(mw, mh), (S * 0.47) / far);
+    f.drawImage(src, a0, b0, mw, mh, S / 2 - (mw * z) / 2, S / 2 - (mh * z) / 2, mw * z, mh * z);
+    return full.toDataURL();
   }
   // A background is four solid corners of one colour.
   const corners = [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)];
@@ -75,13 +86,13 @@ function fit(img, bimi) {
   const tile = tileOf();
   if (tile) return drawTile(tile.x + tile.in, tile.y + tile.in, tile.w - 2 * tile.in, tile.h - 2 * tile.in, tile.c);
   // A long wordmark cannot be read in a circle: the initial is clearer.
-  if (!bimi && bw / bh > 2.4) return '';
+  if (!bimi && bw / bh > (bg ? 1.9 : 2.4)) return '';
   // Anything else is a mark: centred, and sized by its area so round, square and narrow marks look alike.
   let far = 1;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
   // A round badge fills the circle too; other marks stop short of the rim.
   const disc = square && (!bg || (bg[0] > 240 && bg[1] > 240 && bg[2] > 240)) && far <= (Math.max(bw, bh) / 2) * 1.04 && n / (bw * bh) > 0.7;
-  const z = disc ? S / Math.max(bw, bh) : Math.min((S * 0.56) / Math.sqrt(bw * bh), (S * 0.68) / Math.max(bw, bh), (S * 0.43) / far);
+  const z = disc ? S / Math.max(bw, bh) : Math.min((S * 0.62) / Math.sqrt(bw * bh), (S * 0.7) / Math.max(bw, bh), (S * 0.46) / far);
   o.fillStyle = bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff'; o.fillRect(0, 0, S, S);
   o.drawImage(src, x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
   return out.toDataURL();

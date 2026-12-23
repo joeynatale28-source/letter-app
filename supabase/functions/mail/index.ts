@@ -433,6 +433,8 @@ async function unsubscribe(db: ReturnType<typeof admin>, uid: string, b: any) {
   if (method === 'none' && L.http) { method = 'link'; open_url = L.http }
   if (method === 'none' && b.link && /^https:\/\//i.test(String(b.link))) { method = 'link'; open_url = String(b.link) }
   if (mailto && !b.send_mailto) return { needs_mailto: true, mailto, from: a.email }
+  // Letter's own button is all or nothing: if the sender can't be told, no mail is moved and no rule is made.
+  if (b.strict && method !== 'one_click' && method !== 'mailto') return { ok: false, unsupported: true, failed: !!(L.http && post) }
   // Safe unless asked: existing mail stays where it is and future mail is left alone.
   const cleanup = ['trash', 'archive', 'keep'].includes(b.cleanup) ? b.cleanup : 'keep'
   // "sender" or "domain": which future mail the Spam rule catches, and which existing mail the cleanup clears
@@ -446,8 +448,12 @@ async function unsubscribe(db: ReturnType<typeof admin>, uid: string, b: any) {
   }
   const spamRule = b.future_spam === true
   const { data: rule } = spamRule ? await db.from('mail_rules').insert({ user_id: uid, name: `Unsubscribed: ${target}`, match: { from: target }, actions: { spam: true }, created_by: 'unsubscribe' }).select('id').single() : { data: null }
-  await db.from('mail_senders').upsert({ user_id: uid, address: target, kind: 'unsubscribed', name: clip(m.from_name, 200), rule_id: rule?.id || null, note: JSON.stringify({ method, cleanup, undo: cleanup === 'keep' ? [] : undo.slice(0, 2000) }) }, { onConflict: 'user_id,address,kind' })
-  return { ok: true, method, open_url, sender: target, moved, cleanup, total: undo.length, future_spam: spamRule }
+  await db.from('mail_senders').upsert({ user_id: uid, address: target, kind: 'unsubscribed', name: clip(m.from_name, 200), rule_id: rule?.id || null, note: JSON.stringify({ method, cleanup, at: new Date().toISOString(), account_id: a.id, to: unsubTo(L, method), undo: cleanup === 'keep' ? [] : undo.slice(0, 2000) }) }, { onConflict: 'user_id,address,kind' })
+  return { ok: true, method, open_url, sent_to: unsubTo(L, method), sender: target, moved, cleanup, total: undo.length, future_spam: spamRule }
+}
+// Who was told, without the personal token in the address.
+function unsubTo(L: { http: string | null; mailto: string | null }, method: string) {
+  try { return method === 'one_click' ? new URL(L.http!).hostname : method === 'mailto' ? decodeURIComponent(L.mailto!.replace(/^mailto:/i, '').split('?')[0]) : '' } catch { return '' }
 }
 // What unsubscribing would do, before doing it: the method and the exact address it goes to.
 async function unsubscribeInfo(db: ReturnType<typeof admin>, uid: string, id: string) {
@@ -462,9 +468,9 @@ async function unsubscribeInfo(db: ReturnType<typeof admin>, uid: string, id: st
     } catch { /* no header */ }
   }
   const L = parseListUnsub(header)
-  if (L.http) return { method: post ? 'one_click' : 'link', url: L.http }
+  if (L.http && post) return { method: 'one_click', url: L.http }
   if (L.mailto) return { method: 'mailto', url: decodeURIComponent(L.mailto.replace(/^mailto:/i, '').split('?')[0]) }
-  return { method: 'none', url: null }
+  return { method: L.http ? 'link' : 'none', url: L.http }
 }
 
 // "This belongs in Updates": move every message from that sender and remember it for new mail.
