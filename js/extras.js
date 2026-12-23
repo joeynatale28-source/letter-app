@@ -414,12 +414,12 @@ R.paintBanners = () => {
       if (d.kind === 'trip') html.push(b('trip', 'plane', esc(d.title), [d.conf ? 'Confirmation ' + esc(d.conf) : '', d.when ? esc(fmtWhen(d.when)) : ''].filter(Boolean).join(' · '), `<button class="btn sm" data-bact="ev" data-k="trip">${ic('calPlus', 'sm')}Add to Daylight</button>`, x('trip')));
       if (d.kind === 'event') {
         const open = EXPANDED.has(id);
-        html.push(b('event', 'calPlus', 'Add to Daylight?', `${esc(d.title)} · ${esc(fmtWhen(d.when))}<br>Daylight is your calendar. Yes lets you check the details before it’s added.`, open ? '' : `${d.invite ? `<button class="btn sm ghost" data-bact="rsvp">RSVP</button>` : ''}<button class="btn sm ghost" data-bx="event">No</button><button class="btn sm primary" data-bact="ev-open">Yes</button>`, open ? evPreview(d) : ''));
+        html.push(b('event', 'calPlus', 'Add to Daylight?', esc(fmtWhen(d.when)), open ? '' : `${d.invite ? `<button class="btn sm ghost" data-bact="rsvp">RSVP</button>` : ''}<button class="btn sm ghost" data-bx="event">No</button><button class="btn sm primary" data-bact="ev-open">Yes</button>`, open ? evPreview(d) : ''));
       }
     }
   }
-  box.innerHTML = html.join('');
-  R.wireOrders(box);
+  const next = html.join('');
+  if (box._h !== next || (next && !box.firstChild)) { box._h = next; box.innerHTML = next; R.wireOrders(box); }
   box.onclick = async (e) => {
     const bx = e.target.closest('[data-bx]'); if (bx) { EXPANDED.delete(id); return dismiss(id, bx.dataset.bx); }
     const a = e.target.closest('[data-bact]'); if (!a) return;

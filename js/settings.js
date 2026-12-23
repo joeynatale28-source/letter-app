@@ -49,7 +49,7 @@ let DRAFT = null, SET = null;
 const SECTIONS = [['general', 'Profile', 'user'], ['appearance', 'Appearance', 'sun'], ['reading', 'Inbox & reading', 'inbox'], ['accounts', 'Accounts', 'mail'], ['labels', 'Labels', 'label'], ['rules', 'Rules', 'filter'], ['spam', 'Spam & senders', 'shield'], ['shortcuts', 'Shortcuts', 'keyboard'], ['writing', 'Writing & alerts', 'pen'], ['ai', 'AI access', 'sparkle'], ['about', 'About & data', 'info']];
 const KEYS = ['remoteImages', 'textSize', 'theme', 'rows', 'markRead', 'readingPane', 'shortcuts', 'categories', 'unreadCount', 'darkMail', 'undoSend', 'unsubCleanup'];
 // A setting never saved counts as its default, so putting something back really is "no change".
-const DEFAULTS = { remoteImages: 'safe', textSize: 'm', theme: 'system', rows: 'two', markRead: 'open', readingPane: 'right', shortcuts: true, categories: true, unreadCount: 'show', darkMail: 'dark', undoSend: 5, unsubCleanup: '' };
+const DEFAULTS = { remoteImages: 'safe', textSize: 'm', theme: 'system', rows: 'two', markRead: 'open', readingPane: 'right', shortcuts: true, categories: true, unreadCount: 'show', darkMail: 'original', undoSend: 5, unsubCleanup: '' };
 const cfgEq = (a, b) => KEYS.every((k) => String(a[k] ?? DEFAULTS[k]) === String(b[k] ?? DEFAULTS[k]));
 const dirty = () => !!DRAFT && (!cfgEq(DRAFT.cfg, S.cfg) || DRAFT.name.trim() !== S.me.name);
 function saveBar() {
@@ -164,7 +164,7 @@ const SEC = {
       <div class="set-row"><div class="k"><b>Density</b><span>Comfortable shows a preview line under each subject</span></div>${R.seg('rows', DRAFT.cfg.rows, [['two', 'Comfortable'], ['one', 'Compact']])}</div>
       <div class="set-row"><div class="k"><b>Text size</b><span>Mail lists, conversations and writing</span></div>${R.seg('textSize', DRAFT.cfg.textSize || 'm', [['s', 'Small'], ['m', 'Default'], ['l', 'Large']])}</div>
       <div class="set-row"><div class="k"><b>Unread count</b><span>The small number next to Inbox. Hide it if it’s distracting.</span></div>${R.seg('unreadCount', DRAFT.cfg.unreadCount || 'show', [['show', 'Show'], ['hide', 'Hide']])}</div>
-      <div class="set-row"><div class="k"><b>Designed emails in dark mode</b><span>Dark keeps newsletters and receipts easy on the eyes. Original shows the sender’s colors on light paper.</span></div>${R.seg('darkMail', DRAFT.cfg.darkMail || 'dark', [['dark', 'Dark'], ['original', 'Original']])}</div></div>`,
+      <div class="set-row"><div class="k"><b>Designed emails in dark mode</b><span>White card shows the sender’s own colors. Darkened flips them to match Letter.</span></div>${R.seg('darkMail', DRAFT.cfg.darkMail === 'invert' ? 'invert' : 'original', [['original', 'White card'], ['invert', 'Darkened']])}</div></div>`,
   reading: () => `<h2>Inbox & reading</h2><p class="lede">How your inbox is arranged and how conversations open.</p>
     <div class="set-group"><div class="set-group-title">Inbox</div>
       <div class="set-row"><div class="k"><b>Group by category</b><span>Primary, Updates and Promotions tabs at the top of the Inbox</span></div>${R.tog('categories', DRAFT.cfg.categories !== false, R.P3 ? '' : 'disabled')}</div>

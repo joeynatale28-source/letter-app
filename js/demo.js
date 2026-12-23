@@ -99,6 +99,7 @@ R.D = Object.assign(R.D || {}, {
       && (f === 'inbox' ? visibleInbox(m) : f === 'starred' ? m.is_starred && m.folder !== 'trash' : f === 'snoozed' ? m.snoozed_until > nowIso() : f === 'all' ? m.folder !== 'trash' && m.folder !== 'spam' : f === 'any' ? true : m.folder === f))
       .sort((x, y) => (x.received_at < y.received_at ? 1 : -1)).map((m) => ({ ...m }));
   },
+  async threads(keys) { return rows.filter((m) => keys.includes(m.thread_key)).sort((x, y) => (x.received_at > y.received_at ? 1 : -1)).map((m) => ({ ...m })); },
   async thread(a, k, inTrash) { return rows.filter((m) => m.account_id === a && m.thread_key === k && (inTrash || m.folder !== 'trash')).sort((x, y) => (x.received_at > y.received_at ? 1 : -1)).map((m) => ({ ...m })); },
   async message(id) { return rows.find((m) => m.id === id) || null; },
   async nextWake() { const n = rows.filter((m) => m.snoozed_until > nowIso()).map((m) => m.snoozed_until).sort()[0]; return n || null; },

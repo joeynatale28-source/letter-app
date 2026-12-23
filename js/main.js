@@ -651,6 +651,7 @@ async function enterApp(user) {
   if (after) history.replaceState(null, '', BASE + after);
   // What was on screen last time shows at once; fresh mail replaces it as it arrives.
   const cached = !recovering() && R.restoreSnapshot(user.id);
+  if (R.warmBodies) R.warmBodies(user.id);
   if (cached) { route(); hideAuth(); hideBoot(); }
   try { await R.loadAll(); }
   catch (e) {
@@ -688,7 +689,7 @@ function onAuth(ev, session) {
   if (ev === 'PASSWORD_RECOVERY') { hideBoot(); return showAuth('newpw'); }
   if (session && session.user) { if (ev !== 'TOKEN_REFRESHED') enterApp(session.user); return; }
   if (ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') {
-    if (ev === 'SIGNED_OUT' && R.dropSnapshot) { R.dropSnapshot(); S.wroteTo = null; }
+    if (ev === 'SIGNED_OUT' && R.dropSnapshot) { R.dropSnapshot(); if (R.dropBodies) R.dropBodies(); S.wroteTo = null; }
     const wasIn = !!S.me.id;
     showAuth('in'); clearData(); hideBoot(); R.updateTitle();
     if (wasIn) { history.replaceState(null, '', BASE); toast('Signed out'); }

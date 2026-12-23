@@ -32,7 +32,7 @@ function words(o) {
 }
 const kindIcon = (name) => /hoodie|shirt|jacket|sweat|pant|sock|hat\b|cap\b|suit|apparel/i.test(name) ? 'shirt' : /monitor|display|tv\b|screen|laptop|computer/i.test(name) ? 'monitor' : /poster|print|map|art\b/i.test(name) ? 'image' : 'package';
 const field = (label, value) => value ? `<button type="button" class="oc-f" data-oc="copy" data-v="${esc(value)}" data-l="${esc(label)}" aria-label="Copy ${esc(label.toLowerCase())} ${esc(value)}"><span>${label}</span><b>${esc(value)}</b>${ic('copy', 'xs')}</button>` : '';
-const drawn = new Set();
+const drawn = new Set(), OPEN = new Set();
 function card(o, msgs) {
   const [head, big] = words(o);
   const fill = { delivered: 3, out: 2, shipped: 2 }[o.status] || 1;
@@ -47,25 +47,28 @@ function card(o, msgs) {
   const emails = msgs.filter((m) => (o.message_ids || []).includes(m.id));
   const key = o.id + ':' + o.status; const go = drawn.has(key) ? '' : ' go'; drawn.add(key);
   const answered = stored('letter.orderOk').includes(o.id);
-  return `<section class="oc${o.delayed ? ' late' : ''}" data-bn="order" data-oid="${esc(o.id)}" aria-label="Order status: ${esc(head)}">
-    <header class="oc-h"><b>${esc(head)}</b><button type="button" class="icon-btn b-x" data-oc="close" aria-label="Dismiss" data-tip="Dismiss">${ic('x', 'xs')}</button></header>
-    <div class="oc-body">
-      <div class="oc-main">
-        <h3 class="oc-big">${esc(big)}</h3>
-        <div class="oc-item">
-          <span class="oc-pic">${hideImg ? ic(kindIcon(name), 'lg') : `<img src="${esc(o.image_url)}" alt="" referrerpolicy="no-referrer" data-fall="${kindIcon(name)}">`}</span>
-          <span class="oc-name"><b>${esc(name)}</b>${shop ? `<span>${esc(shop)}</span>` : ''}</span>
-        </div>
+  const more = OPEN.has(o.id);
+  const under = [step, merchant].filter(Boolean).join(' · ');
+  return `<section class="oc${o.delayed ? ' late' : ''}${more ? ' open' : ''}" data-bn="order" data-oid="${esc(o.id)}" aria-label="Order status: ${esc(head)}">
+    <div class="oc-row">
+      <span class="oc-pic">${hideImg ? ic(kindIcon(name), 'lg') : `<img src="${esc(o.image_url)}" alt="" referrerpolicy="no-referrer" data-fall="${kindIcon(name)}">`}</span>
+      <div class="oc-mid">
+        <b class="oc-big">${esc(big)}</b>
         <div class="oc-bar${go}" role="img" aria-label="${esc(step)}">${[0, 1, 2].map((i) => `<i class="${i < fill ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</div>
-        <div class="oc-under"><span class="oc-step">${ic('truck', 'sm')}${esc(step)}</span>${carrier ? `<span class="oc-car">From ${esc(carrier)}<img src="assets/carriers/${o.carrier}.svg" alt=""></span>` : ''}</div>
+        <span class="oc-step">${esc(under)}</span>
       </div>
-      <div class="oc-side">${field('Order number', o.order_no)}${field('Tracking number', o.tracking)}
-        ${o.track_url && /^https:\/\//.test(o.track_url) ? `<a class="btn primary oc-track" href="${esc(o.track_url)}" target="_blank" rel="noopener noreferrer">Track package</a>` : ''}</div>
+      ${o.track_url && /^https:\/\//.test(o.track_url) ? `<a class="btn sm primary oc-track" href="${esc(o.track_url)}" target="_blank" rel="noopener noreferrer">Track</a>` : ''}
+      <button type="button" class="icon-btn oc-x" data-oc="more" aria-expanded="${more}" aria-label="Order details" data-tip="Details">${ic('chevD', 'sm')}</button>
     </div>
-    <footer class="oc-foot">
-      ${emails.length ? `<details class="oc-src"><summary>Based on ${emails.length === 1 ? 'this email' : `${emails.length} emails`}${ic('chevD', 'xs')}</summary><ul>${emails.map((m) => `<li><button type="button" class="link" data-oc="show" data-id="${esc(m.id)}">${esc(m.subject || '(no subject)')}</button><span>${esc(R.fullWhen(m.received_at))}</span></li>`).join('')}</ul></details>` : '<span></span>'}
-      ${answered ? '' : `<span class="oc-fb">Correct?<button type="button" class="icon-btn" data-oc="yes" aria-label="Yes, this is right" data-tip="Yes">${ic('thumbUp', 'sm')}</button><button type="button" class="icon-btn" data-oc="no" aria-label="No, hide cards from this sender" data-tip="No">${ic('thumbDown', 'sm')}</button></span>`}
-    </footer>
+    <div class="oc-more">
+      <div class="oc-item"><span class="oc-name"><b>${esc(name)}</b>${shop ? `<span>${esc(shop)}</span>` : ''}</span>${carrier ? `<span class="oc-car">From ${esc(carrier)}<img src="assets/carriers/${o.carrier}.svg" alt=""></span>` : ''}</div>
+      <div class="oc-side">${field('Order number', o.order_no)}${field('Tracking number', o.tracking)}</div>
+      <footer class="oc-foot">
+        ${emails.length ? `<span class="oc-src">Based on ${emails.map((m) => `<button type="button" class="link" data-oc="show" data-id="${esc(m.id)}">${esc(emails.length === 1 ? 'this email' : R.fullWhen(m.received_at))}</button>`).join(', ')}</span>` : '<span></span>'}
+        ${answered ? '' : `<span class="oc-fb">Correct?<button type="button" class="icon-btn" data-oc="yes" aria-label="Yes, this is right" data-tip="Yes">${ic('thumbUp', 'sm')}</button><button type="button" class="icon-btn" data-oc="no" aria-label="No, hide cards from this sender" data-tip="No">${ic('thumbDown', 'sm')}</button></span>`}
+        <button type="button" class="link" data-oc="close">Dismiss card</button>
+      </footer>
+    </div>
   </section>`;
 }
 // The orders this conversation is about.
@@ -83,6 +86,7 @@ function onClick(e) {
   e.stopPropagation();
   const id = b.closest('[data-oid]').dataset.oid, o = (S.orders || []).find((x) => x.id === id); if (!o) return;
   const k = b.dataset.oc;
+  if (k === 'more') { const s = b.closest('.oc'), on = s.classList.toggle('open'); on ? OPEN.add(id) : OPEN.delete(id); return b.setAttribute('aria-expanded', on); }
   if (k === 'copy') return copy(b.dataset.v, b.dataset.l);
   if (k === 'close') { keep('letter.orderClosed', o.id + ':' + o.status); return R.paintBanners(); }
   if (k === 'yes') { keep('letter.orderOk', o.id); b.parentElement.remove(); return toast('Thanks', { icon: 'check' }); }
