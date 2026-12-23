@@ -229,13 +229,25 @@ async function loadDomains() {
   const rows = await R.D.domains().catch(() => []);
   S.domains = Object.fromEntries(rows.map((d) => [d.domain, d]));
 }
+// A setting an assistant changed (with your permission) is applied here once, including the theme, which otherwise
+// stays per device.
+function applyAiChange(prefs) {
+  const c = prefs && prefs.aiChange;
+  if (!c || !c.at || !Array.isArray(c.keys)) return;
+  try { if (localStorage.getItem('letter.aiChange') === c.at) return; localStorage.setItem('letter.aiChange', c.at); } catch (e) { return; }
+  const next = { ...S.cfg };
+  for (const k of c.keys) if (k in prefs) next[k] = prefs[k];
+  S.cfg = next; R.saveLocal(); R.applyTheme(); if (R.applyDensity) R.applyDensity();
+  if (R.redrawSettings) R.redrawSettings();
+  if (S.loaded && R.paintMail && R.route.name === 'mail') R.paintMail();
+}
 async function loadAll() {
   R.P3 = await R.D.p3().catch(() => false);
   R.P4 = await R.D.p4().catch(() => false);
   const [accounts, labels, set] = await Promise.all([R.D.accounts(), R.D.labels().catch(() => []), R.D.settings().catch(() => null)]);
   if (R.P3) { R.D.senders().then((x) => { S.senders = x; }).catch(() => {}); R.D.dismissals().then((x) => { S.dismissed = x; R.paintBanners && R.paintBanners(); }).catch(() => {}); }
   S.accounts = accounts; S.acctAt = Date.now(); S.labels = labels;
-  if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme }; R.saveLocal(); }
+  if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme }; R.saveLocal(); applyAiChange(set.prefs); }
   await Promise.all([loadCounts(), loadDomains()]);
   S.loaded = true;
   R.D.recentPeople().then((rows) => { S.wroteTo = new Set(rows.filter((m) => m.folder === 'sent').flatMap((m) => (m.to_addrs || []).map((a) => String(a.email || '').toLowerCase()))); R.paintBanners && R.paintBanners(); }).catch(() => {});
@@ -1236,6 +1248,7 @@ R.startLive = () => {
     const full = ++beat % 5 === 0 || !chan || chan.state !== 'joined';
     R.D.accounts().then((a) => { S.accounts = a; S.acctAt = Date.now(); R.renderSide(); if (R.route.name === 'mail') { if (full && !MAIL.loading) { fetchList(); loadCounts().then(R.renderSide); } else paint(true); } }).catch(() => {});
     loadDomains();
+    R.D.settings().then((s) => applyAiChange(s && s.prefs)).catch(() => {});
   }, 60_000);
   syncT = setInterval(autoSync, 30_000);
   autoSync();

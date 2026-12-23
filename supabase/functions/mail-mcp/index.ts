@@ -1,12 +1,16 @@
 // Letter MCP server (OAuth), for Muse. Same pipeline as Daylight's, Shelf's and Recall's MCP: Supabase's OAuth
 // protected-resource middleware and the signed-in user. Each call re-checks the grant from Letter's Accept popup
-// (mail_mcp_grants: read / triage / draft / organize), runs, and is written to mail_mcp_audit with what undo needs.
-// Gmail/Outlook work is done by the mail function's /internal door (Vault secret). There is no send tool.
+// (mail_mcp_grants: read / search / triage / draft / organize, plus signature / settings / send, off by default), runs, and is written to mail_mcp_audit with what undo needs.
+// Gmail/Outlook work is done by the mail function's /internal door (Vault secret), which checks the send permission once more.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { pipeline } from 'npm:@supabase/middleware@1'
 import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@1'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { dispatchMcp } from './protocol.js'
+import { cleanHtml } from '../mail/html.ts'
+
+// The settings an assistant may see and change, with their defaults. Nothing else in Letter's settings is reachable.
+const SETTINGS: Record<string, unknown> = { theme: 'system', rows: 'two', markRead: 'open', readingPane: 'right', shortcuts: true, categories: true, unreadCount: 'show', darkMail: 'dark' }
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || ''
 const db = createClient(SB_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', { auth: { persistSession: false } })
@@ -74,7 +78,7 @@ async function wholeConversations(uid: string, rows: any[]) {
 }
 const textOf = (html: string) => String(html || '').replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n\s*\n\s*\n+/g, '\n\n').trim()
 const esc = (s: string) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c])
-const asHtml = (body: string) => /<\/?(p|div|br|ul|ol|li|b|i|strong|em|a)\b/i.test(body) ? body : body.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
+const asHtml = (body: string) => /<\/?(p|div|br|ul|ol|li|b|i|u|strong|em|a|span|font|img|table|h[1-3])\b[^>]*>/i.test(body) ? body : body.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
 const parseAddr = (s: string) => { const m = String(s).match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/); return m ? { name: m[1].trim(), email: m[2].trim().toLowerCase() } : { name: '', email: String(s).trim().toLowerCase() } }
 
 // Whether the sender is who they say: "verified" needs the DMARC check to pass AND the domain to be a known
@@ -97,10 +101,30 @@ async function briefs(uid: string, rows: any[], A: any[]) {
   return rows.map((m) => ({ ...brief(m, A), sender_check: who[m.id] }))
 }
 
+// Who a reply goes to, for a draft or a send.
+async function replyTo(uid: string, A: any[], a: any) {
+  const { data: m } = await db.from('mail_messages').select('id,account_id,subject,from_name,from_email,reply_to,to_addrs,cc_addrs,received_at').eq('user_id', uid).eq('id', a.message_id).maybeSingle()
+  if (!m) throw Error('No such message')
+  const acct = A.find((x) => x.id === m.account_id); if (!acct) throw Error('That account was removed')
+  const me = acct.email.toLowerCase()
+  const fromMe = String(m.from_email).toLowerCase() === me
+  const to = fromMe ? (m.to_addrs || []) : ((m.reply_to || []).length ? m.reply_to : [{ name: m.from_name, email: m.from_email }])
+  const cc = a.reply_all ? [...(m.to_addrs || []), ...(m.cc_addrs || [])].filter((x: any) => x.email && x.email.toLowerCase() !== me && !to.some((t: any) => t.email === x.email)) : []
+  const subject = /^re:/i.test(m.subject || '') ? m.subject : 'Re: ' + (m.subject || '')
+  return { m, acct, to, cc, subject, mode: a.reply_all ? 'reply_all' : 'reply' }
+}
+
 async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
   const { data: accts } = await db.from('mail_accounts').select('id,provider,email,label,status,display_name').eq('user_id', uid).order('position')
   const A = accts || []
   const audit = async (target: string, result: string, undo: unknown = null) => { await db.from('mail_mcp_audit').insert({ user_id: uid, client_id: grant.client_id, client_name: grant.client_name, tool, target: clip(target, 300), result: clip(result, 500), undo }) }
+  // Signature and settings changes are logged before they are made: no log entry, no change.
+  const logChange = async (target: string, result: string, undo: unknown, meta: unknown) => {
+    const { data, error } = await db.from('mail_mcp_audit').insert({ user_id: uid, client_id: grant.client_id, client_name: grant.client_name, tool, target: clip(target, 300), result: clip(result, 500), undo, meta }).select('id').single()
+    if (error || !data) throw Error('Letter couldn’t write the activity log, so nothing was changed.')
+    return data.id as string
+  }
+  const notMade = (id: string) => db.from('mail_mcp_audit').update({ result: 'Change failed, nothing was saved', undo: null }).eq('id', id)
   switch (tool) {
     case 'list_accounts': return A.map((x) => ({ id: x.id, provider: x.provider, email: x.email, label: x.label, status: x.status }))
     case 'list_threads': {
@@ -221,15 +245,8 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     }
     // ---------- drafts (never sent) ----------
     case 'draft_reply': {
-      const { data: m } = await db.from('mail_messages').select('id,account_id,subject,from_name,from_email,reply_to,to_addrs,cc_addrs,received_at').eq('user_id', uid).eq('id', a.message_id).maybeSingle()
-      if (!m) throw Error('No such message')
-      const acct = A.find((x) => x.id === m.account_id); if (!acct) throw Error('That account was removed')
-      const me = acct.email.toLowerCase()
-      const fromMe = String(m.from_email).toLowerCase() === me
-      const to = fromMe ? (m.to_addrs || []) : ((m.reply_to || []).length ? m.reply_to : [{ name: m.from_name, email: m.from_email }])
-      const cc = a.reply_all ? [...(m.to_addrs || []), ...(m.cc_addrs || [])].filter((x: any) => x.email && x.email.toLowerCase() !== me && !to.some((t: any) => t.email === x.email)) : []
-      const subject = /^re:/i.test(m.subject || '') ? m.subject : 'Re: ' + (m.subject || '')
-      const { data: d, error } = await db.from('mail_drafts').insert({ user_id: uid, account_id: acct.id, mode: a.reply_all ? 'reply_all' : 'reply', ref_message_id: m.id, to_addrs: to, cc_addrs: cc, subject, html: asHtml(String(a.body)), source: 'muse', source_name: grant.client_name || 'Muse' }).select('id').single()
+      const { m, acct, to, cc, subject, mode } = await replyTo(uid, A, a)
+      const { data: d, error } = await db.from('mail_drafts').insert({ user_id: uid, account_id: acct.id, mode, ref_message_id: m.id, to_addrs: to, cc_addrs: cc, subject, html: asHtml(String(a.body)), source: 'muse', source_name: grant.client_name || 'Muse' }).select('id').single()
       if (error) throw Error(error.message)
       await audit(subject, 'Drafted a reply (not sent)', { draft: d.id })
       return { draft_id: d.id, status: 'draft', note: 'Saved as a draft in Letter, marked “Drafted by Muse”. Joey reviews and sends it.' }
@@ -257,6 +274,51 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       await audit(d.subject, tool === 'update_draft' ? 'Edited a draft' : 'Attached a Shelf file to a draft', { draft_prev: { id: d.id, subject: d.subject, html: d.html, attachments: d.attachments } })
       return { draft_id: d.id, ok: true }
     }
+    // ---------- signature ----------
+    case 'get_signature': {
+      let q = db.from('mail_accounts').select('id,email,signature_html').eq('user_id', uid).order('position')
+      if (a.account_id) q = q.eq('id', a.account_id)
+      const { data } = await q
+      return { signatures: (data || []).map((x) => ({ account_id: x.id, email: x.email, signature_html: x.signature_html || '' })) }
+    }
+    case 'update_signature': {
+      const { data: x } = await db.from('mail_accounts').select('id,email,signature_html').eq('user_id', uid).eq('id', a.account_id).maybeSingle()
+      if (!x) throw Error('account_id must be one from list_accounts')
+      const raw = String(a.signature ?? '')
+      if (raw.length > 20_000) throw Error('That signature is too long')
+      const html = raw.trim() ? cleanHtml(asHtml(raw)) : ''
+      const entry = await logChange(x.email, `${html ? 'Changed' : 'Removed'} the signature of ${x.email}`, { signature: { account_id: x.id, html: x.signature_html || '' } }, { account: x.email })
+      const { error } = await db.from('mail_accounts').update({ signature_html: html }).eq('user_id', uid).eq('id', x.id)
+      if (error) { await notMade(entry); throw Error('Couldn’t save the signature') }
+      return { account_id: x.id, email: x.email, signature_html: html }
+    }
+    // ---------- settings ----------
+    case 'get_settings': case 'update_settings': {
+      const { data: row, error: readError } = await db.from('mail_settings').select('prefs').eq('user_id', uid).maybeSingle()
+      if (readError) throw Error('Couldn’t read the settings')
+      const prefs: any = row?.prefs || {}
+      const current = Object.fromEntries(Object.entries(SETTINGS).map(([k, d]) => [k, prefs[k] ?? d]))
+      if (tool === 'get_settings') return { settings: current }
+      const patch: Record<string, unknown> = {}
+      for (const k of Object.keys(SETTINGS)) if (a[k] !== undefined && a[k] !== null && a[k] !== current[k]) patch[k] = a[k]
+      const keys = Object.keys(patch)
+      if (!keys.length) return { settings: current, changed: [] }
+      const entry = await logChange('Settings', 'Changed ' + keys.map((k) => `${k}: ${current[k]} → ${patch[k]}`).join(', '), { settings: Object.fromEntries(keys.map((k) => [k, current[k]])) }, { keys })
+      const { error } = await db.from('mail_settings').upsert({ user_id: uid, prefs: { ...prefs, ...patch, aiChange: { at: new Date().toISOString(), keys } } }, { onConflict: 'user_id' })
+      if (error) { await notMade(entry); throw Error('Couldn’t save the settings') }
+      return { settings: { ...current, ...patch }, changed: keys }
+    }
+    // ---------- send (the mail function re-checks the permission, adds the signature and logs it) ----------
+    case 'send_email': {
+      const list = (v: any) => (v || []).map(parseAddr).filter((x: any) => x.email)
+      const to = list(a.to)
+      if (!to.length) throw Error('to needs at least one address')
+      return await internal(uid, { action: 'send_ai', client_id: grant.client_id, account_id: a.account_id, to, cc: list(a.cc), bcc: list(a.bcc), subject: a.subject, html: asHtml(String(a.body)) })
+    }
+    case 'send_reply': {
+      const r = await replyTo(uid, A, a)
+      return await internal(uid, { action: 'send_ai', client_id: grant.client_id, account_id: r.acct.id, ref_message_id: r.m.id, mode: r.mode, to: r.to, cc: r.cc, subject: r.subject, html: asHtml(String(a.body)) })
+    }
     // ---------- organize ----------
     case 'create_rule': {
       const match: any = {}; for (const k of ['from', 'subject', 'to']) if (a[k]) match[k] = clip(String(a[k]).trim(), 200)
@@ -281,7 +343,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     case 'unsubscribe': {
       // Never sends mail: a list that only unsubscribes by email comes back as something for Joey to do.
       const r = await internal(uid, { action: 'unsubscribe', message_id: a.message_id, cleanup: a.cleanup || 'keep' })
-      if (r.needs_mailto) return { done: false, note: `This list only unsubscribes by email (${r.mailto}). Muse can’t send mail, so Joey has to do it in Letter.` }
+      if (r.needs_mailto) return { done: false, note: `This list only unsubscribes by email (${r.mailto}). Letter doesn’t send unsubscribe emails for assistants, so Joey has to do it in Letter.` }
       await audit(r.sender, `Unsubscribed from ${r.sender}${r.moved ? `; ${r.moved} moved` : ''}`, { unsubscribe: r.sender })
       return r.open_url ? { ...r, note: 'Joey still has to open open_url to finish.' } : r
     }
@@ -306,7 +368,7 @@ Deno.serve(pipeline([withOAuthProtectedResource(), withSupabase({ auth: 'user' }
   const uid = identity.user.id
   const { data: g } = await db.from('mail_mcp_grants').select('*').eq('user_id', uid).eq('client_id', clientId).is('revoked_at', null).maybeSingle()
   if (!g || !g.can_read) { await refused(uid, clientId).catch(() => {}); return fail('insufficient_scope', 403, NOT_APPROVED) }
-  const grant = { ...g, can_search: g.can_search ?? g.can_read, can_triage: g.can_triage ?? g.can_write, can_draft: g.can_draft ?? g.can_write, can_organize: g.can_organize ?? g.can_write }
+  const grant = { ...g, can_search: g.can_search ?? g.can_read, can_triage: g.can_triage ?? g.can_write, can_draft: g.can_draft ?? g.can_write, can_organize: g.can_organize ?? g.can_write, can_signature: g.can_signature === true, can_settings: g.can_settings === true, can_send: g.can_send === true }
   if (req.method === 'GET') return new Response('MCP event streams are request scoped.', { status: 405, headers: { allow: 'POST, OPTIONS', 'cache-control': 'no-store' } })
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST, OPTIONS' } })
   let body: any

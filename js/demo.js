@@ -115,8 +115,9 @@ const rules = [{ id: uid(), name: 'Receipts', match: { from: '@northstudio.examp
 const dismissals = [];
 const contacts = [];
 { const seen = new Map(); rows.forEach((m) => { const e = m.from_email; if (!e || /joey/.test(e)) return; const c = seen.get(e) || { id: uid(), email: e, name: m.from_name, custom_name: null, last_at: m.received_at, count: 0 }; c.count++; if (m.received_at > c.last_at) c.last_at = m.received_at; seen.set(e, c); }); contacts.push(...[...seen.values()].sort((a, b) => (a.last_at < b.last_at ? 1 : -1))); }
-const grants = [{ client_id: 'muse-demo', client_name: 'Muse', can_read: true, can_write: true, can_triage: true, can_draft: true, can_organize: false, can_delete: false, granted_at: ago(2 * D), last_used_at: ago(0.3 * H), revoked_at: null }];
+const grants = [{ client_id: 'muse-demo', client_name: 'Muse', can_read: true, can_write: true, can_triage: true, can_draft: true, can_organize: false, can_delete: false, granted_at: ago(2 * D), last_used_at: ago(0.3 * H), revoked_at: null }, { client_id: 'claude-demo', client_name: 'Claude', can_read: true, can_write: true, can_triage: true, can_draft: true, can_organize: true, can_delete: false, can_send: true, granted_at: ago(D), last_used_at: ago(2 * H), revoked_at: null }];
 const audit = [
+  { id: 'au-send', client_name: 'Claude', tool: 'send_email', target: 'From joey.personal@gmail.example to maya@studio.example', result: 'Sent “Friday works”', created_at: ago(1.2 * H), undo: null },
   { id: uid(), client_name: 'Muse', tool: 'draft_reply', target: 'Re: Homepage review, final round', result: 'Drafted a reply (not sent)', undo: { draft: drafts[0] && drafts[0].id }, created_at: ago(0.2 * H), undone_at: null },
   { id: uid(), client_name: 'Muse', tool: 'archive', target: '3 message(s)', result: 'Archived 3', undo: { moves: [] }, created_at: ago(3 * H), undone_at: null },
   { id: uid(), client_name: 'Muse', tool: 'label', target: '2 message(s)', result: 'Added label “Travel” on 2', undo: { label: {} }, created_at: ago(1.2 * D), undone_at: null },

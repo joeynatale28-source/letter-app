@@ -13,6 +13,7 @@ import * as P from './providers.ts'
 import { sendMail, oneClick, parseListUnsub, type Outgoing } from './send.ts'
 import { triage } from './triage.ts'
 import { verify } from './verify.ts'
+import { assistantSend } from './assistant.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
 const waitUntil = (p: Promise<unknown>) => { try { EdgeRuntime.waitUntil(p) } catch { /* local */ } }
@@ -411,6 +412,12 @@ async function undoMcp(db: ReturnType<typeof admin>, uid: string, id: string) {
     const { data: saved, error } = await db.from('workspace_snapshots').update({ payload: { ...(w.payload as any), events }, revision: w.revision + 1, updated_at: new Date().toISOString() }).eq('user_id', uid).eq('revision', w.revision).select('user_id')
     if (error || !saved?.length) throw new HttpError(409, 'busy', 'Daylight changed just now. Try Undo again.')
   }
+  if (u.signature) await db.from('mail_accounts').update({ signature_html: u.signature.html }).eq('user_id', uid).eq('id', u.signature.account_id)
+  if (u.settings) {
+    const { data: s } = await db.from('mail_settings').select('prefs').eq('user_id', uid).maybeSingle()
+    const { error } = await db.from('mail_settings').upsert({ user_id: uid, prefs: { ...((s?.prefs as any) || {}), ...u.settings, aiChange: { at: new Date().toISOString(), keys: Object.keys(u.settings) } } }, { onConflict: 'user_id' })
+    if (error) throw new HttpError(500, 'save', 'Couldn’t put the settings back')
+  }
   await db.from('mail_mcp_audit').update({ undone_at: new Date().toISOString() }).eq('id', e.id)
   return { ok: true }
 }
@@ -471,7 +478,7 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return json({ error: 'not_found' }, 404)
     if (path === '/internal') {
       // Letter's MCP server (mail-mcp) asks for provider work it has already checked against your grant. Same Vault
-      // secret as the scheduler. Only these actions exist here: there is no send.
+      // secret as the scheduler. Sending (send_ai) checks the grant again itself, in assistant.ts.
       const sent = req.headers.get('x-letter-cron') || ''
       const { data: vaultSecret } = await db.rpc('mail_cron_secret')
       if (!sent || typeof vaultSecret !== 'string' || vaultSecret.length < 32 || sent !== vaultSecret) return json({ error: 'forbidden' }, 403)
@@ -488,6 +495,11 @@ Deno.serve(async (req) => {
         case 'unsubscribe': return json(await unsubscribe(db, iu, { message_id: ib.message_id, cleanup: ib.cleanup, scope: ib.scope, send_mailto: false }))
         case 'undo_unsubscribe': return json(await undoUnsubscribe(db, iu, String(ib.address || '')))
         case 'not_spam': return json(await notSpam(db, iu, Array.isArray(ib.ids) ? ib.ids.slice(0, 200) : []))
+        case 'send_ai': {
+          const { account, ...sent } = await assistantSend(db, iu, ib)
+          waitUntil(syncAccount(db, account, 'send', 30_000).then(() => triage(db, modifyFor(db), iu)).catch(() => null))
+          return json(sent)
+        }
         default: return json({ error: 'bad_action' }, 400)
       }
     }

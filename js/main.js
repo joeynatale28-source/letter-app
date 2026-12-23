@@ -366,7 +366,7 @@ addEventListener('resize', closeMenu);
 // Daylight, Shelf and Letter share one Supabase project with one consent address (Daylight's). That address hands each request
 // to the app whose MCP server it names, so a mail-mcp request arrives here as ?oauth_consent=1&authorization_id=…, and Letter
 // is the only place that asks about Letter. Allow writes mail_mcp_grants, which the mail-mcp function checks on every call.
-// Sending is never offered: the mail-mcp server has no send tool at all.
+// Sending, editing the signature and editing settings are never offered here: they start off and are switched on in Settings.
 const AIS = [
   { id: 'muse', name: 'Muse', re: /\bmuse\b|muse\.ai/i, logo: 'assets/muse-circle.png' },
   { id: 'claude', name: 'Claude', re: /claude|anthropic/i, logo: 'assets/Claude_AI_symbol.svg' },
@@ -380,7 +380,7 @@ const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class=
 R.aiFor = aiFor; R.aiTile = aiTile;
 function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
   // Read starts on because nothing works without it; everything that changes mail starts off.
-  const perm = { read: pref.can_read !== false, search: pref.can_read === undefined || (pref.can_search ?? pref.can_read), draft: !!pref.can_draft, organize: !!(pref.can_organize || pref.can_triage) };
+  const perm = { read: pref.can_read !== false, search: pref.can_read === undefined || (pref.can_search ?? pref.can_read), triage: !!(pref.can_triage ?? pref.can_organize), draft: !!pref.can_draft, organize: !!pref.can_organize };
   const ai = aiFor(name); let done = false;
   const sw = (k, label, sub, extra = '') => `<div class="grant"><div class="k"><b>${label}${extra}</b><span>${sub}</span></div><button class="tog ${perm[k] ? 'on' : ''}" role="switch" aria-checked="${perm[k]}" data-p="${k}" aria-label="${label}"></button></div>`;
   openDialog({ title: 'Authorize connected application', cls: 'consent',
@@ -389,9 +389,9 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       <p class="oc-redirect">Requesting app: ${esc(host)}</p>
       <div class="oc-account">${R.meAv('s40')}<span><small>Signed in as</small><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></span></div>
       <p class="oc-allow">This will allow ${esc(name)} to</p>
-      <div class="oc-perms">${sw('read', 'Read', 'Open conversations in every connected account and see a triage summary.')}${sw('search', 'Search', 'Search all of your mail by sender, subject and words.')}${sw('draft', 'Draft', 'Write drafts for you to review. It can never send.')}${sw('organize', 'Organize', 'Archive, mark read, label, snooze, spam, rules, unsubscribing and Daylight events.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
+      <div class="oc-perms">${sw('read', 'Read', 'Open conversations in every connected account and see a triage summary.')}${sw('search', 'Search', 'Search all of your mail by sender, subject and words.')}${sw('triage', 'Triage', 'Archive, mark read, label, snooze and move to or from spam.')}${sw('draft', 'Draft', 'Write drafts for you to review.')}${sw('organize', 'Organize', 'Rules, blocking senders, unsubscribing and Daylight events.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
       <p class="oc-summary" id="oc-sum"></p><div class="err" id="oc-err" role="alert"></div>
-      <p class="oc-never">${ic('lock', 'sm')}<span>${esc(name)} can never send mail from Letter. Only you can send.</span></p>
+      <p class="oc-never">${ic('lock', 'sm')}<span>This does not let ${esc(name)} send mail, edit your signature or change settings. Those stay off unless you turn them on in Settings → AI access.</span></p>
       <p class="oc-foot">You can disconnect ${esc(name)} from your Letter account at any time in Settings → AI access.</p>`,
     foot: '<button class="btn ghost" data-deny>Cancel</button><button class="btn primary" data-allow>Allow access</button>',
     onClose: () => { if (!done && onDeny) onDeny(true); },
@@ -399,13 +399,13 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       const allow = dl.querySelector('[data-allow]'), deny = dl.querySelector('[data-deny]'), err = dl.querySelector('#oc-err');
       const sync = () => {
         dl.querySelectorAll('[data-p]').forEach((b) => { b.classList.toggle('on', perm[b.dataset.p]); b.setAttribute('aria-checked', perm[b.dataset.p]); });
-        const allowed = [perm.read && 'read your mail', perm.search && 'search it', perm.draft && 'write drafts', perm.organize && 'organize it'].filter(Boolean);
+        const allowed = [perm.read && 'read your mail', perm.search && 'search it', perm.triage && 'triage it', perm.draft && 'write drafts', perm.organize && 'organize it'].filter(Boolean);
         dl.querySelector('#oc-sum').textContent = allowed.length ? `If you allow access, ${name} can ${allowed.join(', ')}.` : 'No access is selected. Turn on Read to let this connection use Letter.';
         allow.disabled = !perm.read;
       };
       dl.querySelector('.oc-perms').onclick = (e) => {
         const b = e.target.closest('[data-p]'); if (!b) return; const k = b.dataset.p; perm[k] = !perm[k];
-        if (k === 'read' && !perm.read) perm.search = perm.draft = perm.organize = false;
+        if (k === 'read' && !perm.read) perm.search = perm.triage = perm.draft = perm.organize = false;
         else if (perm[k]) perm.read = true;
         sync();
       };
@@ -413,7 +413,7 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       allow.onclick = async () => {
         allow.disabled = deny.disabled = true; err.textContent = '';
         try {
-          await q(sb.from('mail_mcp_grants').upsert({ user_id: S.me.id, client_id: cid, client_name: name, can_read: perm.read, can_search: perm.search, can_write: perm.draft || perm.organize, can_delete: false, can_triage: perm.organize, can_draft: perm.draft, can_organize: perm.organize, last_error: null, last_error_at: null, revoked_at: null, granted_at: new Date().toISOString() }, { onConflict: 'user_id,client_id' }));
+          await q(sb.from('mail_mcp_grants').upsert({ user_id: S.me.id, client_id: cid, client_name: name, can_read: perm.read, can_search: perm.search, can_write: perm.draft || perm.organize, can_delete: false, can_triage: perm.triage, can_signature: false, can_settings: false, can_send: false, can_draft: perm.draft, can_organize: perm.organize, last_error: null, last_error_at: null, revoked_at: null, granted_at: new Date().toISOString() }, { onConflict: 'user_id,client_id' }));
           done = true;
           const redirect = onAllow ? await onAllow() : null;
           dl.querySelector('.dlg-b').innerHTML = `<div class="oc-logos">${aiTile(ai, false, name)}</div><h3 class="oc-h">${esc(name)} is connected</h3><p class="oc-redirect">${redirect ? `Returning you to ${esc(name)}…` : `${esc(name)} can use Letter now.`}</p>`;
