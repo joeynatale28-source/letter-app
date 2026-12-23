@@ -66,6 +66,7 @@ R.compose = async function compose(opts = {}) {
   const acct0 = accts.find((a) => a.id === d.account_id);
   if (!opts.draft && !d.html && signatureOf(acct0)) d.html = `<p><br></p>${signatureOf(acct0)}`;
   build(d, opts);
+  if (opts.msg && !opts.draft) CS.prefill = prefillOf();
 };
 function signatureOf(a) { const s = a && a.signature_html ? R.rich.clean(a.signature_html) : ''; return s ? `<div class="sig">${s}</div>` : ''; }
 // Sending from another account swaps in that account's signature.
@@ -144,6 +145,10 @@ function showErr(msg) {
   const r = box.querySelector('[data-retry]'); if (r) r.onclick = () => send();
 }
 const isEmpty = () => { const d = CS.d; const own = CS.el.querySelector('.cs-body').cloneNode(true); own.querySelectorAll('.sig').forEach((x) => x.remove()); const txt = (own.textContent || '').trim(); return !d.to_addrs.length && !d.cc_addrs.length && !d.bcc_addrs.length && !String(d.subject || '').trim() && !txt && !(d.attachments || []).length; };
+
+// Nothing of yours in it yet: no words, and the addresses and files are as the reply or forward started.
+const prefillOf = () => { const d = collect(); return JSON.stringify([d.to_addrs, d.cc_addrs, d.bcc_addrs, d.subject, (d.attachments || []).length]); };
+const untouched = () => { if (isEmpty()) return true; if (!CS.prefill) return false; const own = CS.el.querySelector('.cs-body').cloneNode(true); own.querySelectorAll('.sig, blockquote, .quoted, .gmail_quote').forEach((x) => x.remove()); return !(own.textContent || '').trim() && prefillOf() === CS.prefill; };
 
 // ---------- Autosave ----------
 let saveT = 0;
@@ -286,10 +291,10 @@ R.closeCompose = closeSheet;
 // Throwing away something you wrote asks first; an empty draft just closes.
 function discard() {
   collect();
-  if (isEmpty()) return reallyDiscard();
+  if (untouched()) return reallyDiscard(true);
   R.confirmDialog({ title: 'Discard this draft?', ok: 'Discard', text: 'What you wrote here is thrown away.', run: reallyDiscard });
 }
-async function reallyDiscard() {
+async function reallyDiscard(quiet) {
   if (!CS) return;
   const d = CS.d; const snap = { ...collect() };
   CS.el.remove(); CS.scrim.remove(); CS = null; hideAc();
@@ -298,6 +303,7 @@ async function reallyDiscard() {
   if (d.id && R.P3) { try { await R.D.deleteDraft(d.id); deleted = true; } catch (e) {} }
   R.loadCounts && R.loadCounts().then(R.renderSide);
   if (R.MAIL && R.MAIL.folder === 'drafts') R.fetchList();
+  if (quiet === true) return;
   toast('Draft discarded', () => { delete snap.id; build({ ...snap }, {}); if (deleted || !R.P3) markDirty(); });
 }
 

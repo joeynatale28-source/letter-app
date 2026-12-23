@@ -424,7 +424,7 @@ textarea.inp { height: auto; padding: 10px 12px; line-height: 1.5; resize: verti
 
 /* ======================================================================= compose */
 .cs { position: fixed; z-index: 60; right: 24px; bottom: 0; width: min(580px, calc(100vw - 24px)); height: min(640px, calc(100dvh - 72px)); display: flex; flex-direction: column; border-radius: 16px 16px 0 0; background: var(--sheet); border: 1px solid var(--line2); border-bottom: 0; box-shadow: var(--shadow-lg); animation: csIn 220ms var(--ease); }
-.cs.big { right: 50%; bottom: 50%; transform: translate(50%, 50%); width: min(820px, calc(100vw - 48px)); height: min(760px, calc(100dvh - 64px)); border-radius: 18px; border-bottom: 1px solid var(--line2); animation: none; }
+.cs.big { right: 50%; bottom: 50%; transform: translate(50%, 50%); width: calc(100vw - 32px); height: calc(100dvh - 32px); max-width: none; max-height: none; border-radius: 18px; border-bottom: 1px solid var(--line2); animation: none; }
 .cs.min { height: 48px; width: 320px; }
 .cs.min > :not(.cs-h) { display: none; }
 @keyframes csIn { from { transform: translateY(24px); opacity: 0; } }
@@ -1215,3 +1215,83 @@ body:has(.cs:not(.min)) .toast-wrap { right: auto; left: 20px; justify-items: st
 .oc-fb { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
 .oc-fb .icon-btn { width: 30px; height: 30px; }
 @container (max-width: 520px) { .oc-body { grid-template-columns: minmax(0, 1fr); gap: 12px; } .oc-big { font-size: 19px; } }
+
+/* ---------- Start-up and loading: the shape of the app, not a spinner ---------- */
+.boot:has(.boot-shell) { display: block; }
+.boot-shell { width: 100%; max-width: none; margin: 0; display: grid; grid-template-columns: 320px clamp(480px, 46%, 720px) minmax(0, 1fr); height: 100%; }
+.boot-shell .sk { display: block; border-radius: 6px; }
+.bs-side { background: var(--panel); border-right: 1px solid var(--line); padding: 84px 24px; display: flex; flex-direction: column; gap: 18px; }
+.bs-side .sk { height: 18px; width: 60%; }
+.bs-side .sk:nth-child(odd) { width: 44%; }
+.bs-list { border-right: 1px solid var(--line); padding-top: 116px; overflow: hidden; }
+.bs-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; height: 82px; align-items: center; padding: 0 16px 0 46px; }
+.bs-row > .sk { width: 40px; height: 40px; border-radius: 50%; }
+.bs-row span { display: grid; gap: 8px; }
+.bs-row span .sk { height: 10px; width: 46%; }
+.bs-row span .sk + .sk { width: 72%; }
+.bs-row span .sk + .sk + .sk { width: 88%; }
+html.side-rail .boot-shell { grid-template-columns: 64px clamp(480px, 46%, 720px) minmax(0, 1fr); }
+html.side-rail .bs-side { padding: 84px 14px; }
+@media (max-width: 899px) { .boot-shell, html.side-rail .boot-shell { grid-template-columns: minmax(0, 1fr); } .bs-side, .bs-read { display: none; } }
+.row.sk-row .sk-line { display: block; height: 10px; margin: 3px 0; }
+.msg-earlier { display: block; width: 100%; padding: 9px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink2); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; text-align: center; }
+.msg-earlier:hover { background: var(--hover); color: var(--ink); }
+.n, .side-num { animation: ocIn .2s ease both; }
+
+/* ---------- Toasts sit over the sidebar, never over the message, the reply bar or compose ---------- */
+.toast-wrap, body:has(#layer:not(:empty)) .toast-wrap, body:has(.cs:not(.min)) .toast-wrap { left: 16px; right: auto; transform: none; justify-items: start; }
+@media (max-width: 639px) { .toast-wrap, body:has(#layer:not(:empty)) .toast-wrap, body:has(.cs:not(.min)) .toast-wrap { left: 10px; right: 10px; justify-items: center; width: auto; } }
+
+/* ---------- Reading pane at narrow widths: the actions take their own line, the title keeps its width ---------- */
+.mx-read { container-type: inline-size; }
+@container (max-width: 560px) { .rd-head .rd-col { flex-wrap: wrap; row-gap: 6px; } .rd-head .rd-title { flex: 1 0 100%; order: 2; } .rd-head .rd-acts { margin-left: auto; order: 1; } .rd-head .rd-back { order: 0; } }
+.rd-reply { background: var(--bg); border-top: 1px solid var(--line); margin-top: 16px; padding: 12px 0 16px 48px; }
+@media (max-width: 639px) { .rd-reply { padding-left: 0; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ---------- One feel for every control ---------- */
+.lx button, .dialog button, .menu button, .cs button, .settings button, #sidebar button { transition: background-color .12s ease, color .12s ease, box-shadow .12s ease, transform .08s ease, opacity .12s ease; }
+.lx button:not(:disabled):not(.hit):not(.r-chk):active, .dialog button:not(:disabled):active, .cs button:not(:disabled):active, .settings button:not(:disabled):active, #sidebar button:not(:disabled):active { transform: scale(.97); }
+:where(button, a, summary, input[type="checkbox"], [role="button"], [tabindex="0"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .lx button, .dialog button, .menu button, .cs button, .settings button, #sidebar button { transition: none; } .lx button:active, .dialog button:active, .cs button:active, .settings button:active, #sidebar button:active { transform: none; } }
+.cs-send:has([data-send]:disabled) { background: var(--fill); color: var(--ink3); }
+.cs-send [data-send]:disabled { opacity: 1; }
+
+/* Row actions sit on the preview line, clear of the account and time. Snooze and an empty star wait for the pointer. */
+.row > .r-acts, .row .r-acts { top: auto; bottom: 5px; right: 8px; }
+.row:hover .r-time, .row:hover .r-prov, .row:focus-within .r-time, .row:focus-within .r-prov { visibility: visible; }
+.row:hover .r-l3, .row:focus-within .r-l3 { padding-right: 176px; }
+.row .r-time { min-width: 58px; text-align: right; }
+@media (hover: hover) {
+  .row .r-snz:not(.on), .row .r-star:not(.on):not(.r-snz) { opacity: 0; }
+  .row:hover .r-snz, .row:hover .r-star, .row:focus-within .r-snz, .row:focus-within .r-star { opacity: .7; }
+  .row .r-star.on:not(.r-snz), .row:hover .r-star:hover { opacity: 1; }
+}
+
+/* Selection bar: full-size targets */
+.mx-bulkbox .icon-btn { width: 34px; height: 34px; }
+.mx-bulkbox .icon-btn .svg { width: 17px; height: 17px; }
+
+/* Settings: the same black and white as the rest, no blue rail or switches */
+.settings-rail .nav.sel, .settings-rail .nav.sel:hover { box-shadow: none; }
+.tog.on { background: var(--primary); }
+:root .tog.on::after, :root[data-theme="light"] .tog.on::after { background: var(--on-primary); }
+.mcp-d summary { cursor: pointer; font-size: 12.5px; color: var(--ink3); margin-top: 6px; }
+
+/* The chosen category reads clearly on dark; white logo discs are softened there */
+:root:not([data-theme="light"]) .mx-tab.on { background: #333; color: #fff; box-shadow: inset 0 0 0 1px #4a4a4a; }
+:root:not([data-theme="light"]) .av.logo { background: #e9e8e4; }
+.cx-row .t, .cx-row .t * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-none { font-style: normal; opacity: .6; }
+
+/* The smaller smart banners share the order card's shape */
+.bn { border-radius: 16px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); padding: 12px 12px 12px 14px; }
+:root:not([data-theme="light"]) .bn { background: var(--raised); }
+.bn.risk, :root:not([data-theme="light"]) .bn.risk { background: var(--danger-soft); box-shadow: none; }
+.bn.spam, :root:not([data-theme="light"]) .bn.spam { background: var(--warn-soft); box-shadow: none; }
+.bn .b-acts .btn { border-radius: var(--pill); }
+.cx .tb-search input, #tb-q { text-overflow: ellipsis; }
+#tb-q { padding-right: 4px; }
+.tb-right { flex: none; }
+/* A banner in a narrow pane puts its buttons under the words instead of squeezing them */
+@container (max-width: 620px) { .bn { grid-template-columns: auto minmax(0, 1fr) auto; } .bn .b-acts { grid-column: 2 / -1; justify-content: flex-start; } }

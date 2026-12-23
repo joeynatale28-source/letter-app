@@ -200,7 +200,7 @@ const SEC = {
   ai: () => {
     const head = `<h2>AI access</h2><p class="lede">Let Muse or another assistant read, search, draft and organize your mail. Sending, editing your signature and changing settings stay off unless you turn them on below.</p>`;
     const conn = `<div class="set-group"><div class="set-group-title">Connect an assistant</div>
-      <div class="set-row"><div class="k"><b>Letter’s connector address</b><span>Paste it into your assistant as a custom connector, sign in, and choose Allow. A new connection starts with Read and Search only.</span><code class="mcp-url">${esc(MCP_URL())}</code></div><button class="btn sm primary" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div></div>`;
+      <div class="set-row"><div class="k"><b>Letter’s connector address</b><span>Paste it into your assistant as a custom connector, sign in, and choose Allow. A new connection starts with Read and Search only.</span><details class="mcp-d"><summary>Show address</summary><code class="mcp-url">${esc(MCP_URL())}</code></details></div><button class="btn sm primary" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div></div>`;
     if (!R.P3) return head + conn + p3Note;
     const l = loading('grants', R.D.grants), l2 = loading('audit', R.D.audit);
     // Reconnecting registers an assistant afresh, so one assistant can hold several grants. They show and change as one.
@@ -324,7 +324,9 @@ function click(e) {
   const b = e.target.closest('[data-s]'); if (!b) return;
   return act(b.dataset.s, b);
 }
-R.openSettings = (sec = 'general', onClose) => {
+R.openSettings = (sec, onClose) => {
+  // Opens where you left it, unless something asked for a particular section.
+  if (!sec) { try { sec = localStorage.getItem('letter.setsec'); } catch (e) {} if (!SECTIONS.some((x) => x[0] === sec)) sec = 'general'; }
   Object.keys(LOAD).forEach((k) => delete LOAD[k]);
   R.menu.close();
   if (SET) { SET.sec = sec; return draw(); }
@@ -345,7 +347,7 @@ R.openSettings = (sec = 'general', onClose) => {
   wrap.querySelector('.scrim').onclick = close; wrap.querySelector('.settings-close').onclick = close;
   SET = { wrap, sec, close };
   R.closeSettings = close;
-  wrap.querySelector('.settings-rail').onclick = (e) => { const b = e.target.closest('[data-sec]'); if (b) { SET.sec = b.dataset.sec; draw(); } };
+  wrap.querySelector('.settings-rail').onclick = (e) => { const b = e.target.closest('[data-sec]'); if (b) { SET.sec = b.dataset.sec; try { localStorage.setItem('letter.setsec', SET.sec); } catch (x) {} draw(); } };
   const pane = wrap.querySelector('.settings-pane');
   pane.addEventListener('click', click);
   pane.addEventListener('input', (e) => {
@@ -364,6 +366,6 @@ R.openSettings = (sec = 'general', onClose) => {
 R.settingsOpen = () => !!SET;
 R.addRoute(/^settings$/, 'settings', (c) => {
   R.renderRoute('', c);
-  R.openSettings('general', () => { if (R.route.name === 'settings') R.go('', { replace: true }); });
+  R.openSettings(null, () => { if (R.route.name === 'settings') R.go('', { replace: true }); });
 });
 })();

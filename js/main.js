@@ -333,7 +333,7 @@ const ACT = {
   side: () => (drawerOpen() ? closeDrawer() : openDrawer()),
   rail: (b) => setRail(b.dataset.v === '1'),
   'rail-apps': () => { setRail(false); setTimeout(() => { const s = $('#sidebar .app-switch[data-act="apps"]'); if (s) s.click(); }, 60); },
-  settings: (b) => { closeDrawer(); R.openSettings((b && b.dataset.sec) || 'general'); },
+  settings: (b) => { closeDrawer(); R.openSettings(b && b.dataset.sec); },
   account: (b) => { closeDrawer(); R.showMail({ folder: R.route.name === 'mail' && !(R.MAIL || {}).label && !(R.MAIL || {}).q ? (R.MAIL || {}).folder || 'inbox' : 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
   folder: (b) => { closeDrawer(); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },
   'add-label': () => { closeDrawer(); if (S.accounts.length) newLabelDialog(); else R.addAccountDialog(); },
@@ -630,7 +630,7 @@ function hideBoot() { const b = $('#boot'); if (!b || b.classList.contains('out'
 function showBoot() {
   if ($('#boot')) return;
   const b = document.createElement('div'); b.className = 'boot'; b.id = 'boot';
-  b.innerHTML = `<div class="boot-card"><span class="brand-tile" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span><span class="spin" role="progressbar" aria-label="Loading Letter"></span></div>`;
+  b.innerHTML = `<div class="boot-shell" aria-hidden="true"><div class="bs-side">${'<i class="sk"></i>'.repeat(9)}</div><div class="bs-list">${'<div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div>'.repeat(8)}</div><div class="bs-read"></div></div><span class="sr-only" role="progressbar" aria-label="Loading Letter"></span>`;
   document.body.appendChild(b);
 }
 function clearData() {

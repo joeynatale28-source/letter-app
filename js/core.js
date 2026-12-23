@@ -40,7 +40,7 @@ function fmtAgo(t) {
 }
 function daysUntil(t) { const a = new Date(); a.setHours(0, 0, 0, 0); const b = new Date(t); b.setHours(0, 0, 0, 0); return Math.round((b - a) / 864e5); }
 const fmtDur = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); const m = Math.floor(t / 60), s = String(t % 60).padStart(2, '0'); return `${m}:${s}`; };
-const initials = (name) => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+const initials = (name) => String(name || '').split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pl = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
@@ -314,7 +314,7 @@ function openMenu(at, items, opts = {}) {
   const isEl = !!at.getBoundingClientRect;
   const col = isEl && at.closest ? at.closest('#sidebar, .main, .dialog, .cs') : null;
   const side = !!col && col.id === 'sidebar';
-  const cb = col && (side || col.classList.contains('main')) ? col.getBoundingClientRect() : { left: 0, right: innerWidth };
+  const cb = col && (side || col.classList.contains('main') || col.classList.contains('cs')) ? col.getBoundingClientRect() : { left: 0, right: innerWidth };
   const lo = Math.max(8, cb.left + 8), hi = Math.min(innerWidth - 8, cb.right - 8);
   m.style.maxWidth = Math.max(200, Math.min(300, hi - lo)) + 'px';
   document.body.appendChild(m); menuEl = m; m._ev = window.event; m._anchor = isEl ? at : null;

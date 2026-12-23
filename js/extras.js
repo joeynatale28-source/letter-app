@@ -226,10 +226,12 @@ X.ruleDialog = (pre = {}, existing) => {
       </div>`,
     foot: `${existing ? '<button class="btn danger" data-del style="margin-right:auto">Delete</button>' : ''}<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>${existing ? 'Save' : 'Create rule'}</button>`,
     onMount: (dl, close) => {
-      dl.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => { const k = b.dataset.act; acts[k] = !acts[k]; const c = b.querySelector('.chk'); c.classList.toggle('on', acts[k]); c.innerHTML = acts[k] ? ic('check', 'xs') : ''; });
+      const check = () => { dl.querySelector('[data-ok]').disabled = !((dl.querySelector('#ru-from').value.trim() || dl.querySelector('#ru-subj').value.trim()) && ['archive', 'read', 'star', 'spam', 'label'].some((k) => acts[k])); };
+      dl.querySelectorAll('#ru-from, #ru-subj').forEach((i) => i.addEventListener('input', check)); setTimeout(check, 0);
+      dl.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => { const k = b.dataset.act; acts[k] = !acts[k]; const c = b.querySelector('.chk'); c.classList.toggle('on', acts[k]); c.innerHTML = acts[k] ? ic('check', 'xs') : ''; check(); });
       const lp = dl.querySelector('[data-labelpick]');
       lp.onclick = () => openMenu(lp, [{ label: 'No label', check: !acts.label, run: () => { delete acts.label; sync(); } }, { sep: 1 }, ...labelNames.map((n) => ({ label: n, icon: 'label', check: acts.label === n, run: () => { acts.label = n; sync(); } }))], { filter: labelNames.length > 6 ? 'Find a label…' : false, left: true });
-      const sync = () => { const c = lp.querySelector('.chk'); c.classList.toggle('on', !!acts.label); c.innerHTML = acts.label ? ic('check', 'xs') : ''; lp.querySelector('[data-lname]').textContent = acts.label || 'Choose…'; };
+      const sync = () => { const c = lp.querySelector('.chk'); c.classList.toggle('on', !!acts.label); c.innerHTML = acts.label ? ic('check', 'xs') : ''; lp.querySelector('[data-lname]').textContent = acts.label || 'Choose…'; check(); };
       const del = dl.querySelector('[data-del]'); if (del) del.onclick = async () => { try { await R.D.deleteRule(existing.id); close(); toast('Rule deleted', async () => { await R.D.saveRule(existing); R.redrawSettings && R.redrawSettings(); }); R.redrawSettings && R.redrawSettings(); } catch (e) { fail(e, 'Couldn’t delete the rule'); } };
       dl.querySelector('[data-ok]').onclick = async () => {
         const match = {}; const f = dl.querySelector('#ru-from').value.trim(), s = dl.querySelector('#ru-subj').value.trim(); if (f) match.from = f; if (s) match.subject = s;
@@ -500,9 +502,9 @@ R.listNotes = () => {
 };
 
 // ---------- Contacts view ----------
-const CX = { q: '', sel: null, auto: false, tab: 'all', limit: 150 };
+const CX = { q: '', sel: null, auto: false, tab: 'all', limit: 60 };
 // Automated senders are hidden until asked for; companies are listed apart from people.
-const AUTO_RE = /^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|mailer(-daemon)?|bounce|auto(mated)?|updates?|news(letter)?)([+._-]|@)|no-?reply|[._-]noreply@/i;
+const AUTO_RE = /^(auto-?reply|store\+\d|ord-?status|receipts?|no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|mailer(-daemon)?|bounce|auto(mated)?|updates?|news(letter)?)([+._-]|@)|no-?reply|[._-]noreply@/i;
 const BIZ_RE = /^(info|hello|hi|team|support|help|billing|sales|marketing|contact|service|accounts?|orders?|receipts?|security|feedback|store|shop|careers|jobs|admin|trips|track|mail|email|news)([+._-]|@)/i;
 const FREE_RE = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\.(com|net|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i;
 const nameOf = (x) => x.custom_name || x.name || x.email;
@@ -582,7 +584,7 @@ function importContacts() {
 async function contactsView(c) {
   R.title = 'Contacts';
   const acct = S.accounts.find((a) => a.id === (R.MAIL && R.MAIL.account));
-  R.renderToolbar('Contacts', `<button class="btn sm ghost" data-cx="io" aria-haspopup="menu">${ic('download', 'sm')}<span>Import / export</span></button><button class="btn sm outline" data-cx="new">${ic('plus', 'sm')}<span>New contact</span></button>`, { q: CX.q, ph: 'Search contacts', onSearch: (v) => { CX.q = v.trim().toLowerCase(); CX.limit = 150; draw(); }, sub: acct ? acct.email : S.accounts.length > 1 ? 'All accounts' : '' });
+  R.renderToolbar('Contacts', `<button class="btn sm ghost" data-cx="io" aria-haspopup="menu">${ic('download', 'sm')}<span>Import / export</span></button><button class="btn sm outline" data-cx="new">${ic('plus', 'sm')}<span>New contact</span></button>`, { q: CX.q, ph: 'Search', onSearch: (v) => { CX.q = v.trim().toLowerCase(); CX.limit = 150; draw(); }, sub: acct ? acct.email : S.accounts.length > 1 ? 'All accounts' : '' });
   const skel = () => Array.from({ length: 8 }, () => `<div class="cx-row"><span class="av s36 sk"></span><span class="t"><span class="sk sk-line" style="width:50%"></span></span></div>`).join('');
   // Placeholders only the first time: after that the list is there at once and refreshes behind.
   const have = !!S.contacts;
@@ -653,7 +655,7 @@ async function contactsView(c) {
     const x = (S.contacts || []).find((y) => y.email === CX.sel);
     const k = b.dataset.cx;
     if (k === 'auto') { CX.auto = !CX.auto; return draw(); }
-    if (k === 'more') { CX.limit += 300; return draw(); }
+    if (k === 'more') { CX.limit += 100; return draw(); }
     if (k === 'tab') { CX.tab = b.dataset.v; return draw(); }
     if (k === 'dedupe') { const list = b.dataset.v.split(' ').map((a) => S.contactMap[a]).filter(Boolean).sort((p, q2) => (q2.messages || 0) - (p.messages || 0)); return merge(list[0], list.slice(1)); }
     if (k === 'back') { CX.sel = null; return draw(); }

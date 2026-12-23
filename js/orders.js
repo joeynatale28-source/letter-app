@@ -42,7 +42,8 @@ function card(o, msgs) {
   const hideImg = !o.image_url || (src && R.blockImages(src));
   const name = o.product || (o.merchant ? `Order from ${o.merchant}` : 'Your package');
   const line = [o.items > 0 ? `${o.items} item${o.items === 1 ? '' : 's'}` : '', o.platform ? `from ${o.platform}` : ''].filter(Boolean).join(' ');
-  const shop = [o.merchant, line].filter(Boolean).join(' · ');
+  const merchant = o.merchant && o.merchant === o.merchant.toUpperCase() && /\s/.test(o.merchant) ? o.merchant.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase()) : o.merchant;
+  const shop = [merchant, line].filter(Boolean).join(' · ');
   const emails = msgs.filter((m) => (o.message_ids || []).includes(m.id));
   const key = o.id + ':' + o.status; const go = drawn.has(key) ? '' : ' go'; drawn.add(key);
   const answered = stored('letter.orderOk').includes(o.id);
