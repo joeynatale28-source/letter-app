@@ -152,7 +152,7 @@ const D = {
 R.D = D;
 
 // ---------- Accounts: health in plain words ----------
-R.isStale = (a) => a.status === 'active' && !!a.last_sync_ok_at && Date.now() - new Date(a.last_sync_ok_at).getTime() > STALE_MS;
+R.isStale = (a) => a.status === 'active' && !!a.last_sync_ok_at && !!S.acctAt && Date.now() - S.acctAt < 150_000 && S.acctAt - new Date(a.last_sync_ok_at).getTime() > STALE_MS;
 R.acctProblem = (a) => a.status === 'reauth' ? 'Sign in again to keep this inbox up to date'
   : a.status === 'error' ? (a.status_detail || 'Sync is failing')
   : R.isStale(a) ? `Not synced since ${R.fmtAgo(a.last_sync_ok_at)}` : '';
@@ -190,7 +190,7 @@ async function loadAll() {
   R.P4 = await R.D.p4().catch(() => false);
   const [accounts, labels, set] = await Promise.all([R.D.accounts(), R.D.labels().catch(() => []), R.D.settings().catch(() => null)]);
   if (R.P3) { R.D.senders().then((x) => { S.senders = x; }).catch(() => {}); R.D.dismissals().then((x) => { S.dismissed = x; R.paintBanners && R.paintBanners(); }).catch(() => {}); }
-  S.accounts = accounts; S.labels = labels;
+  S.accounts = accounts; S.acctAt = Date.now(); S.labels = labels;
   if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme }; R.saveLocal(); }
   await Promise.all([loadCounts(), loadDomains()]);
   S.loaded = true;
@@ -213,7 +213,7 @@ R.restoreSnapshot = (uid) => {
   } catch (e) { return false; }
 };
 R.dropSnapshot = () => { try { localStorage.removeItem(SNAP); } catch (e) {} };
-R.reloadAccounts = async () => { S.accounts = await R.D.accounts(); S.labels = await R.D.labels().catch(() => S.labels); await Promise.all([loadCounts(), loadDomains()]); R.renderSide(); };
+R.reloadAccounts = async () => { S.accounts = await R.D.accounts(); S.acctAt = Date.now(); S.labels = await R.D.labels().catch(() => S.labels); await Promise.all([loadCounts(), loadDomains()]); R.renderSide(); };
 
 // ---------- View state ----------
 const MAIL = (R.MAIL = { folder: 'inbox', account: null, label: null, q: '', filter: 'all', cat: 'primary', open: null, list: [], threads: [], loading: false, sel: 0, err: '' });
@@ -293,7 +293,18 @@ const fullWhen = (t) => new Date(t).toLocaleString([], { weekday: 'short', month
 // ---------- Rendering ----------
 const paneOn = () => S.cfg.readingPane !== 'off';
 function title() { return MAIL.q ? 'Search' : MAIL.label ? ((S.labels.find((l) => l.id === MAIL.label) || {}).name || 'Label') : FOLDER_NAME[MAIL.folder] || 'Inbox'; }
-const scopeSub = () => '';   // the account control beside the list says which account; once is enough
+// Beside the title: what sync is doing, or how long ago the longest-waiting account shown was last read.
+function scopeSub() {
+  const list = S.accounts.filter((a) => a.status !== 'reauth' && (!MAIL.account || a.id === MAIL.account));
+  if (!list.length) return '';
+  if (navigator.onLine === false) return 'Offline';
+  if (S.syncing || autoBusy) return 'Syncing…';
+  const at = list.map((a) => a.last_sync_ok_at).filter(Boolean).sort()[0];
+  return at ? `Synced ${R.fmtAgo(at)}` : 'First sync running…';
+}
+function paintSync() { const h = R.route.name === 'mail' && $('#toolbar .tb-title'); if (h) h.innerHTML = `${esc(title())}${scopeSub() ? `<small>${esc(scopeSub())}</small>` : ''}`; }
+// Writes only what changed, so a background refresh never redraws (or flickers) what is already right.
+function setHtml(el, html) { if (el._h !== html || (html && !el.firstChild)) { el._h = html; el.innerHTML = html; } }
 function toolbar() { R.renderToolbar(title(), '', { q: MAIL.q, sub: scopeSub(), popup: true }); }
 // The top bar's grouped tools: segmented All / Unread / Starred, the account scope, refresh.
 function toolsHtml() {
@@ -304,8 +315,8 @@ function toolsHtml() {
 }
 function paintTools(hide) {
   const tb = $('#toolbar'); if (!tb || !tb.querySelector('#tb-q')) return toolbar();
-  const h = tb.querySelector('.tb-title'); if (h) h.innerHTML = `${esc(title())}${scopeSub() ? `<small>${esc(scopeSub())}</small>` : ''}`;
-  const t = $('#content .mx-head'); if (t) { t.innerHTML = toolsHtml(); t.hidden = !!hide; }
+  paintSync();
+  const t = $('#content .mx-head'); if (t) { setHtml(t, toolsHtml()); t.hidden = !!hide; }
 }
 const SEL = (MAIL.picked = new Set());
 let lastPick = null;
@@ -366,7 +377,7 @@ function personAv(name, email, cls = 's36', msg) {
   const letter = (String(name || email || '?').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
   if (b && b.logo) {
     const fitted = b.domain === 'muse.ai' || !/^data:/.test(b.logo) ? { src: b.logo, ready: true } : R.logoImg(b.logo);
-    return `<span class="av ${cls} pav logo${fitted.ready ? ' full' : ''}" aria-hidden="true"><img src="${esc(fitted.src)}" alt=""></span>`;
+    if (!fitted.none) return `<span class="av ${cls} pav logo${fitted.ready ? ' full' : ''}" style="--pc:${HUES[h % HUES.length]}" data-l="${esc(letter)}" aria-hidden="true"><img src="${esc(fitted.src)}" alt=""></span>`;
   }
   return `<span class="av ${cls} pav" style="--pc:${HUES[h % HUES.length]}" aria-hidden="true">${esc(letter)}</span>`;
 }
@@ -392,7 +403,7 @@ function rowHtml(t, i) {
   const acc = a.email ? `<span class="r-prov" role="img" title="${esc(a.email)}" aria-label="${esc(a.email)}">${R.provLogo(a.provider)}</span>` : '';
   const risk = t.risk && MAIL.folder !== 'spam' ? `<span class="chip risk">${ic('shieldX', 'xs')}Suspicious</span>` : '';
   const dr = m._draft;
-  const drChips = dr ? `${dr.source === 'muse' ? `<span class="chip muse">${ic('sparkle', 'xs')}Drafted by ${esc(dr.source_name || 'Muse')}</span>` : ''}${dr.status === 'scheduled' ? `<span class="chip snz">${ic('clock', 'xs')}Scheduled ${esc(when(dr.send_at))}</span>` : ''}${dr.status === 'failed' ? `<span class="chip risk">${ic('warn', 'xs')}Not sent</span>` : ''}${dr.status === 'sending' ? `<span class="chip">Sending…</span>` : ''}` : '';
+  const drChips = dr ? `${dr.source === 'muse' ? `<span class="chip muse">${R.aiMark(dr.source_name || 'Muse')}Drafted by ${esc(dr.source_name || 'Muse')}</span>` : ''}${dr.status === 'scheduled' ? `<span class="chip snz">${ic('clock', 'xs')}Scheduled ${esc(when(dr.send_at))}</span>` : ''}${dr.status === 'failed' ? `<span class="chip risk">${ic('warn', 'xs')}Not sent</span>` : ''}${dr.status === 'sending' ? `<span class="chip">Sending…</span>` : ''}` : '';
   const l3 = `${drChips}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}`;
   const arch = m.folder === 'archive' ? ['inbox', 'Move to Inbox'] : ['archive', 'Archive'];
   const inSpam = m.folder === 'spam';
@@ -405,12 +416,11 @@ function rowHtml(t, i) {
   const av = MAIL.folder === 'sent' || MAIL.folder === 'drafts' ? personAv((m.to_addrs[0] || {}).name, (m.to_addrs[0] || {}).email) : personAv(R.nameFor(m.from_email, m.from_name), m.from_email, 's36', m);
   return `<div class="row ${t.unread ? 'unread' : ''} ${sel ? 'sel' : ''} ${picked ? 'picked' : ''} ${i === MAIL.sel && MAIL.kb ? 'kb' : ''}" data-open="${k}" role="option" aria-selected="${sel}">
     <button class="hit" data-open="${k}" aria-label="${esc(who)}: ${esc(subj)}${t.unread ? ', unread' : ''}"></button>
-    <span class="r-av">${av}<button class="r-chk" data-m="pick" data-k="${k}" role="checkbox" aria-checked="${picked}" aria-label="Select">${ic('check', 'xs')}</button></span>
+    <span class="r-av">${av}<button class="r-chk" data-m="pick" data-k="${k}" role="checkbox" aria-checked="${picked}" aria-label="Select"><span class="bx">${ic('check', 'xs')}</span></button></span>
     <span class="r-main">
       <span class="r-l1"><span class="r-who"><span class="nm">${esc(who)}</span>${tickFor(m)}${t.n > 1 ? `<span class="n">${t.n}</span>` : ''}</span><span class="r-icons">${t.att ? `<span title="Attachment">${ic('clip', 'xs')}</span>` : ''}${t.starred ? `<span class="on-star" title="Starred">${ic('star', 'xs filled')}</span>` : ''}</span>${acc}<span class="r-time" title="${esc(fullWhen(m.received_at))}">${esc(rowWhen(t.at || m.received_at))}</span></span>
       <span class="r-l2"><span class="r-subj ${m.subject ? '' : 'none'}">${esc(subj)}</span></span>
-      <span class="r-l3"><span class="r-snip">${esc(snip || (m.from_email ? '' : 'This message has no sender address.'))}</span></span>
-      ${l3 ? `<span class="r-l4">${l3}</span>` : ''}
+      <span class="r-l3">${l3}<span class="r-snip">${esc(snip || (m.from_email ? '' : 'This message has no sender address.'))}</span></span>
     </span>
     ${hov}
   </div>`;
@@ -473,13 +483,13 @@ function paint(listOnly) {
   shell.classList.toggle('reading', !!MAIL.open);
   for (const k of [...SEL]) if (!MAIL.threads.some((t) => t.key === k)) SEL.delete(k);
   shell.querySelector('.mx-bulkbox').innerHTML = SEL.size ? bulkHtml() : '';
-  shell.querySelector('.mx-tabsbox').innerHTML = SEL.size ? '' : tabsHtml();
+  setHtml(shell.querySelector('.mx-tabsbox'), SEL.size ? '' : tabsHtml());
   shell.classList.toggle('picking', SEL.size > 0);
   const voidBox = !MAIL.loading && !MAIL.err && !MAIL.threads.length && MAIL.filter === 'all' && !MAIL.q && !MAIL.account && !tabsOn();
   paintTools(!S.accounts.length || (voidBox && MAIL.folder !== 'inbox'));
-  shell.querySelector('.mx-notes').innerHTML = searchNote() + banners() + (R.listNotes ? R.listNotes() : '');
+  setHtml(shell.querySelector('.mx-notes'), searchNote() + banners() + (R.listNotes ? R.listNotes() : ''));
   const list = shell.querySelector('.mx-scroll'), keep = list.scrollTop;
-  list.innerHTML = listHtml(); list.scrollTop = keep;
+  setHtml(list, listHtml()); list.scrollTop = keep;
   if (!listOnly || !MAIL.open) paintReader();
   R.updateTitle();
 }
@@ -1113,10 +1123,10 @@ const accountsChanged = () => { clearTimeout(acctT); acctT = setTimeout(() => { 
 async function autoSync() {
   if (R.demo || autoBusy || !S.loaded || document.visibilityState !== 'visible' || navigator.onLine === false) return;
   if (Date.now() - autoAt < 15_000 || !S.accounts.some((a) => a.status !== 'reauth')) return;
-  autoBusy = true; autoAt = Date.now();
+  autoBusy = true; autoAt = Date.now(); paintSync();
   try { const r = await R.mailApi('sync', { auto: true }); if ((r.results || []).some((x) => x.added || x.changed || x.removed)) bump(); }
   catch (e) {}   // quiet: the scheduled run still happens, and a real failure shows on the account
-  autoBusy = false;
+  autoBusy = false; paintSync();
 }
 R.startLive = () => {
   R.stopLive();
@@ -1136,6 +1146,8 @@ R.startLive = () => {
   autoSync();
 };
 R.stopLive = () => { clearInterval(healthT); clearInterval(syncT); if (chan) { try { sb.removeChannel(chan); } catch (e) {} chan = null; } };
+addEventListener('offline', paintSync);
+setInterval(() => { if (document.visibilityState === 'visible' && S.loaded) paintSync(); }, 15_000);
 const wake = () => { if (document.visibilityState === 'visible' && S.loaded) { bump(); autoSync(); } };
 document.addEventListener('visibilitychange', wake);
 addEventListener('focus', wake);

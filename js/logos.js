@@ -34,23 +34,29 @@ function fit(img) {
   const edge = [0.25, 0.75].flatMap((t) => [px(Math.round(x0 + bw * t), y0 + inset), px(Math.round(x0 + bw * t), y1 - inset), px(x0 + inset, Math.round(y0 + bh * t)), px(x1 - inset, Math.round(y0 + bh * t))]);
   const tone = edge.find((c) => edge.filter((e) => near(e, c)).length >= 6);
   if (square && tone && n / (bw * bh) > 0.9) {
+    // A wordmark printed on its own tile is just as unreadable.
+    let a0 = w, b0 = h, a1 = -1, b1 = -1;
+    for (let y = y0 + inset * 2; y <= y1 - inset * 2; y++) for (let x = x0 + inset * 2; x <= x1 - inset * 2; x++) if (!near(px(x, y), tone)) { if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
+    if (a1 - a0 > bw * 0.55 && (a1 - a0) / Math.max(1, b1 - b0) > 2.4) return '';
     o.fillStyle = rgb(tone); o.fillRect(0, 0, S, S);
     o.drawImage(src, x0 + inset, y0 + inset, bw - 2 * inset, bh - 2 * inset, 0, 0, S, S);
     return out.toDataURL();
   }
-  // Anything else is a mark: centred, and as large as fits inside the circle with a little air.
+  // A long wordmark cannot be read in a circle: the initial is clearer.
+  if (bw / bh > 2.4) return '';
+  // Anything else is a mark: centred, and sized by its area so round, square and narrow marks look alike.
   let far = 1;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
   // A round badge fills the circle too; other marks stop short of the rim.
   const disc = square && far <= (Math.max(bw, bh) / 2) * 1.04 && n / (bw * bh) > 0.7;
-  const z = disc ? S / Math.max(bw, bh) : (S * 0.41) / far;
+  const z = disc ? S / Math.max(bw, bh) : Math.min((S * 0.56) / Math.sqrt(bw * bh), (S * 0.68) / Math.max(bw, bh), (S * 0.43) / far);
   o.fillStyle = bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff'; o.fillRect(0, 0, S, S);
   o.drawImage(src, x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
   return out.toDataURL();
 }
 
 // The picture for a logo: the fitted one once it has been made, else the original (hidden until it is fitted).
-R.logoImg = (url) => done.has(url) ? { src: done.get(url), ready: true } : { src: url, ready: false };
+R.logoImg = (url) => !done.has(url) ? { src: url, ready: false } : done.get(url) ? { src: done.get(url), ready: true } : { none: true };
 document.addEventListener('load', (e) => {
   const img = e.target;
   if (!img || img.tagName !== 'IMG') return;
@@ -59,6 +65,7 @@ document.addEventListener('load', (e) => {
   const url = img.getAttribute('src');
   let out = null;
   try { out = fit(img); } catch (er) {}
+  if (out === '') { done.set(url, ''); box.classList.remove('logo'); box.textContent = box.dataset.l || ''; return; }
   if (!out) return box.classList.add('raw');
   done.set(url, out); box.classList.add('full'); img.src = out;
 }, true);

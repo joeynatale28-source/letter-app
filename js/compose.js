@@ -75,7 +75,7 @@ function build(d, opts) {
       <button class="icon-btn sm" data-cs="min" data-tip="Minimize" aria-label="Minimize">${ic('minus', 'sm')}</button>
       <button class="icon-btn sm" data-cs="big" data-tip="Expand" aria-label="Expand">${ic('maximize', 'sm')}</button>
       <button class="icon-btn sm" data-cs="close" data-tip="Close  Esc" aria-label="Close">${ic('x', 'sm')}</button></div>
-    ${d.source === 'muse' ? `<div class="cs-sched" style="margin-top:2px">${ic('sparkle', 'xs')}Drafted by ${esc(d.source_name || 'Muse')}. Review it, then send it yourself.</div>` : ''}
+    ${d.source === 'muse' ? `<div class="cs-sched" style="margin-top:2px">${R.aiMark(d.source_name || 'Muse')}Drafted by ${esc(d.source_name || 'Muse')}. Review it, then send it yourself.</div>` : ''}
     <div class="cs-f"><span class="lab">From</span><button type="button" class="cs-from" data-from aria-haspopup="menu"></button></div>
     <div class="cs-f" data-row="to"><label for="cs-to">To</label><div class="cs-rc" data-list="to_addrs"><input id="cs-to" type="text" autocomplete="off" spellcheck="false" aria-label="To"></div>${more ? '' : '<button type="button" class="cs-ccb" data-ccb>Cc Bcc</button>'}</div>
     <div class="cs-f" data-row="cc" ${more ? '' : 'hidden'}><label for="cs-cc">Cc</label><div class="cs-rc" data-list="cc_addrs"><input id="cs-cc" type="text" autocomplete="off" spellcheck="false" aria-label="Cc"></div></div>

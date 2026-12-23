@@ -203,7 +203,7 @@ function renderSide() {
     const on = M.account === a.id;
     const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
     const tip = `${a.email}${warn ? ' · ' + R.acctProblem(a) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}`;
-    return `<button class="cal-row" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a.provider)}</span><span class="cal-name">${esc(a.email)}</span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : n && showCount ? `<span class="row-end side-num">${num(n)}</span>` : ''}</button>`;
+    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a.provider)}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">@${esc(a.email.split('@')[1] || '')}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : n && showCount ? `<span class="row-end side-num">${num(n)}</span>` : ''}</button>`;
   };
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
@@ -212,6 +212,7 @@ function renderSide() {
     return `<button class="cal-row" data-act="label" data-id="${l.id}" aria-pressed="${sel}" title="${esc(l.name)}"><span class="cal-check" style="background:${c};border-color:${c}"></span><span class="cal-name">${esc(l.name)}</span>${sel ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}</button>`;
   };
   const labels = (labelsAll ? byName : byName.slice(0, 6)).map(labelRow).join('')
+    + (!byName.length ? `<button class="cal-row" data-act="add-label"><span class="cal-check row-prov">${dlIcon('plus', 16)}</span><span class="cal-name off">New label</span></button>` : '')
     + (byName.length > 6 ? `<button class="cal-row" data-act="labels-more"><span class="cal-check row-prov">${dlIcon(labelsAll ? 'chevU' : 'chevD', 16)}</span><span class="cal-name off">${labelsAll ? 'Show fewer' : `Show ${byName.length - 6} more`}</span></button>` : '');
   const mark = '<span class="logo-tile"><img class="daylight-mark daylight-mark-light" src="assets/letter-light.svg" alt="" width="38" height="38"><img class="daylight-mark daylight-mark-dark" src="assets/letter-dark.svg" alt="" width="38" height="38"></span>';
   const create = rail
@@ -349,11 +350,14 @@ addEventListener('resize', closeMenu);
 // is the only place that asks about Letter. Allow writes mail_mcp_grants, which the mail-mcp function checks on every call.
 // Sending is never offered: the mail-mcp server has no send tool at all.
 const AIS = [
+  { id: 'muse', name: 'Muse', re: /\bmuse\b|muse\.ai/i, logo: 'assets/muse.png' },
   { id: 'claude', name: 'Claude', re: /claude|anthropic/i, logo: 'assets/Claude_AI_symbol.svg' },
   { id: 'chatgpt', name: 'ChatGPT', re: /chatgpt|openai/i, logo: 'assets/ChatGPT-Logo.svg.webp', invert: true },
 ];
 const aiFor = (name) => AIS.find((a) => a.re.test(name || '')) || null;
-const aiTile = (ai, small, label) => ai ? `<span class="ai-tile${small ? ' sm' : ''}" aria-hidden="true"><img src="${ai.logo}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${ic('plug', 'sm')}</span>`;
+// The small round picture beside "Drafted by …".
+R.aiMark = (name) => aiFor(name)?.id === 'muse' ? '<span class="muse-mark" aria-hidden="true"><img src="assets/muse.png" alt=""></span>' : ic('sparkle', 'xs');
+const aiTile = (ai, small, label) => ai ? `<span class="ai-tile ${ai.id}${small ? ' sm' : ''}" aria-hidden="true"><img src="${ai.logo}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${ic('plug', 'sm')}</span>`;
 const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>';
 R.aiFor = aiFor; R.aiTile = aiTile;
 function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {

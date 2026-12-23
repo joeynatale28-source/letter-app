@@ -295,3 +295,10 @@ body.reduce-motion .create-main:active { transform: none !important; }
 @media (max-width: 899px) and (min-width: 640px) { #sidebar .brand-row { flex-direction: column; gap: 4px; } #sidebar .app-switch { margin: 0; height: 24px; width: 38px; } }
 .menu.app-menu { width: 232px; }
 .menu.app-menu .mi { min-height: 44px; }
+
+/* account rows: the whole address on two lines, every row the same height; less air above section headings */
+#sidebar:not(.rail) .cal-row.acct { height: 46px !important; min-height: 46px !important; }
+#sidebar .cal-row.acct .cal-name { display: block; line-height: 1.3; }
+#sidebar .cal-row.acct .em-user, #sidebar .cal-row.acct .em-host { display: block; overflow: hidden; text-overflow: ellipsis; }
+#sidebar .cal-row.acct .em-host { font-size: 12px; color: var(--muted); }
+#sidebar:not(.rail) .side-label { padding-top: 14px; padding-bottom: 4px; }
