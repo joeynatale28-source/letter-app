@@ -1377,3 +1377,6 @@ html.side-rail .bs-side { padding: 84px 14px; }
 .cs-body pre { white-space: pre-wrap !important; }
 .cs-body table[width], .cs-body td[width] { width: auto !important; }
 .cs-body > p:first-child { min-height: 1.6em; }
+
+/* A fitted logo paints its whole circle, so nothing sits behind it to show as a pale rim round the edge. */
+.av.pav.logo.full:has(img[src^="data:"]) { background: transparent; }

@@ -30,6 +30,18 @@ function fit(img, bimi) {
     o.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
     return c.toDataURL();
   };
+  // A coloured badge sitting on white would leave a white ring inside the circle: the badge fills the circle instead.
+  const badge = (x, y, bw, bh, back) => {
+    if (Math.min(bw, bh) / Math.max(bw, bh) < 0.97 || (back && (back[0] < 240 || back[1] < 240 || back[2] < 240))) return null;
+    const mx = x + bw / 2, my = y + bh / 2, r = (Math.max(bw, bh) / 2) * 0.95;
+    const rim = Array.from({ length: 24 }, (_, i) => px(Math.round(mx + Math.cos(i * Math.PI / 12) * r), Math.round(my + Math.sin(i * Math.PI / 12) * r)));
+    const c = rim[0];
+    if (!rim.every((p) => p[3] > 250 && !near(p, back || [255, 255, 255]) && Math.abs(p[0] - c[0]) + Math.abs(p[1] - c[1]) + Math.abs(p[2] - c[2]) < 110)) return null;
+    // On a clear background the badge must be solid: see-through cut-outs would be painted over.
+    if (!back) for (let j = -0.7; j <= 0.7; j += 0.1) for (let i = -0.7; i <= 0.7; i += 0.1) if (px(Math.round(mx + i * r), Math.round(my + j * r))[3] < 250) return null;
+    const z = (S * 1.04) / Math.max(bw, bh);
+    return place(`rgb(${c[0]},${c[1]},${c[2]})`, x, y, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
+  };
   const near = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 36;
   // An official BIMI logo that is square with its own background is made for a circle: shown as published.
   if (bimi && Math.abs(nw / nh - 1) < 0.02 && [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)].every((c) => c[3] > 250)) {
@@ -50,6 +62,8 @@ function fit(img, bimi) {
     const mw = a1 - a0 + 1, mh = b1 - b0 + 1, mx = a0 + mw / 2, my = b0 + mh / 2;
     let far = 1;
     for (let y = b0; y <= b1; y++) for (let x = a0; x <= a1; x++) if (art(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - mx, y + 0.5 - my));
+    const round = badge(a0, b0, mw, mh, c0);
+    if (round) return round;
     // Shown exactly as published unless the circle would cut into the mark.
     // A mark that runs off one side on purpose (Facebook's f) is part of the design, not a crop.
     if ([a0 <= 2, b0 <= 2, a1 >= w - 3, b1 >= h - 3].filter(Boolean).length === 1) return published();
@@ -108,6 +122,8 @@ function fit(img, bimi) {
   // A coloured tile with a little something beside it (a ™): the tile alone fills the circle.
   const tile = tileOf();
   if (tile) return drawTile(tile.x + tile.in, tile.y + tile.in, tile.w - 2 * tile.in, tile.h - 2 * tile.in, tile.c);
+  const round = badge(x0, y0, bw, bh, bg);
+  if (round && !(white / n > 0.93)) return round;
   // A BIMI mark on a clear background: the company drew it for a circle, so keep its own size and placement.
   if (bimi) {
     const mid = Math.max(bw, bh) / 2;
@@ -121,7 +137,7 @@ function fit(img, bimi) {
     const under = bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff';
     // A round badge fills the circle. A square file that already fits is drawn as published.
     if (!round && w === h && reach <= w * 0.5) return place(under, 0, 0, w, h, 0, 0, S, S);
-    const z = round ? S / (2 * mid) : Math.min((S * 0.8) / (2 * mid), (S * 0.47) / far);
+    const z = round ? (S * 1.04) / (2 * mid) : Math.min((S * 0.8) / (2 * mid), (S * 0.47) / far);
     return place(under, x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
   }
   // A long wordmark cannot be read in a circle: the initial is clearer.
@@ -131,7 +147,7 @@ function fit(img, bimi) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
   // A round badge fills the circle too; other marks stop short of the rim.
   const disc = square && (!bg || (bg[0] > 240 && bg[1] > 240 && bg[2] > 240)) && far <= (Math.max(bw, bh) / 2) * 1.04 && n / (bw * bh) > 0.7;
-  const z = disc ? S / Math.max(bw, bh) : Math.min((S * 0.62) / Math.sqrt(bw * bh), (S * 0.7) / Math.max(bw, bh), (S * 0.46) / far);
+  const z = disc ? (S * 1.04) / Math.max(bw, bh) : Math.min((S * 0.62) / Math.sqrt(bw * bh), (S * 0.7) / Math.max(bw, bh), (S * 0.46) / far);
   return place(bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff', x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
 }
 
