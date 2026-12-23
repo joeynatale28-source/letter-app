@@ -278,7 +278,7 @@ const meAv = (cls) => S.me.avatarUrl ? `<span class="av ${cls} pic"><img src="${
 function openMenu(at, items, opts = {}) {
   if (menuEl && at && menuEl._anchor === at) return closeMenu();
   closeMenu();
-  const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'menu');
+  const m = document.createElement('div'); m.className = opts.cls ? `menu ${opts.cls}` : 'menu'; m.setAttribute('role', 'menu');
   const checks = items.some((o) => o && 'check' in o); if (checks) m.classList.add('has-check');
   if (opts.filter) { m.insertAdjacentHTML('beforeend', `<div class="mfilter"><input type="text" placeholder="${esc(opts.filter === true ? 'Filter…' : opts.filter)}" aria-label="Filter"></div>`); }
   const hintHtml = (h) => String(h).length <= 9 && !/\s(to|or)\s/.test(h) ? `<span class="mk">${String(h).split(/\s*\+\s*|\s(?=then\s)/).map((k) => k === 'then' ? '<i>then</i>' : `<kbd>${esc(k)}</kbd>`).join('')}</span>` : `<span class="mk">${esc(h)}</span>`;
@@ -323,6 +323,8 @@ function openMenu(at, items, opts = {}) {
   if (opts.beside && side && innerWidth > 860) { const sbr = col.getBoundingClientRect(); x = Math.min(sbr.right + 8, innerWidth - mw - 8); y = Math.max(8, Math.min(r.bottom - mh, vh - mh - 8)); up = true; }
   // Above its trigger and exactly as wide (the profile menu sits on the profile block).
   if (opts.above && isEl && r.width >= 200) { m.style.width = m.style.maxWidth = m.style.minWidth = Math.round(r.width) + 'px'; x = r.left; y = Math.max(8, r.top - m.offsetHeight - 6); up = true; }
+  // Dropped from its trigger: left edges line up, and only the window (never the sidebar's inset) can move it.
+  if (opts.under && isEl) { m.style.maxWidth = ''; x = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)); y = r.bottom + 4; up = false; }
   m.style.left = Math.round(x) + 'px'; m.style.top = Math.round(y) + 'px';
   const ox = Math.max(0, Math.min(mw, (isEl ? (r.left + r.right) / 2 : r.left) - x));
   m.style.transformOrigin = `${Math.round(ox)}px ${up ? '100%' : '0'}`;

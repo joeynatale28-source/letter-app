@@ -152,7 +152,11 @@ function openDrawer() {
   if (innerWidth >= 640) return;
   if (railOn()) setRail(false);
   $('#sidebar').classList.add('drawer-open');
-  if (!$('#drawerBackdrop')) { const bd = document.createElement('div'); bd.id = 'drawerBackdrop'; bd.onmousedown = closeDrawer; document.body.appendChild(bd); }
+  if (!$('#drawerBackdrop')) { const bd = document.createElement('div'); bd.id = 'drawerBackdrop'; bd.onmousedown = (e) => {
+    const am = R.menu.el && R.menu.el.classList.contains('app-menu') ? R.menu.el : null;
+    if (!am) return closeDrawer();
+    e.preventDefault(); const b = am._anchor; closeMenu(); if (b && b.isConnected) b.focus({ preventScroll: true });   // the menu goes first; the drawer stays
+  }; document.body.appendChild(bd); }
 }
 function closeDrawer() { const sb0 = $('#sidebar'); if (sb0) sb0.classList.remove('drawer-open'); const bd = $('#drawerBackdrop'); if (bd) bd.remove(); }
 const drawerOpen = () => !!$('#sidebar.drawer-open');
@@ -248,6 +252,9 @@ function renderSide() {
     side.innerHTML = sideHtml = html;
     side.querySelector('.side-scroll').scrollTop = top;
     if (key) { const again = side.querySelector(key); if (again) again.focus({ preventScroll: true }); }
+    // An open switcher stays tied to the redrawn brand block, so clicking it again still closes it.
+    const am = R.menu.el, sw = am && am.classList.contains('app-menu') && side.querySelector('[data-act="apps"]');
+    if (sw) { am._anchor = sw; sw.setAttribute('aria-expanded', 'true'); }
   }
   R.updateTitle();
 }
@@ -279,13 +286,13 @@ const APP_LOGOS = {
 const appLogo = (app) => `<svg class="app-logo" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">${APP_LOGOS[app]}</svg>`;
 
 // ---------- Global actions ----------
-const APPS = [['letter', 'Letter', ''], ['daylight', 'Daylight', 'https://calendar.joeynatale.com/'], ['shelf', 'Shelf', 'https://drive.joeynatale.com/']];
+const APPS = [['daylight', 'Daylight', 'https://calendar.joeynatale.com/'], ['shelf', 'Shelf', 'https://drive.joeynatale.com/'], ['letter', 'Letter', '']];
 const ACT = {
   // The switcher beside the logo: a menu over the page, with the app you're in ticked.
   apps: (b) => {
-    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); else ACT.account({ dataset: {} }); } })), { left: true });   // your own app's row goes home
+    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); else ACT.account({ dataset: {} }); } })), { under: true, cls: 'app-menu' });   // your own app's row goes home
     const cur = R.menu.el && R.menu.el.querySelector('[aria-checked="true"]');
-    if (cur) { R.menu.el.classList.add('app-menu'); cur.focus({ preventScroll: true }); }
+    if (cur) cur.focus({ preventScroll: true });
   },
   side: () => (drawerOpen() ? closeDrawer() : openDrawer()),
   rail: (b) => setRail(b.dataset.v === '1'),
@@ -311,7 +318,10 @@ document.addEventListener('click', (e) => {
   const menuEl = R.menu.el;
   if (menuEl && !e.target.closest('.menu') && menuEl._ev !== e) {
     const onTrigger = menuEl._anchor && menuEl._anchor.contains(e.target);
+    const sw = menuEl._anchor && menuEl._anchor.matches && menuEl._anchor.matches('.app-switch') ? menuEl._anchor : null;
     closeMenu();
+    // Clicking away from the switcher hands focus back to the brand block, unless you clicked something of its own.
+    if (sw && sw.isConnected && !e.target.closest('a, button, input, textarea, select, [tabindex]')) sw.focus({ preventScroll: true });
     if (onTrigger) { e.preventDefault(); e.stopPropagation(); return; }
   }
   if (e.target.closest('.menu')) return;
