@@ -114,6 +114,7 @@ const senders = [{ id: uid(), address: 'deals@spammy.example', kind: 'block', na
 const rules = [{ id: uid(), name: 'Receipts', match: { from: '@northstudio.example', subject: 'invoice' }, actions: { label: 'Receipts', read: true }, enabled: true, created_by: 'user', hits: 4, created_at: ago(5 * D) }];
 const dismissals = [];
 const contacts = [];
+const merged = [];
 { const seen = new Map(); rows.forEach((m) => { const e = m.from_email; if (!e || /joey/.test(e)) return; const c = seen.get(e) || { id: uid(), email: e, name: m.from_name, custom_name: null, last_at: m.received_at, count: 0 }; c.count++; if (m.received_at > c.last_at) c.last_at = m.received_at; seen.set(e, c); }); contacts.push(...[...seen.values()].sort((a, b) => (a.last_at < b.last_at ? 1 : -1))); }
 const grants = [{ client_id: 'muse-demo', client_name: 'Muse', can_read: true, can_write: true, can_triage: true, can_draft: true, can_organize: false, can_delete: false, granted_at: ago(2 * D), last_used_at: ago(0.3 * H), revoked_at: null }, { client_id: 'claude-demo', client_name: 'Claude', can_read: true, can_write: true, can_triage: true, can_draft: true, can_organize: true, can_delete: false, can_send: true, granted_at: ago(D), last_used_at: ago(2 * H), revoked_at: null }];
 const audit = [
@@ -196,6 +197,7 @@ Object.assign(R.D, {
   async dismissals() { return dismissals.slice(); },
   async dismiss(message_id, kind, answer) { dismissals.push({ message_id, kind, answer }); },
   async contacts() { return contacts.map((x) => ({ ...x })); },
+  async mergeContact(id, into) { const i = contacts.findIndex((x) => x.id === id); if (into && i >= 0) { merged.push(contacts.splice(i, 1)[0]); } else if (!into) { const j = merged.findIndex((x) => x.id === id); if (j >= 0) contacts.push(merged.splice(j, 1)[0]); } },
   async saveContact(c) { let x = contacts.find((y) => y.email === c.email); if (!x) { x = { id: uid(), email: c.email, name: c.name || '', last_at: nowIso() }; contacts.unshift(x); } Object.assign(x, c); return { ...x }; },
   async grants() { return grants.map((x) => ({ ...x })); },
   async audit() { return audit.map((x) => ({ ...x })); },

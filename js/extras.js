@@ -481,63 +481,151 @@ R.listNotes = () => {
 };
 
 // ---------- Contacts view ----------
-const CX = { q: '', sel: null, auto: false };
+const CX = { q: '', sel: null, auto: false, tab: 'all', limit: 150 };
 // Automated senders are hidden until asked for; companies are listed apart from people.
 const AUTO_RE = /^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|mailer(-daemon)?|bounce|auto(mated)?|updates?|news(letter)?)([+._-]|@)|no-?reply|[._-]noreply@/i;
-const BIZ_RE = /^(info|hello|team|support|help|billing|sales|marketing|contact|service|accounts?|orders?|receipts?|security|feedback|store|shop|careers|jobs|admin|trips|track)([+._-]|@)/i;
+const BIZ_RE = /^(info|hello|hi|team|support|help|billing|sales|marketing|contact|service|accounts?|orders?|receipts?|security|feedback|store|shop|careers|jobs|admin|trips|track|mail|email|news)([+._-]|@)/i;
 const FREE_RE = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\.(com|net|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i;
 const nameOf = (x) => x.custom_name || x.name || x.email;
-const isAuto = (x) => !x.custom_name && AUTO_RE.test(x.email);
-const isCompany = (x) => !FREE_RE.test(x.email) && (AUTO_RE.test(x.email) || BIZ_RE.test(x.email) || !!R.brandOf(x.email));
-// One row per person or company: the same company name at the same domain is one entry, with its other addresses.
+const isAuto = (x) => !x.custom_name && !x.favorite && !x.vip && AUTO_RE.test(x.email);
+// Companies that send under several domains are one company.
+const SAME = { azure: 'microsoft', office: 'microsoft', microsoftonline: 'microsoft', microsoftadvertising: 'microsoft', azurecomm: 'microsoft', chatgpt: 'openai', facebookmail: 'facebook', metamail: 'meta', youtube: 'google', googlemail: 'google', claude: 'anthropic', redditmail: 'reddit', mlbemail: 'mlb', 'umusic-online': 'universalmusic', 'dental-monitoring': 'dentalmonitoring' };
+const BRAND_NAME = { microsoft: 'Microsoft', openai: 'OpenAI', paypal: 'PayPal', github: 'GitHub', youtube: 'YouTube', doordash: 'DoorDash', linkedin: 'LinkedIn', tiktok: 'TikTok', playstation: 'PlayStation', usps: 'USPS', fedex: 'FedEx', posthog: 'PostHog', revenuecat: 'RevenueCat', anthropic: 'Anthropic', google: 'Google', facebook: 'Facebook', meta: 'Meta', reddit: 'Reddit', mlb: 'MLB' };
+const orgKey = (email) => { const p = String(email).split('@')[1].split('.'); const n = p.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(p[p.length - 2]) ? p[p.length - 3] : p[p.length - 2] || p[0]; return SAME[n] || n; };
+// A person: a free address, someone you have written to, or a first-and-last name that matches the address.
+function isCompany(x) {
+  const email = x.email, local = email.split('@')[0];
+  if (AUTO_RE.test(email) || BIZ_RE.test(email)) return true;
+  if (FREE_RE.test(email)) return false;
+  if (S.wroteTo && S.wroteTo.has(email)) return false;
+  const words = nameOf(x).split(/\s+/);
+  if (words.length >= 2 && words.length <= 3 && words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w))) {
+    const first = words[0].toLowerCase(), last = words[words.length - 1].toLowerCase().replace(/[^a-z]/g, '');
+    if (!orgKey(email).includes(first) && (local.includes(first) || (last.length > 2 && local.includes(last)))) return false;
+  }
+  return true;
+}
+// One row per person, and one per company: every address a company writes from is gathered under it.
 function entries(list) {
   const map = new Map();
   for (const x of [...list].sort((a, b) => (b.messages || 0) - (a.messages || 0))) {
-    const key = isCompany(x) ? nameOf(x).toLowerCase() + '|' + x.email.split('@')[1].split('.').slice(-2).join('.') : x.email.toLowerCase();
+    const company = isCompany(x), key = company && !FREE_RE.test(x.email) ? 'co:' + orgKey(x.email) : x.email.toLowerCase();
     const e = map.get(key);
-    if (e) { e.more.push(x.email); e.messages += x.messages || 0; } else map.set(key, { x, more: [], messages: x.messages || 0, company: isCompany(x) });
+    if (e) { e.more.push(x.email); e.messages += x.messages || 0; e.favorite = e.favorite || x.favorite; e.vip = e.vip || x.vip; continue; }
+    const o = company ? orgKey(x.email) : '';
+    map.set(key, { x, more: [], messages: x.messages || 0, company, favorite: !!x.favorite, vip: !!x.vip, name: company && !x.custom_name && !FREE_RE.test(x.email) ? BRAND_NAME[o] || o.charAt(0).toUpperCase() + o.slice(1) : nameOf(x) });
   }
-  return [...map.values()].sort((a, b) => nameOf(a.x).localeCompare(nameOf(b.x), undefined, { sensitivity: 'base' }));
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
+// People listed twice under the same name, to merge with one click.
+const duplicates = (list) => { const by = new Map(); for (const e of list) if (!e.company && /\s/.test(e.name)) by.set(e.name.toLowerCase(), [...(by.get(e.name.toLowerCase()) || []), e]); return [...by.values()].filter((g) => g.length > 1); };
 const tick = (email, name) => { const b = R.brandOf(email, null, name); return b && b.verified ? `<span class="vtick" title="Verified sender: ${esc(b.domain)}">${ic('check', 'xs')}</span>` : ''; };
+
+// ----- Import and export (CSV or vCard) -----
+const download = (name, type, text) => { const url = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
+// A leading =, +, - or @ would run as a formula in a spreadsheet.
+const cell = (v) => '"' + String(v || '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""') + '"';
+function exportContacts(kind) {
+  const list = (S.contacts || []).filter((x) => !x.hidden);
+  if (kind === 'csv') return download('letter-contacts.csv', 'text/csv', ['Name,Email,Groups,Favorite,VIP', ...list.map((x) => [cell(nameOf(x) === x.email ? '' : nameOf(x)), cell(x.email), cell((x.groups || []).join('; ')), x.favorite ? 'yes' : '', x.vip ? 'yes' : ''].join(','))].join('\r\n'));
+  const v = (s) => String(s || '').replace(/([\\,;])/g, '\\$1').replace(/\r?\n/g, ' ');
+  download('letter-contacts.vcf', 'text/vcard', list.map((x) => `BEGIN:VCARD\r\nVERSION:3.0\r\nFN:${v(nameOf(x))}\r\nEMAIL:${x.email}\r\n${(x.groups || []).length ? 'CATEGORIES:' + x.groups.map(v).join(',') + '\r\n' : ''}END:VCARD`).join('\r\n'));
+}
+R.exportContacts = exportContacts;
+function parseContacts(text) {
+  const out = [], ok = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/;
+  if (/BEGIN:VCARD/i.test(text)) {
+    for (const card of text.replace(/\r\n[ \t]/g, '').split(/END:VCARD/i)) { const n = (/^FN[^:]*:(.*)$/mi.exec(card) || [])[1]; for (const m of card.matchAll(/^(?:item\d+\.)?EMAIL[^:]*:(.*)$/gmi)) out.push({ name: (n || '').replace(/\\([\\,;])/g, '$1').trim(), email: m[1].trim().toLowerCase() }); }
+  } else {
+    const rows = []; let row = [''], quoted = false;
+    for (let i = 0; i < text.length; i++) { const c = text[i];
+      if (quoted) { if (c === '"' && text[i + 1] === '"') { row[row.length - 1] += '"'; i++; } else if (c === '"') quoted = false; else row[row.length - 1] += c; }
+      else if (c === '"') quoted = true; else if (c === ',') row.push(''); else if (c === '\n') { rows.push(row); row = ['']; } else if (c !== '\r') row[row.length - 1] += c; }
+    rows.push(row);
+    const head = (rows[0] || []).map((h) => h.toLowerCase()), at = head.findIndex((h) => /e-?mail/.test(h)), first = head.findIndex((h) => /^(first|given)/.test(h)), last = head.findIndex((h) => /^(last|family)/.test(h)), nm = head.findIndex((h) => /^(name|display name|full name)$/.test(h));
+    for (const r of rows.slice(at >= 0 ? 1 : 0)) { const email = String(at >= 0 ? r[at] : r.find((c) => ok.test(c.trim())) || '').trim().toLowerCase(); const name = nm >= 0 ? r[nm] : first >= 0 ? `${r[first]} ${r[last] || ''}` : ''; out.push({ name: String(name || '').trim(), email }); }
+  }
+  return [...new Map(out.filter((x) => ok.test(x.email)).map((x) => [x.email, x])).values()].slice(0, 2000);
+}
+function importContacts() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.csv,.vcf,text/csv,text/vcard';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    if (f.size > 5e6) return toast('That file is over 5 MB', { err: true });
+    const list = parseContacts(await f.text());
+    if (!list.length) return toast('No email addresses found in that file', { err: true });
+    try { for (const c of list) await R.D.saveContact({ email: c.email, ...(c.name ? { custom_name: c.name } : {}), hidden: false }); await loadContacts(); toast(`Imported ${list.length} contact${list.length === 1 ? '' : 's'}`, { icon: 'contact' }); R.rerender(); }
+    catch (e) { fail(e, 'Couldn’t import those'); }
+  };
+  inp.click();
+}
+
 async function contactsView(c) {
   R.title = 'Contacts';
   const acct = S.accounts.find((a) => a.id === (R.MAIL && R.MAIL.account));
-  R.renderToolbar('Contacts', `<button class="btn sm outline" data-cx="new">${ic('plus', 'sm')}<span>New contact</span></button>`, { q: CX.q, ph: 'Search contacts', onSearch: (v) => { CX.q = v.trim().toLowerCase(); draw(); }, sub: acct ? acct.email : S.accounts.length > 1 ? 'All accounts' : '' });
+  R.renderToolbar('Contacts', `<button class="btn sm ghost" data-cx="io" aria-haspopup="menu">${ic('download', 'sm')}<span>Import / export</span></button><button class="btn sm outline" data-cx="new">${ic('plus', 'sm')}<span>New contact</span></button>`, { q: CX.q, ph: 'Search contacts', onSearch: (v) => { CX.q = v.trim().toLowerCase(); CX.limit = 150; draw(); }, sub: acct ? acct.email : S.accounts.length > 1 ? 'All accounts' : '' });
   const skel = () => Array.from({ length: 8 }, () => `<div class="cx-row"><span class="av s36 sk"></span><span class="t"><span class="sk sk-line" style="width:50%"></span></span></div>`).join('');
-  c.innerHTML = `<div class="cx"><div class="cx-list"><div class="cx-scroll" aria-label="Loading contacts">${skel()}</div></div><div class="cx-detail"></div></div>`;
+  // Placeholders only the first time: after that the list is there at once and refreshes behind.
+  const have = !!S.contacts;
+  c.innerHTML = `<div class="cx"><div class="cx-list"><div class="cx-head"></div><div class="cx-scroll" aria-label="Contacts">${have ? '' : skel()}</div></div><div class="cx-detail"></div></div>`;
   let only = null;
-  const [, emails] = await Promise.all([loadContacts(), acct && R.D.accountEmails && R.P4 ? R.D.accountEmails(acct.id).catch(() => null) : null]);
-  if (emails) only = new Set(emails);
   const draw = () => {
     if (R.route.name !== 'contacts') return;
-    const all = (S.contacts || []).filter((x) => !only || only.has(x.email));
-    const match = all.filter((x) => !CX.q || (x.email + ' ' + (x.custom_name || '') + ' ' + (x.name || '')).toLowerCase().includes(CX.q));
-    const hidden = match.filter(isAuto).length;
-    const list = entries(CX.auto || CX.q ? match : match.filter((x) => !isAuto(x)));
-    const box = c.querySelector('.cx-scroll'); if (!box) return;
-    box.removeAttribute('aria-label');
-    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(nameOf(e.x), e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(nameOf(e.x))}</b>${tick(e.x.email, nameOf(e.x))}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` +${e.more.length}` : ''}</span></span></button>`;
-    const group = (title, xs) => xs.length ? `<div class="grp">${title} <span>${xs.length}</span></div>${xs.map(rowOf).join('')}` : '';
-    box.innerHTML = (list.length ? group('People', list.filter((e) => !e.company)) + group('Companies', list.filter((e) => e.company))
-      : `<div class="mx-empty">${R.emptyHtml('contact', CX.q ? 'No matches' : 'No contacts yet', CX.q ? 'Try another name or address.' : 'People you email with appear here, with the names their providers send.')}</div>`)
-      + (hidden && !CX.q ? `<button class="cx-auto" data-cx="auto">${CX.auto ? 'Hide' : 'Show'} ${hidden} automated sender${hidden === 1 ? '' : 's'}</button>` : '');
+    const all = (S.contacts || []).filter((x) => !x.hidden && (!only || only.has(x.email)));
+    const match = all.filter((x) => !CX.q || (x.email + ' ' + (x.custom_name || '') + ' ' + (x.name || '') + ' ' + (x.groups || []).join(' ')).toLowerCase().includes(CX.q));
+    const autos = match.filter(isAuto);
+    const every = entries(CX.auto || CX.q ? match : match.filter((x) => !isAuto(x)));
+    const groups = [...new Set(all.flatMap((x) => x.groups || []))].sort();
+    if (CX.tab.startsWith('g:') && !groups.includes(CX.tab.slice(2))) CX.tab = 'all';
+    const inTab = (e) => CX.tab === 'all' || (CX.tab === 'fav' ? e.favorite : CX.tab === 'vip' ? e.vip : [e.x.email, ...e.more].some((m) => ((S.contactMap[m] || {}).groups || []).includes(CX.tab.slice(2))));
+    const list = every.filter(inTab), people = list.filter((e) => !e.company), companies = list.filter((e) => e.company);
+    const head = c.querySelector('.cx-head'), box = c.querySelector('.cx-scroll'); if (!box) return;
+    const chip = (k, l) => `<button class="ai-chip ${CX.tab === k ? 'on' : ''}" data-cx="tab" data-v="${esc(k)}" aria-pressed="${CX.tab === k}">${esc(l)}</button>`;
+    head.innerHTML = `<div class="ai-chips">${chip('all', 'All') + chip('fav', 'Favorites') + chip('vip', 'VIP') + groups.map((g) => chip('g:' + g, g)).join('')}</div>
+      <p class="cx-count">${every.filter((e) => !e.company).length} people and ${every.filter((e) => e.company).length} companies. A company’s addresses are combined.${autos.length && !CX.q ? ` ${autos.length} automated addresses (no-reply, alerts) are ${CX.auto ? 'included' : 'left out'} · <button class="link" data-cx="auto">${CX.auto ? 'Hide' : 'Show'} them</button>` : ''}</p>`;
+    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(e.name, e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(e.name)}</b>${tick(e.x.email, e.name)}${e.vip ? '<i class="cx-vip">VIP</i>' : ''}${e.favorite ? `<i class="on-star">${ic('star', 'xs filled')}</i>` : ''}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` · ${e.more.length} more` : ''}</span></span></button>`;
+    const group = (title, xs, n) => xs.length ? `<div class="grp">${title} <span>${n}</span></div>${xs.map(rowOf).join('')}` : '';
+    const dups = CX.tab === 'all' && !CX.q ? duplicates(people) : [];
+    const shown = people.slice(0, CX.limit), rest = companies.slice(0, Math.max(0, CX.limit - shown.length));
+    box.innerHTML = (dups.length ? `<div class="grp">Possible duplicates <span>${dups.length}</span></div>${dups.slice(0, 5).map((g) => `<div class="cx-dup"><span class="t"><b>${esc(g[0].name)}</b><span>${esc(g.map((e) => e.x.email).join(', '))}</span></span><button class="btn sm outline" data-cx="dedupe" data-v="${esc(g.map((e) => e.x.email).join(' '))}">Merge</button></div>`).join('')}` : '')
+      + (list.length ? group('People', shown, people.length) + group('Companies', rest, companies.length) + (list.length > CX.limit ? `<div class="mx-more"><button class="link" data-cx="more">Show more (${list.length - CX.limit} more)</button></div>` : '')
+        : `<div class="mx-empty">${R.emptyHtml('contact', CX.q || CX.tab !== 'all' ? 'No matches' : 'No contacts yet', CX.q ? 'Try another name or address.' : CX.tab !== 'all' ? 'Open a contact to add it here.' : 'People you email with appear here, with the names their providers send.')}</div>`);
     c.querySelector('.cx').classList.toggle('open', !!CX.sel);
-    detail();
+    detail(every);
   };
-  const detail = async () => {
+  const detail = async (every) => {
     const box = c.querySelector('.cx-detail'); const x = (S.contacts || []).find((y) => y.email === CX.sel);
-    if (!x) { box.innerHTML = `<div class="rd-empty" style="height:100%">${R.emptyHtml('contact', 'Choose a contact', 'See their recent conversations, rename them, or write to them.')}</div>`; return; }
-    const nm = x.custom_name || x.name || x.email;
-    box.innerHTML = `<div class="cx-card"><button class="icon-btn rd-back" data-cx="back" aria-label="Back" style="display:none">${ic('chevL')}</button><div class="cx-top">${R.personAv(nm, x.email, 's56')}<div><h2>${esc(nm)}${tick(x.email, nm)}</h2><div class="em">${esc(x.email)}${x.custom_name && x.name && x.name !== x.custom_name ? ` · their name: ${esc(x.name)}` : ''}</div></div></div>
-      <div class="cx-acts"><button class="btn primary sm" data-cx="write">${ic('pen', 'sm')}Write</button><button class="btn outline sm" data-cx="rename">${ic('pencil', 'sm')}Rename</button>${R.P3 ? `<button class="btn outline sm" data-cx="merge">${ic('people', 'sm')}Merge with…</button>` : ''}<button class="btn ghost sm" data-cx="search">${ic('search', 'sm')}All mail</button></div>
+    if (!x) { box._k = ''; box.innerHTML = `<div class="rd-empty" style="height:100%">${R.emptyHtml('contact', 'Choose a contact', 'See their recent conversations, rename them, or write to them.')}</div>`; return; }
+    const e = every.find((y) => y.x.email === x.email) || { name: nameOf(x), more: [] };
+    const nm = e.name, emails = [x.email, ...e.more];
+    const key = JSON.stringify([x, nm, emails]); if (box._k === key) return; box._k = key;
+    const blocked = (S.senders || []).some((s) => s.kind === 'block' && s.address === x.email);
+    const btn = (k, icon, label, cls = 'outline') => `<button class="btn ${cls} sm" data-cx="${k}">${ic(icon, 'sm')}${label}</button>`;
+    box.innerHTML = `<div class="cx-card"><button class="icon-btn rd-back" data-cx="back" aria-label="Back" style="display:none">${ic('chevL')}</button><div class="cx-top">${R.personAv(nm, x.email, 's56')}<div><h2>${esc(nm)}${tick(x.email, nm)}</h2><div class="em">${emails.slice(0, 8).map(esc).join('<br>')}${emails.length > 8 ? `<br>and ${emails.length - 8} more` : ''}${x.custom_name && x.name && x.name !== x.custom_name ? `<br>their name: ${esc(x.name)}` : ''}</div></div></div>
+      <div class="cx-acts">${btn('write', 'pen', 'Write', 'primary')}${btn('fav', 'star', x.favorite ? 'Unfavorite' : 'Favorite')}${btn('vip', 'bell', x.vip ? 'Remove VIP' : 'VIP')}${btn('group', 'people', 'Groups')}${btn('rename', 'pencil', 'Rename')}${R.P3 ? btn('merge', 'people', 'Merge with…') : ''}${btn('block', 'ban', blocked ? 'Unblock' : 'Block')}${btn('delete', 'trash', 'Delete', 'ghost')}${btn('search', 'search', 'All mail', 'ghost')}</div>
+      ${(x.groups || []).length ? `<p class="muted" style="font-size:12.5px;margin:-14px 0 8px">In ${esc(x.groups.join(', '))}</p>` : ''}
       <div class="cx-sec">Recent conversations</div><div data-cx-threads>${Array.from({ length: 4 }, () => '<div class="cx-th"><span class="sk sk-line" style="width:70%"></span></div>').join('')}</div></div>`;
     try {
       const inAcct = (qy) => (acct ? qy.eq('account_id', acct.id) : qy);
-      const rows = R.demo ? R.MAIL.list.filter((m) => m.from_email === x.email || (m.to_addrs || []).some((t) => t.email === x.email)).slice(0, 12) : await q(inAcct(sb.from('mail_messages').select('id,subject,received_at,folder,from_email')).or(`from_email.eq.${x.email},to_addrs.cs.${JSON.stringify([{ email: x.email }])}`).neq('folder', 'trash').order('received_at', { ascending: false }).limit(12));
-      const tb = box.querySelector('[data-cx-threads]'); if (!tb) return;
+      const rows = R.demo ? R.MAIL.list.filter((m) => emails.includes(m.from_email) || (m.to_addrs || []).some((t) => emails.includes(t.email))).slice(0, 12) : await q(inAcct(sb.from('mail_messages').select('id,subject,received_at,folder,from_email')).or(emails.slice(0, 20).flatMap((a) => [`from_email.eq.${JSON.stringify(a)}`, `to_addrs.cs.${JSON.stringify(JSON.stringify([{ email: a }]))}`]).join(',')).neq('folder', 'trash').order('received_at', { ascending: false }).limit(12));
+      const tb = box.querySelector('[data-cx-threads]'); if (!tb || box._k !== key) return;
       tb.innerHTML = rows.length ? rows.map((m) => `<button class="cx-th" data-cx-msg="${m.id}" data-folder="${m.folder}">${ic(m.folder === 'sent' ? 'send' : 'mail', 'sm')}<span class="s">${esc(m.subject || '(no subject)')}</span><time>${esc(R.when(m.received_at))}</time></button>`).join('') : '<p class="muted" style="font-size:13px">No conversations in the last 60 days.</p>';
-    } catch (e) { const tb = box.querySelector('[data-cx-threads]'); if (tb) tb.innerHTML = `<p class="muted">${esc(errMsg(e))}</p>`; }
+    } catch (er) { const tb = box.querySelector('[data-cx-threads]'); if (tb) tb.innerHTML = `<p class="muted">${esc(errMsg(er))}</p>`; }
+  };
+  const save = async (x, patch, said) => {
+    const was = Object.fromEntries(Object.keys(patch).map((k) => [k, x[k]]));
+    Object.assign(x, patch); draw();
+    try { await R.D.saveContact({ email: x.email, ...patch }); if (said) toast(said, { undo: async () => { Object.assign(x, was); draw(); try { await R.D.saveContact({ email: x.email, ...was }); } catch (er) { fail(er, 'Couldn’t undo'); } } }); }
+    catch (er) { Object.assign(x, was); draw(); fail(er, 'Couldn’t save that'); }
+  };
+  // Folding one address into another keeps it findable and can be undone.
+  const merge = async (into, others) => {
+    try {
+      for (const y of others) await R.D.mergeContact(y.id, into.id);
+      await R.D.saveContact({ email: into.email, messages: (into.messages || 0) + others.reduce((n, y) => n + (y.messages || 0), 0) });
+      await loadContacts(); draw();
+      toast(`Merged into ${nameOf(into)}`, async () => { for (const y of others) await R.D.mergeContact(y.id, null); await loadContacts(); draw(); });
+    } catch (er) { fail(er, 'Couldn’t merge'); }
   };
   c.onclick = async (e) => {
     const o = e.target.closest('[data-cx-open]'); if (o) { CX.sel = o.dataset.cxOpen; return draw(); }
@@ -546,14 +634,33 @@ async function contactsView(c) {
     const x = (S.contacts || []).find((y) => y.email === CX.sel);
     const k = b.dataset.cx;
     if (k === 'auto') { CX.auto = !CX.auto; return draw(); }
-    if (k === 'new') return X.addContact('', '');
+    if (k === 'more') { CX.limit += 300; return draw(); }
+    if (k === 'tab') { CX.tab = b.dataset.v; return draw(); }
+    if (k === 'dedupe') { const list = b.dataset.v.split(' ').map((a) => S.contactMap[a]).filter(Boolean).sort((p, q2) => (q2.messages || 0) - (p.messages || 0)); return merge(list[0], list.slice(1)); }
     if (k === 'back') { CX.sel = null; return draw(); }
     if (k === 'write') return R.compose({ to: [{ name: x.custom_name || x.name || '', email: x.email }] });
     if (k === 'search') return R.showMail({ folder: 'inbox', account: (R.MAIL || {}).account || null, label: null, q: 'from:' + x.email });
+    if (k === 'fav') return save(x, { favorite: !x.favorite }, x.favorite ? 'Removed from favorites' : 'Added to favorites');
+    if (k === 'vip') return save(x, { vip: !x.vip }, x.vip ? 'No longer VIP' : 'VIP: marked in your list, and always notifies');
+    if (k === 'delete') { CX.sel = null; return save(x, { hidden: true }, `${nameOf(x)} removed from Contacts. Their mail stays.`); }
+    if (k === 'block') { const blocked = (S.senders || []).some((s) => s.kind === 'block' && s.address === x.email); if (blocked) { await X.unblock(x.email); box_reset(); return draw(); } return R.confirmDialog({ title: `Block ${x.email}?`, ok: 'Block', text: 'Their Inbox mail moves to Spam and future mail goes there too. You can unblock them any time.', run: async () => { await X.block(x.email); box_reset(); draw(); } }); }
+    if (k === 'group') {
+      const names = [...new Set((S.contacts || []).flatMap((y) => y.groups || []))].sort(), mine = x.groups || [];
+      return openMenu(b, [{ head: 'Groups' }, ...names.map((g) => ({ label: g, check: mine.includes(g), run: () => save(x, { groups: mine.includes(g) ? mine.filter((n) => n !== g) : [...mine, g] }) })), { sep: 1 }, { label: 'New group…', icon: 'plus', run: () => openDialog({ title: 'New group', body: '<input class="inp" id="gp" maxlength="40" placeholder="Group name" aria-label="Group name">', foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Add</button>', onMount: (dl, close) => { setTimeout(() => dl.querySelector('#gp').focus(), 30); dl.querySelector('[data-ok]').onclick = () => { const v = dl.querySelector('#gp').value.trim(); if (!v) return; close(); save(x, { groups: [...new Set([...mine, v])] }, `Added to ${v}`); }; } }) }]);
+    }
     if (k === 'rename') return openDialog({ title: 'Rename contact', body: `<div class="field"><label for="rn">Name in Letter</label><input class="inp" id="rn" value="${esc(x.custom_name || x.name || '')}"></div><p class="dlg-note">${x.name ? `Their provider calls them “${esc(x.name)}”. ` : ''}Leave empty to use the provider’s name.</p>`, foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Save</button>',
-      onMount: (dl, close) => { dl.querySelector('[data-ok]').onclick = async () => { const v = dl.querySelector('#rn').value.trim(); try { if (R.P3 && !R.demo) await R.D.saveContact({ email: x.email, custom_name: v || null }); x.custom_name = v || null; close(); S.contactMap[x.email] = x; draw(); toast('Contact renamed'); } catch (er) { fail(er, 'Couldn’t rename'); } }; } });
-    if (k === 'merge') return openMenu(b, (S.contacts || []).filter((y) => y.email !== x.email).slice(0, 200).map((y) => ({ label: y.custom_name || y.name || y.email, sub: y.email, run: async () => { try { if (!R.demo) { await q(sb.from('mail_contacts').update({ merged_into: x.id }).eq('id', y.id)); await R.D.saveContact({ email: x.email, messages: (x.messages || 0) + (y.messages || 0) }); } await loadContacts(); draw(); toast(`Merged ${y.email} into ${x.custom_name || x.name || x.email}`, async () => { await q(sb.from('mail_contacts').update({ merged_into: null }).eq('id', y.id)); await loadContacts(); draw(); }); } catch (er) { fail(er, 'Couldn’t merge'); } } })), { filter: 'Find a contact…' });
+      onMount: (dl, close) => { dl.querySelector('[data-ok]').onclick = () => { const v = dl.querySelector('#rn').value.trim(); close(); save(x, { custom_name: v || null }, 'Contact renamed'); }; } });
+    if (k === 'merge') return openMenu(b, (S.contacts || []).filter((y) => y.email !== x.email && !y.hidden).slice(0, 300).map((y) => ({ label: nameOf(y), sub: y.email, run: () => merge(x, [y]) })), { filter: 'Find a contact…' });
   };
+  const box_reset = () => { const d = c.querySelector('.cx-detail'); if (d) d._k = ''; };
+  $('#toolbar').onclick = (e) => {
+    const b = e.target.closest('[data-cx]'); if (!b || R.route.name !== 'contacts') return;
+    if (b.dataset.cx === 'new') return X.addContact('', '');
+    if (b.dataset.cx === 'io') return openMenu(b, [{ label: 'Import CSV or vCard…', icon: 'plus', run: importContacts }, { sep: 1 }, { label: 'Export as CSV', icon: 'download', run: () => exportContacts('csv') }, { label: 'Export as vCard', icon: 'download', run: () => exportContacts('vcf') }]);
+  };
+  if (have) draw();
+  const [, emails] = await Promise.all([loadContacts(), acct && R.D.accountEmails && R.P4 ? R.D.accountEmails(acct.id).catch(() => null) : null]);
+  if (emails) only = new Set(emails);
   draw();
 }
 R.addRoute(/^contacts$/, 'contacts', (c) => { contactsView(c); });

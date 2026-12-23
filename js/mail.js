@@ -131,6 +131,7 @@ const D = {
   async dismissals() { return q(sb.from('mail_dismissals').select('message_id,kind,answer').limit(2000)); },
   async dismiss(message_id, kind, answer) { return q(sb.from('mail_dismissals').upsert({ user_id: S.me.id, message_id, kind, answer }, { onConflict: 'user_id,message_id,kind' })); },
   async contacts() { return q(sb.from('mail_contacts').select('*').is('merged_into', null).order('last_at', { ascending: false }).limit(2000)); },
+  async mergeContact(id, into) { return q(sb.from('mail_contacts').update({ merged_into: into }).eq('id', id)); },
   async saveContact(c) { return q(sb.from('mail_contacts').upsert({ ...c, user_id: S.me.id }, { onConflict: 'user_id,email' }).select('*').single()); },
   async grants() { return q(sb.from('mail_mcp_grants').select('*').order('granted_at', { ascending: false })); },
   async audit() { return q(sb.from('mail_mcp_audit').select('*').order('created_at', { ascending: false }).limit(500)); },
