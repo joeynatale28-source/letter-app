@@ -257,11 +257,68 @@ function findWhen(text, ref) {
   return { start: s, end: e, allDay };
 }
 function locationOf(text) { const m = /\b(?:location|where|place|venue)\s*[:·]\s*([^\n]{3,90})/i.exec(text); return m ? m[1].trim() : ''; }
-const TRACK = [
-  [/\b(1Z[0-9A-Z]{16})\b/, 'UPS', (n) => `https://www.ups.com/track?tracknum=${n}`],
-  [/\b(9[2-5]\d{20})\b/, 'USPS', (n) => `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`],
-  [/\b(TBA\d{9,12})\b/, 'Amazon', () => 'https://www.amazon.com/progress-tracker/package'],
+// ---------- Package tracking ----------
+const CARRIERS = {
+  ups: { name: 'UPS', host: /(^|\.)ups\.com$/, number: /\b(1Z[0-9A-Z]{16})\b/, url: (n) => `https://www.ups.com/track?tracknum=${n}` },
+  usps: { name: 'USPS', host: /(^|\.)usps\.(com|gov)$/, number: /\b(9[1-5]\d{18,24})\b/, url: (n) => `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}` },
+  fedex: { name: 'FedEx', host: /(^|\.)fedex\.com$/, number: /\b(?:tracking|trknbr|fedex)\D{0,30}?(\d{12}|\d{15}|\d{20})\b/i, url: (n) => `https://www.fedex.com/fedextrack/?trknbr=${n}` },
+  dhl: { name: 'DHL', host: /(^|\.)dhl\.(com|de)$/, number: /\b(?:tracking|waybill|awb|dhl)\D{0,30}?(\d{10,11}|JJD\d{16,20})\b/i, url: (n) => `https://www.dhl.com/en/express/tracking.html?AWB=${n}` },
+  amazon: { name: 'Amazon', host: /(^|\.)amazon\.(com|co\.uk|ca|de)$/, path: /progress-tracker|ship-?track|track-?package/i, number: /\b(TBA\d{9,12})\b/, url: () => 'https://www.amazon.com/progress-tracker/package' },
+};
+const carrierOfHost = (host, path) => Object.keys(CARRIERS).find((k) => CARRIERS[k].host.test(host) && (!CARRIERS[k].path || CARRIERS[k].path.test(path)));
+// Tracking links in the message itself say who is carrying it, and often the number.
+function trackLinks(msgs) {
+  const out = [];
+  for (const m of msgs.slice(-3)) {
+    const html = (R.BRES.get(m.id) || {}).html || '';
+    for (const found of html.matchAll(/href\s*=\s*["'](https?:\/\/[^"']+)["']/gi)) {
+      let u; try { u = new URL(found[1].replace(/&amp;/g, '&')); } catch (e) { continue; }
+      const k = carrierOfHost(u.hostname.toLowerCase(), u.pathname);
+      if (!k || !(CARRIERS[k].path || /track|trk|tlabels/i.test(u.pathname + u.search))) continue;
+      const n = ['tracknum', 'trknbr', 'tracknumbers', 'tLabels', 'qtc_tLabels1', 'AWB', 'tracking-id', 'trackingNumber', 'InquiryNumber1'].map((p) => u.searchParams.get(p)).find((v) => v && /^[A-Z0-9]{8,34}$/i.test(v.trim()));
+      out.push({ k, number: n ? n.trim() : '', url: u.href });
+    }
+  }
+  return out;
+}
+// Where the package is, only in the words the message itself uses. Offers like "delivered by Christmas" say nothing.
+const STATUS = [
+  [/\b(?:was|has been|is) delivered\b|^delivered\b|\bdelivered[:,] /im, 'Delivered'],
+  [/\b(?:is )?out for delivery\b/i, 'Out for delivery'],
+  [/\b(?:delivery (?:is )?delayed|(?:package|shipment|item) (?:is |has been )?delayed)\b/i, 'Delayed'],
+  [/\b(?:in transit|is on (?:the|its) way|on the way)\b/i, 'On the way'],
+  [/\b(?:has shipped|was shipped|have shipped|order shipped|shipped on|\bshipped\b)/i, 'Shipped'],
+  [/\b(?:label (?:has been )?created|awaiting (?:the )?(?:item|package))\b/i, 'Label created'],
 ];
+const DAY = '(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|tue|wed|thu|fri|sat|sun)\\b\\.?)';
+const DATE = `(?:${DAY},?\\s*)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2}(?:,?\\s+\\d{4})?`;
+const ETA = new RegExp(`(?:(?:estimated|expected|scheduled)\\s+(?:delivery(?:\\s+date)?|arrival)|expects? to deliver your (?:package|item)|arriving|arrives)(?:\\s+is)?(?:\\s+(?:on|by))?\\s*[:\\-–]?\\s*(${DATE}|today|tomorrow|${DAY})((?:\\s+arriving)?\\s+(?:by\\s+\\d{1,2}(?::\\d\\d)?\\s*(?:a\\.m\\.|p\\.m\\.|am|pm)|between\\s+\\d{1,2}(?::\\d\\d)?\\s*[ap]m\\s+and\\s+\\d{1,2}(?::\\d\\d)?\\s*[ap]m))?`, 'i');
+function etaOf(text, sent) {
+  const m = ETA.exec(text); if (!m) return '';
+  const word = m[1].toLowerCase(), ref = new Date(sent);
+  let day = null;
+  if (word === 'today' || word === 'tomorrow') { day = new Date(ref); if (word === 'tomorrow') day.setDate(day.getDate() + 1); }
+  else { const md = /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?/i.exec(m[1]);
+    if (md) { day = new Date(+(md[3] || ref.getFullYear()), 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(md[1].toLowerCase()) / 3, +md[2]); if (!md[3] && day - ref < -90 * 864e5) day.setFullYear(day.getFullYear() + 1); }
+    else { const want = 'sunmontuewedthufrisat'.indexOf(word.slice(0, 3)) / 3; day = new Date(ref); day.setDate(day.getDate() + ((want - day.getDay() + 7) % 7)); } }
+  const time = (m[2] || '').replace(/\s*arriving/i, '').replace(/\s+/g, ' ').trim();
+  return day.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + (time ? ', ' + time : '');
+}
+function tracking(msgs, text) {
+  const head = msgs[msgs.length - 1];
+  const links = trackLinks(msgs), from = String(head.from_email || '').split('@')[1] || '';
+  const link = links.find((l) => l.number) || links[0];
+  let k = link && link.k, number = (link && link.number) || '';
+  const flat = text.replace(/\b(9[1-5]\d\d)((?: \d{4}){4,5}(?: \d\d)?)\b/g, (m) => m.replace(/ /g, ''));
+  if (!number) for (const [key, c] of Object.entries(CARRIERS)) { if (k && key !== k) continue; const m = c.number.exec(flat); if (m) { k = key; number = m[1]; break; } }
+  if (!number) { const m = /tracking (?:number|#|no\.?)\s*[:#]?\s*([A-Z0-9]{8,34})\b/i.exec(flat); if (m && /\d{4}/.test(m[1])) number = m[1]; }
+  if (!k) k = carrierOfHost(from, '/track-package') || (/\bfedex\b/i.test(text) ? 'fedex' : /\bDHL\b/.test(text) ? 'dhl' : /\bUSPS\b/.test(text) ? 'usps' : /\bUPS\b/.test(text) ? 'ups' : '');
+  const status = (STATUS.find(([re]) => re.test(text)) || [])[1] || '';
+  // A number, or a tracking link with news about the package: a carrier's name in passing is not a package.
+  if (!number && !(link && status)) return null;
+  const c = CARRIERS[k];
+  return { kind: 'track', key: c ? k : '', carrier: c ? c.name : 'Carrier', number, status, eta: status === 'Delivered' ? '' : etaOf(text, head.received_at), url: link ? link.url : c ? c.url(number) : `https://www.google.com/search?q=${encodeURIComponent('track ' + number)}` };
+}
 function detect(msgs) {
   const out = [];
   const head = msgs[msgs.length - 1]; const text = msgs.slice(-3).map(textOf).join('\n');
@@ -272,8 +329,8 @@ function detect(msgs) {
     if (m && !/^(19|20)\d\d$/.test(m[1])) out.push({ kind: 'code', code: m[1] });
   }
   // package tracking
-  for (const [re, carrier, url] of TRACK) { const m = re.exec(text); if (m) { out.push({ kind: 'track', carrier, number: m[1], url: url(m[1]) }); break; } }
-  if (!out.some((x) => x.kind === 'track')) { const m = /tracking (?:number|#|no\.?)\s*[:#]?\s*([A-Z0-9]{8,30})/i.exec(text); if (m) out.push({ kind: 'track', carrier: /fedex/i.test(text) ? 'FedEx' : /dhl/i.test(text) ? 'DHL' : 'Carrier', number: m[1], url: /fedex/i.test(text) ? `https://www.fedex.com/fedextrack/?trknbr=${m[1]}` : `https://www.google.com/search?q=${encodeURIComponent('track ' + m[1])}` }); }
+  const parcel = tracking(msgs, text);
+  if (parcel) out.push(parcel);
   // trip / booking
   const air = /\(([A-Z]{3})\)\s*(?:to|→|–|-)\s*[^()\n]{0,40}\(([A-Z]{3})\)/.exec(text);
   const conf = /\b(?:confirmation|booking|record locator|reservation)(?:\s*(?:code|number|no\.?|#))?\s*[:#]?\s*([A-Z0-9]{5,8})\b/.exec(text);
@@ -314,7 +371,7 @@ R.paintBanners = () => {
   const msgs = o.msgs, head = msgs[msgs.length - 1], id = head.id;
   const from = String(head.from_email || '').toLowerCase();
   const html = [];
-  const b = (kind, icon, title, sub, acts, extra = '') => `<div class="bn ${kind}" data-bn="${kind}"><span class="b-ic">${ic(icon, 'sm')}</span><span class="b-t"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</span><span class="b-acts">${acts}${extra.startsWith('<button class="icon-btn b-x"') ? extra : ''}</span>${extra.startsWith('<button class="icon-btn b-x"') ? '' : extra}</div>`;
+  const b = (kind, icon, title, sub, acts, extra = '', art = '') => `<div class="bn ${kind}" data-bn="${kind}">${art || `<span class="b-ic">${ic(icon, 'sm')}</span>`}<span class="b-t"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</span><span class="b-acts">${acts}${extra.startsWith('<button class="icon-btn b-x"') ? extra : ''}</span>${extra.startsWith('<button class="icon-btn b-x"') ? '' : extra}</div>`;
   const x = (kind) => `<button class="icon-btn b-x" data-bx="${kind}" aria-label="Dismiss" data-tip="Dismiss">${ic('x', 'xs')}</button>`;
   const risk = msgs.map((m) => m.risk).filter(Boolean).pop();
   if (head.folder === 'spam') html.push(b('spam', 'spam', 'This conversation is in Spam', head.auth && head.auth.dmarc === 'pass' ? 'Your mail provider filed it here, though it passed the sender’s check. “Not spam” moves it back and teaches Letter.' : 'Letter never deletes spam. “Not spam” moves it back and teaches Letter.', `<button class="btn sm" data-bact="notspam">${ic('shieldOk', 'sm')}Not spam</button>`));
@@ -329,7 +386,10 @@ R.paintBanners = () => {
     for (const d of detect(msgs)) {
       if (dismissed(id, d.kind)) continue;
       if (d.kind === 'code') html.push(b('code', 'key', `<span class="b-code">${esc(d.code)}</span>`, 'Verification code', `<button class="btn sm primary" data-bact="copy" data-v="${esc(d.code)}">${ic('copy', 'sm')}Copy</button>`, x('code')));
-      if (d.kind === 'track') html.push(b('track', 'package', `${esc(d.carrier)} package`, `Tracking ${esc(d.number)}`, `<a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener">${ic('ext', 'sm')}Track package</a>`, x('track')));
+      if (d.kind === 'track') html.push(b('track', 'package', `${esc(d.carrier)}${d.status ? ' · ' + esc(d.status) : ''}`,
+        [d.eta ? 'Estimated delivery ' + esc(d.eta) : '', d.number ? `Tracking <span class="b-num">${esc(d.number)}</span>` : ''].filter(Boolean).join('<br>'),
+        `<a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener">${ic('ext', 'sm')}Track</a>`, x('track'),
+        d.key ? `<img class="b-carrier" src="assets/carriers/${d.key}.svg" alt="${esc(d.carrier)}">` : ''));
       if (d.kind === 'pay') html.push(b('pay', 'money', `Payment due ${esc(d.amount)}`, `Due ${esc(fmtWhen(d.when))}`, `<button class="btn sm" data-bact="ev" data-k="pay">${ic('calPlus', 'sm')}Remind me in Daylight</button>`, x('pay')));
       if (d.kind === 'trip') html.push(b('trip', 'plane', esc(d.title), [d.conf ? 'Confirmation ' + esc(d.conf) : '', d.when ? esc(fmtWhen(d.when)) : ''].filter(Boolean).join(' · '), `<button class="btn sm" data-bact="ev" data-k="trip">${ic('calPlus', 'sm')}Add to Daylight</button>`, x('trip')));
       if (d.kind === 'event') {

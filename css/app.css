@@ -1022,3 +1022,6 @@ textarea.inp { height: auto; }
 .chip.acct svg, .chip.acct img, .mx-head .scope.one > svg, .cs-from > svg { width: 14px; height: 14px; flex: none; }
 .chip.acct span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu.acct-names { max-width: calc(100vw - 16px) !important; width: max-content; }
+.bn .b-carrier { width: 40px; height: 40px; border-radius: 50%; display: block; }
+.bn.track .b-t span .b-num { display: inline; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.bn.track .b-t span { white-space: normal; }
