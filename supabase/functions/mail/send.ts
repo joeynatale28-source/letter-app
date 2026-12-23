@@ -16,6 +16,7 @@ export type Outgoing = {
   account_id: string; mode?: 'new' | 'reply' | 'reply_all' | 'forward'; ref_message_id?: string | null
   to: Addr[]; cc?: Addr[]; bcc?: Addr[]; subject: string; html: string; text?: string
   attachments?: any[]
+  auto?: boolean   // an automatic reply: marked so other systems don't answer it back
 }
 
 // ---------- MIME ----------
@@ -35,7 +36,7 @@ export function htmlToText(html: string) {
   return String(html || '').replace(/<(br|\/p|\/div|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<li[^>]*>/gi, '• ').replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n{3,}/g, '\n\n').trim()
 }
-export function buildMime(o: { from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; text: string; inReplyTo?: string | null; references?: string | null; atts: Att[] }) {
+export function buildMime(o: { from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; text: string; inReplyTo?: string | null; references?: string | null; atts: Att[]; auto?: boolean }) {
   const alt = 'alt_' + crypto.randomUUID().replace(/-/g, ''), mix = 'mix_' + crypto.randomUUID().replace(/-/g, '')
   const domain = (o.from.email.split('@')[1] || 'letter.local').replace(/[^a-z0-9.-]/gi, '')
   const H: string[] = [
@@ -48,6 +49,7 @@ export function buildMime(o: { from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[]; 
     `Message-ID: <${crypto.randomUUID()}@${domain}>`,
     o.inReplyTo ? `In-Reply-To: ${clean(o.inReplyTo)}` : '',
     o.references ? `References: ${clean(o.references).slice(0, 3900)}` : '',
+    o.auto ? 'Auto-Submitted: auto-replied' : '',
     'MIME-Version: 1.0',
   ].filter(Boolean)
   const altPart = [
@@ -138,7 +140,7 @@ export async function sendMail(db: SupabaseClient, uid: string, o: Outgoing) {
   if (a.provider === 'gmail') {
     const sameAcct = ref && ref.account_id === a.id
     const threaded = ref && mode !== 'forward'
-    const raw = buildMime({ from, to, cc, bcc, subject, html, text, inReplyTo: threaded ? ref.internet_id : null, references: threaded ? [ref.refs, ref.internet_id].filter(Boolean).join(' ') : null, atts })
+    const raw = buildMime({ from, to, cc, bcc, subject, html, text, inReplyTo: threaded ? ref.internet_id : null, references: threaded ? [ref.refs, ref.internet_id].filter(Boolean).join(' ') : null, atts, auto: o.auto })
     const r = await P.gmailSendRaw(token, raw, sameAcct && threaded ? ref.thread_key : null)
     return { provider: 'gmail', id: r?.id || null, thread: r?.threadId || null, account: a as Account }
   }

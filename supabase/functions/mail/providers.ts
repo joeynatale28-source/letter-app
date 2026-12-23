@@ -16,9 +16,11 @@ export const decodeIdToken = (jwt?: string): any => { try { const p = String(jwt
 export type TokenSet = { access_token: string; refresh_token?: string; expires_in?: number; refresh_token_expires_in?: number; scope?: string; id_token?: string }
 
 // ---------- Authorize URLs ----------
-export function googleAuthUrl(state: string, challenge: string, loginHint?: string) {
+// Deleting mail forever needs Google's full-mailbox scope. It is asked for only when you press the button for it.
+export const GOOGLE_FULL = 'https://mail.google.com/'
+export function googleAuthUrl(state: string, challenge: string, loginHint?: string, full?: boolean) {
   const p = new URLSearchParams({
-    client_id: env('GOOGLE_CLIENT_ID'), redirect_uri: REDIRECT_URI, response_type: 'code', scope: GOOGLE_SCOPES.join(' '),
+    client_id: env('GOOGLE_CLIENT_ID'), redirect_uri: REDIRECT_URI, response_type: 'code', scope: [...GOOGLE_SCOPES, ...(full ? [GOOGLE_FULL] : [])].join(' '),
     access_type: 'offline', prompt: 'consent select_account', include_granted_scopes: 'false', state,
     code_challenge: challenge, code_challenge_method: 'S256',
   })
@@ -89,6 +91,20 @@ export const gmailAttachment = (t: string, mid: string, aid: string) => gget(t, 
 export const gmailHistory = (t: string, start: string, pageToken?: string) => gget(t, `/history?startHistoryId=${start}&maxResults=500&historyTypes=messageAdded&historyTypes=messageDeleted&historyTypes=labelAdded&historyTypes=labelRemoved${pageToken ? '&pageToken=' + pageToken : ''}`)
 export const gmailModify = (t: string, id: string, add: string[], remove: string[]) => gpost(t, `/messages/${id}/modify`, { addLabelIds: add, removeLabelIds: remove })
 export const gmailCreateLabel = (t: string, name: string) => gpost(t, '/labels', { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' })
+const gm = 'https://gmail.googleapis.com/gmail/v1/users/me/messages'
+export const gmailWhere = (t: string, id: string): Promise<any> => fetchJson(`${gm}/${id}?format=minimal`, { headers: { authorization: 'Bearer ' + t } })
+export const gmailPurge = (t: string, ids: string[]) => fetchJson(`${gm}/batchDelete`, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ ids }) })
+export const gmailTrashPage = (t: string): Promise<any> => fetchJson(`${gm}?labelIds=TRASH&includeSpamTrash=true&maxResults=500`, { headers: { authorization: 'Bearer ' + t } })
+export const gmailLabelEdit = (t: string, id: string, patch: Record<string, unknown> | null) => fetchJson(`https://gmail.googleapis.com/gmail/v1/users/me/labels/${encodeURIComponent(id)}`, patch ? { method: 'PATCH', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(patch) } : { method: 'DELETE', headers: { authorization: 'Bearer ' + t } })
+// The whole message as it was sent (RFC 822), for export.
+export async function rawMessage(t: string, provider: string, id: string): Promise<string> {
+  if (provider === 'gmail') return (await fetchJson(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=raw`, { headers: { authorization: 'Bearer ' + t } })).raw.replace(/-/g, '+').replace(/_/g, '/')
+  const r = await fetch(`https://graph.microsoft.com/v1.0/me/messages/${id}/$value`, { headers: { authorization: 'Bearer ' + t, prefer: 'IdType="ImmutableId"' }, signal: AbortSignal.timeout(20_000) })
+  if (!r.ok) throw new ProviderError(r.status, 'Outlook didn’t return the message', false)
+  const bytes = new Uint8Array(await r.arrayBuffer()); let s = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s)
+}
 export const gmailTrash = (t: string, id: string) => gpost(t, `/messages/${id}/trash`, {})
 export const gmailUntrash = (t: string, id: string) => gpost(t, `/messages/${id}/untrash`, {})
 // Sends raw RFC 5322 bytes. Multipart upload (metadata + message/rfc822) allows up to 35 MB and keeps the threadId,

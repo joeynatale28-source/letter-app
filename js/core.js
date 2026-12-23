@@ -204,7 +204,7 @@ class ApiError extends Error { constructor(code, message, extra) { super(message
 async function api(path, body) {
   if (R.demo) return R.demoApi(path, body);
   // Nothing waits forever: every request gives up and says so.
-  const slow = /^(send|sync|unsubscribe|search_remote|retriage|verify|triage|attachment)$/.test((body && body.action) || '');
+  const slow = /^(send|sync|unsubscribe|search_remote|retriage|verify|triage|attachment|raw|ai|edit_label|modify|empty_trash|delete_forever)$/.test((body && body.action) || '');
   let r;
   try { r = await fetch(FN + path, { method: 'POST', headers: { ...(await authHeaders()), 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(slow ? 90_000 : 25_000) }); }
   catch (e) {
@@ -328,6 +328,7 @@ function openMenu(at, items, opts = {}) {
   m.style.left = Math.round(x) + 'px'; m.style.top = Math.round(y) + 'px';
   const ox = Math.max(0, Math.min(mw, (isEl ? (r.left + r.right) / 2 : r.left) - x));
   m.style.transformOrigin = `${Math.round(ox)}px ${up ? '100%' : '0'}`;
+  if (opts.keepFocus) { m.onmousedown = (e) => e.preventDefault(); return; }
   const first = fi || m.querySelector('.mi:not(:disabled)'); if (first) first.focus({ preventScroll: true });
 }
 

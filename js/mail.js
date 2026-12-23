@@ -87,7 +87,7 @@ R.searchFolder = searchFolder;
 
 // ---------- Data (Supabase). js/demo.js swaps this for sample data on localhost. ----------
 const D = {
-  async accounts() { return q(sb.from('mail_accounts').select('id,provider,email,display_name,label,color,position,status,status_detail,account_kind,last_sync_at,last_sync_ok_at,last_error,signature_html,created_at,sync_state').order('position').order('created_at')); },
+  async accounts() { return q(sb.from('mail_accounts').select('id,provider,email,display_name,label,color,position,status,status_detail,account_kind,last_sync_at,last_sync_ok_at,last_error,signature_html,created_at,sync_state,scopes').order('position').order('created_at')); },
   async labels() { return q(sb.from('mail_labels').select('id,account_id,provider_id,name,color,kind').order('name')); },
   async settings() { return q(sb.from('mail_settings').select('prefs').maybeSingle()); },
   async unread(accountId) {
@@ -1206,9 +1206,17 @@ async function syncNow(accountId) {
 
 // ---------- Delete forever and Empty Trash (Trash and Spam only) ----------
 // Gmail only lets an app delete mail forever with full access to the mailbox, which Letter does not ask for.
-function gmailForever(a) {
-  openDialog({ title: 'Gmail keeps this one', body: `<p>Gmail only lets an app delete mail forever if it has full access to the mailbox, and Letter doesn’t ask for that. Gmail empties its Trash and Spam by itself after 30 days, or you can delete there now.</p>`,
-    foot: `<button class="btn ghost" data-cancel>Close</button><a class="btn primary" target="_blank" rel="noopener noreferrer" href="https://mail.google.com/mail/?authuser=${encodeURIComponent((a || {}).email || '')}#${MAIL.folder === 'spam' ? 'spam' : 'trash'}">Open Gmail</a>` });
+// Outlook allows delete-forever with the access Letter already has. Gmail only does once you give that account more.
+const canForever = (a) => !!a && (a.provider === 'outlook' || (a.scopes || []).includes('https://mail.google.com/'));
+function gmailForever(accts) {
+  const many = accts.length > 1;
+  openDialog({ title: 'Gmail needs one more permission', body: `<p>To delete mail forever, Google makes Letter ask for full access to the mailbox (“read, compose, send, and permanently delete”). Letter only uses it when you press Delete forever or Empty Trash, and assistants can’t use it.</p><p class="dlg-note">You’ll sign in to Google and can say no there. Each Gmail account is allowed separately. Without it, Gmail empties Trash and Spam by itself after 30 days.</p>`,
+    foot: `<button class="btn ghost" data-cancel>Not now</button>${accts.map((a) => `<button class="btn ${many ? 'outline' : 'primary'}" data-allow="${a.id}">Allow ${many ? esc(a.email.split('@')[0]) : 'on Google'}</button>`).join('')}`,
+    onMount: (d) => d.querySelectorAll('[data-allow]').forEach((b) => { b.onclick = async () => {
+      b.disabled = true; b.textContent = 'Opening…';
+      try { const r = await R.api('/oauth/start', { provider: 'gmail', account_id: b.dataset.allow, full_delete: true, return_to: location.origin + BASE }); location.assign(r.url); }
+      catch (e) { b.disabled = false; b.textContent = 'Try again'; fail(e, 'Couldn’t open Google'); }
+    }; }) });
 }
 function dropRows(test) {
   for (const [key, rows] of CACHE) CACHE.set(key, rows.filter((m) => !test(m)));
@@ -1218,11 +1226,11 @@ function dropRows(test) {
 }
 function forever(ids) {
   const msgs = msgsOf(ids); if (!msgs.length) return;
-  const can = msgs.filter((m) => (acctOf(m.account_id) || {}).provider === 'outlook'), gmail = msgs.length - can.length;
-  if (!can.length) return gmailForever(acctOf(msgs[0].account_id));
+  const can = msgs.filter((m) => canForever(acctOf(m.account_id))), gmail = msgs.length - can.length;
+  if (!can.length) return gmailForever([...new Set(msgs.map((m) => m.account_id))].map(acctOf));
   const n = new Set(can.map((m) => m.account_id + '|' + m.thread_key)).size;
   R.confirmDialog({ title: `Delete ${n === 1 ? 'this conversation' : n + ' conversations'} forever?`, ok: 'Delete forever',
-    text: `This removes ${n === 1 ? 'it' : 'them'} from Outlook for good. It can’t be undone.${gmail ? ' Gmail mail in your selection stays: Letter isn’t allowed to delete it forever.' : ''}`,
+    text: `This removes ${n === 1 ? 'it' : 'them'} from your mail account for good. It can’t be undone.${gmail ? ' Gmail mail you haven’t allowed Letter to delete stays.' : ''}`,
     run: async () => {
       const set = new Set(can.map((m) => m.id)); dropRows((m) => set.has(m.id));
       try { const r = await R.mailApi('delete_forever', { ids: [...set] }); toast(r.failed ? `${r.failed} message${r.failed === 1 ? '' : 's'} couldn’t be deleted` : 'Deleted forever'); if (r.failed) fetchList(); }
@@ -1231,17 +1239,20 @@ function forever(ids) {
 }
 function emptyTrash() {
   const accts = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && a.status !== 'reauth');
-  const out = accts.filter((a) => a.provider === 'outlook'), gm = accts.filter((a) => a.provider === 'gmail');
-  if (!out.length) return gmailForever(gm[0]);
-  R.confirmDialog({ title: 'Empty the Outlook Trash?', ok: 'Empty Trash',
-    text: `Everything in Deleted Items of ${out.map((a) => a.email).join(' and ')} is deleted for good, including mail older than what Letter shows. It can’t be undone.${gm.length ? ' Gmail’s Trash stays: Letter isn’t allowed to delete it, and Gmail empties it after 30 days.' : ''}`,
+  // Only the accounts that actually have something in the Trash matter.
+  const held = new Set(MAIL.list.filter((m) => m.folder === 'trash').map((m) => m.account_id));
+  const withMail = accts.filter((a) => held.has(a.id)), out = (withMail.length ? withMail : accts).filter(canForever), locked = withMail.filter((a) => !canForever(a));
+  if (!out.length) return gmailForever(locked.length ? locked : accts.filter((a) => a.provider === 'gmail'));
+  R.confirmDialog({ title: 'Empty the Trash?', ok: 'Empty Trash',
+    text: `Everything in the Trash of ${out.map((a) => a.email).join(' and ')} is deleted for good, including mail older than what Letter shows. It can’t be undone.${locked.length ? ` ${locked.map((a) => a.email).join(' and ')} stays until you allow Letter to delete there.` : ''}`,
     run: async () => {
       const set = new Set(out.map((a) => a.id)); dropRows((m) => set.has(m.account_id) && m.folder === 'trash');
       try {
         let r, n = 0; for (const a of out) { let i = 0; do { r = await R.mailApi('empty_trash', { account_id: a.id }); n += r.deleted || 0; } while (r.more && r.deleted && ++i < 20); }
         toast(`Deleted ${n} message${n === 1 ? '' : 's'} forever`);
       } catch (e) { fail(e, 'Couldn’t empty the Trash'); }
-      fetchList();
+      await fetchList();
+      if (locked.length) gmailForever(locked);
     } });
 }
 

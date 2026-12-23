@@ -103,7 +103,7 @@ function build(d, opts) {
     </div>`;
   document.body.append(scrim, el);
   CS = { el, scrim, d, dirty: false, saving: null, sending: false };
-  const body = el.querySelector('.cs-body'); body.innerHTML = d.html || '';
+  const body = el.querySelector('.cs-body'); body.innerHTML = d.html || ''; R.rich.plain(body);
   paintFrom(); ['to_addrs', 'cc_addrs', 'bcc_addrs'].forEach(paintList); paintAtts(); paintSched();
   wire();
   setTimeout(() => { if (!CS) return; const t = d.to_addrs.length ? (d.subject ? body : el.querySelector('#cs-subj')) : el.querySelector('#cs-to'); t.focus(); if (t === body) placeCaretStart(body); }, 40);
@@ -147,7 +147,7 @@ let saveT = 0;
 function collect() {
   const d = CS.d, el = CS.el;
   d.subject = el.querySelector('#cs-subj').value;
-  d.html = el.querySelector('.cs-body').innerHTML;
+  d.html = R.rich.plainHtml(el.querySelector('.cs-body').innerHTML);
   ['to', 'cc', 'bcc'].forEach((k) => commitInput(k + '_addrs', el.querySelector('#cs-' + k), true));
   return d;
 }
@@ -336,7 +336,7 @@ async function send() {
   const sb = CS.el.querySelector('.cs-send'); sb.classList.add('busy');
   d.status = 'draft'; d.send_at = null;
   // Save with the quoted message included, so the server sends exactly what you wrote
-  if (d.quoted) { d.html = CS.el.querySelector('.cs-body').innerHTML + '<br>' + d.quoted; d.quoted = ''; }
+  if (d.quoted) { d.html = R.rich.plainHtml(CS.el.querySelector('.cs-body').innerHTML) + '<br>' + d.quoted; d.quoted = ''; }
   let row;
   try { if (CS.saving) await CS.saving; row = await R.D.saveDraft(rowOf(collect(), false)); d.id = row.id; }
   catch (e) { CS.sending = false; sb.classList.remove('busy'); return showErr('Letter couldn’t save the message before sending: ' + errMsg(e)); }

@@ -6,6 +6,9 @@
 // Provider tokens never leave this function. OAuth (MCP) tokens are refused here: Muse goes through mail-mcp, which
 // has no send tool.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import { vacationReplies } from './vacation.ts'
+import { letterAi } from './ai.ts'
+import { htmlToText } from './send.ts'
 import { admin, json, CORS, HttpError, ConfigError, ProviderError, env, missing, need, REDIRECT_URI, clip, open } from './util.ts'
 import * as OAuth from './oauth.ts'
 import { syncAccount, accessToken, pruneRuns, type Account } from './sync.ts'
@@ -247,6 +250,13 @@ async function purge(token: string, id: string) {
     await P.graphSend(token, 'DELETE', `/me/messages/${id}`)
   }
 }
+// A token that may delete forever, for a Gmail account that was given that permission; null for Outlook.
+async function gmailGone(db: ReturnType<typeof admin>, uid: string, accountId: string) {
+  const { data: a } = await db.from('mail_accounts').select(ACCT_COLS).eq('id', accountId).eq('user_id', uid).maybeSingle()
+  if (!a || a.provider !== 'gmail') return null
+  if (!(a.scopes || []).includes(P.GOOGLE_FULL)) throw new HttpError(403, 'need_full_scope', `${a.email} hasn’t given Letter permission to delete mail forever.`)
+  return await accessToken(db, a as Account)
+}
 async function deleteForever(db: ReturnType<typeof admin>, uid: string, b: any) {
   const ids: string[] = Array.isArray(b.ids) ? b.ids.slice(0, 200) : []
   if (!ids.length) throw new HttpError(400, 'no_ids', 'ids is required')
@@ -255,6 +265,23 @@ async function deleteForever(db: ReturnType<typeof admin>, uid: string, b: any) 
   let deleted = 0, failed = 0
   for (const [aid, list] of by) {
     try {
+      const g = await gmailGone(db, uid, aid)
+      if (g) {
+        const gone: any[] = []
+        for (const r of list) {
+          try {
+            const m: any = await P.gmailWhere(g, r.provider_id)
+            if (!(m.labelIds || []).some((l: string) => l === 'TRASH' || l === 'SPAM')) { failed++; continue }
+            gone.push(r)
+          } catch (e) { if (e instanceof ProviderError && e.status === 404) gone.push(r); else failed++ }
+        }
+        if (gone.length) {
+          await P.gmailPurge(g, gone.map((r) => r.provider_id))
+          await db.from('mail_messages').delete().eq('user_id', uid).in('id', gone.map((r) => r.id))
+          deleted += gone.length
+        }
+        continue
+      }
       const { token, folders } = await outlookGone(db, uid, aid)
       for (const r of list) {
         try {
@@ -270,6 +297,15 @@ async function deleteForever(db: ReturnType<typeof admin>, uid: string, b: any) 
   return { deleted, failed }
 }
 async function emptyTrash(db: ReturnType<typeof admin>, uid: string, accountId: string) {
+  const g = await gmailGone(db, uid, accountId)
+  if (g) {
+    const res: any = await P.gmailTrashPage(g)
+    const ids: string[] = (res.messages || []).map((m: any) => m.id)
+    if (ids.length) await P.gmailPurge(g, ids)
+    const more = !!res.nextPageToken
+    if (!more) await db.from('mail_messages').delete().eq('user_id', uid).eq('account_id', accountId).eq('folder', 'trash')
+    return { deleted: ids.length, more }
+  }
   const { token } = await outlookGone(db, uid, accountId)
   const res: any = await P.graphGet(token, '/me/mailFolders/deleteditems/messages?$top=100&$select=id')
   let deleted = 0
@@ -296,6 +332,35 @@ async function createLabel(db: ReturnType<typeof admin>, uid: string, accountId:
   const { data, error } = await db.from('mail_labels').upsert({ user_id: uid, account_id: a.id, provider_id: providerId, name: nm, color, kind: 'user' }, { onConflict: 'account_id,provider_id' }).select('id,account_id,provider_id,name,color,kind').single()
   if (error) throw error
   return data
+}
+
+// Rename or delete a label. Gmail changes the label itself. Outlook categories are names on messages, so the messages
+// Letter has are updated.
+async function editLabel(db: ReturnType<typeof admin>, uid: string, b: any) {
+  const { data: l } = await db.from('mail_labels').select('id,account_id,provider_id,name,kind').eq('user_id', uid).eq('id', String(b.label_id || '')).maybeSingle()
+  if (!l || l.kind !== 'user') throw new HttpError(404, 'no_label', 'No such label')
+  const name = b.delete ? '' : String(b.name || '').trim().slice(0, 100)
+  if (!b.delete && !name) throw new HttpError(400, 'no_name', 'Give the label a name')
+  const { data: a } = await db.from('mail_accounts').select(ACCT_COLS).eq('id', l.account_id).eq('user_id', uid).single()
+  const token = await accessToken(db, a as Account)
+  const gmail = a!.provider === 'gmail'
+  if (gmail) await P.gmailLabelEdit(token, l.provider_id, b.delete ? null : { name })
+  const next = gmail ? l.provider_id : name
+  if (!gmail || b.delete) {
+    const { data: rows } = await db.from('mail_messages').select('id,provider_id,labels').eq('user_id', uid).eq('account_id', l.account_id).contains('labels', [l.provider_id]).limit(500)
+    for (const m of rows || []) {
+      const labels = [...new Set((m.labels || []).map((x: string) => (x === l.provider_id ? (b.delete ? '' : next) : x)).filter(Boolean))]
+      if (!gmail) await P.graphSend(token, 'PATCH', `/me/messages/${m.provider_id}`, { categories: labels })
+      await db.from('mail_messages').update({ labels }).eq('id', m.id)
+    }
+  }
+  if (b.delete) await db.from('mail_labels').delete().eq('id', l.id)
+  else await db.from('mail_labels').update({ name, provider_id: next }).eq('id', l.id)
+  return { ok: true }
+}
+async function rawMail(db: ReturnType<typeof admin>, uid: string, id: string) {
+  const { m, a } = await ownMessage(db, uid, id)
+  return { raw: await P.rawMessage(await accessToken(db, a), a.provider, m.provider_id) }
 }
 
 async function removeAccount(db: ReturnType<typeof admin>, uid: string, id: string) {
@@ -526,6 +591,7 @@ async function cron(db: ReturnType<typeof admin>) {
   if (Date.now() < stop - 30_000) { try { await verify(db, undefined, Math.min(25_000, stop - 20_000 - Date.now())) } catch (e) { console.error('verify', e) } }
   let tri: any = { triaged: 0 }
   if (Date.now() < stop - 15_000) { try { tri = await triage(db, modifyFor(db)) } catch (e) { console.error('triage', e) } }
+  if (Date.now() < stop - 12_000) { try { await vacationReplies(db, stop - 6_000) } catch (e) { console.error('vacation', e) } }
   if (Math.random() < 0.05) await pruneRuns(db)
   return { scheduled_sent: sent, triaged: tri.triaged, synced: out.length, results: out.map((r) => ({ id: r.id, ok: r.ok, added: r.added, changed: r.changed, removed: r.removed, error: r.error })) }
 }
@@ -599,6 +665,9 @@ Deno.serve(async (req) => {
       case 'modify': need('core'); return json(await modify(db, uid, b))
       case 'search_remote': need('core'); return json(await searchRemote(db, uid, String(b.q || ''), b.account_id ? String(b.account_id) : null))
       case 'create_label': need('core'); return json(await createLabel(db, uid, String(b.account_id || ''), String(b.name || '')))
+      case 'edit_label': need('core'); return json(await editLabel(db, uid, b))
+      case 'raw': need('core'); return json(await rawMail(db, uid, String(b.id || '')))
+      case 'ai': need('core'); return json(await letterAi(db, uid, b, async (id) => { const x: any = await body(db, uid, id); return x.text || htmlToText(x.html || '') }))
       case 'delete_forever': need('core'); return json(await deleteForever(db, uid, b))
       case 'empty_trash': need('core'); return json(await emptyTrash(db, uid, String(b.account_id || '')))
       case 'remove_account': return json(await removeAccount(db, uid, String(b.account_id || '')))

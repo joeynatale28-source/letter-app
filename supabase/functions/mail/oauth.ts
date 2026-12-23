@@ -27,7 +27,7 @@ export async function start(db: SupabaseClient, userId: string, body: any) {
   const { error } = await db.from('mail_oauth_states').insert({ state, user_id: userId, provider, verifier, return_to: returnTo, account_id: accountId, login_hint: loginHint || null })
   if (error) throw error
   const challenge = await pkceChallenge(verifier)
-  return { url: provider === 'gmail' ? P.googleAuthUrl(state, challenge, loginHint) : P.msAuthUrl(state, challenge, loginHint) }
+  return { url: provider === 'gmail' ? P.googleAuthUrl(state, challenge, loginHint, body.full_delete === true) : P.msAuthUrl(state, challenge, loginHint) }
 }
 
 class ConnectError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code } }

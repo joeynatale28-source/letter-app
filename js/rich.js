@@ -7,7 +7,7 @@ const R = window.R;
 const { esc, ic, openMenu, openDialog } = R;
 const SIZES = [['2', 'Small'], ['3', 'Normal'], ['5', 'Large'], ['6', 'Huge']];
 const FONTS = [['Arial, sans-serif', 'Sans serif'], ['Georgia, serif', 'Serif'], ['Courier New, monospace', 'Fixed width']];
-const COLORS = [['#222222', 'Black'], ['#6b6b6b', 'Grey'], ['#1d6fd8', 'Blue'], ['#1f8a4c', 'Green'], ['#c2362b', 'Red'], ['#d9730d', 'Orange'], ['#7b4bd6', 'Purple']];
+const COLORS = [['#222222', 'Default (black)'], ['#6b6b6b', 'Grey'], ['#1d6fd8', 'Blue'], ['#1f8a4c', 'Green'], ['#c2362b', 'Red'], ['#d9730d', 'Orange'], ['#7b4bd6', 'Purple']];
 const btn = (k, label, inner) => `<button type="button" class="rt-b" data-rt="${k}" data-tip="${label}" aria-label="${label}">${inner}</button>`;
 const toolbar = () => `<div class="rt-bar" role="toolbar" aria-label="Formatting">
   ${btn('font', 'Font', '<span class="rt-t">Font</span>')}${btn('size', 'Text size', '<span class="rt-t"><small>A</small>A</span>')}<i class="rt-sep"></i>
@@ -42,19 +42,39 @@ function link(editor, changed) {
 }
 function run(k, at, editor, changed) {
   const back = holder(editor);
-  const exec = (cmd, value) => { back(); document.execCommand(cmd, false, value); changed(); };
-  const menu = (items) => openMenu(at, items.map(([label, cmd, value]) => ({ label, run: () => exec(cmd, value) })));
+  const exec = (cmd, value) => { back(); document.execCommand(cmd, false, value); if (cmd === 'foreColor') plain(editor); changed(); };
+  // The menus never take the focus, so what you selected stays selected and highlighted while you choose.
+  const menu = (items) => openMenu(at, items.map(([label, cmd, value]) => ({ label, run: () => exec(cmd, value) })), { keepFocus: true });
   if (k === 'font') return menu(FONTS.map(([v, l]) => [l, 'fontName', v]));
   if (k === 'size') return menu(SIZES.map(([v, l]) => [l, 'fontSize', v]));
-  if (k === 'color') return openMenu(at, COLORS.map(([v, l]) => ({ label: l, dot: v, run: () => exec('foreColor', v) })));
+  if (k === 'color') return openMenu(at, COLORS.map(([v, l]) => ({ label: l, dot: v, run: () => exec('foreColor', v) })), { keepFocus: true });
   if (k === 'align') return menu([['Left', 'justifyLeft'], ['Center', 'justifyCenter'], ['Right', 'justifyRight']]);
   if (k === 'link') return link(editor, changed);
   if (k === 'image') return ask('Add a picture', 'Web address of the picture', 'https://', 'Add picture', (v) => { exec('insertHTML', `<img src="${esc(address(v).replace(/^http:/i, 'https:'))}" alt="" style="max-width:240px">`); });
   if (k === 'clear') { exec('removeFormat'); return exec('unlink'); }
   exec(k);
 }
+// Ordinary black or white text is not a color choice: it is taken out, so writing and signatures follow the theme on screen
+// and arrive as normal black text. Colors you picked (blue, red…) stay.
+const rgb = (v) => { const d = document.createElement('i'); d.style.color = v; const m = d.style.color.match(/\d+(\.\d+)?/g); if (m) return m.map(Number); const h = /^#?([0-9a-f]{6})$/i.exec(String(v).trim()); return h ? [0, 2, 4].map((i) => parseInt(h[1].slice(i, i + 2), 16)) : /^black$/i.test(v) ? [0, 0, 0] : /^white$/i.test(v) ? [255, 255, 255] : null; };
+const neutral = (v) => { const c = v && rgb(v); if (!c || Math.max(...c.slice(0, 3)) - Math.min(...c.slice(0, 3)) > 24) return false; const l = (c[0] + c[1] + c[2]) / 3; return l < 60 || l > 195; };
+function plain(root) {
+  root.querySelectorAll('[style], font[color]').forEach((el) => {
+    if (el.closest('blockquote, .gmail_quote')) return;
+    // Light text on a colored button or banner is a design, not a theme color.
+    for (let p = el; p && p !== root; p = p.parentElement) if (p.style.backgroundColor && !neutral(p.style.backgroundColor) && p.style.backgroundColor !== 'transparent') return;
+    if (neutral(el.getAttribute('color'))) el.removeAttribute('color');
+    if (neutral(el.style.color) || el.style.color === 'inherit') el.style.removeProperty('color');
+    if (neutral(el.style.backgroundColor) || el.style.backgroundColor === 'transparent') el.style.removeProperty('background-color');
+    if (el.getAttribute('style') === '') el.removeAttribute('style');
+  });
+  return root;
+}
+const plainHtml = (html) => { const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html'); return plain(doc.body).innerHTML; };
 // `box` holds the toolbar; `editor` is the editable area it formats.
 function wire(box, editor, changed) {
+  // Pasted text brings the colors of wherever it came from.
+  editor.addEventListener('paste', () => setTimeout(() => { plain(editor); changed(); }, 0));
   box.querySelectorAll('[data-rt]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); run(b.dataset.rt, b, editor, changed); };
@@ -82,8 +102,9 @@ function clean(html) {
     }
   };
   walk(doc.body);
+  plain(doc.body);
   const out = doc.body.innerHTML.trim();
   return doc.body.textContent.trim() || doc.body.querySelector('img, hr') ? out : '';
 }
-R.rich = { toolbar, wire, link, clean };
+R.rich = { toolbar, wire, link, clean, plain, plainHtml };
 })();
