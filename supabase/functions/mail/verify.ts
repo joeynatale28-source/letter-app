@@ -40,16 +40,19 @@ async function dnsTxt(name: string): Promise<string[]> {
 export const PLATFORM = /(^|\.)(icloud\.com|privaterelay\.appleid\.com|txt\.voice\.google\.com|shopifyemail\.com|gappssmtp\.com|onmicrosoft\.com)$/i
 const safeHost = (h: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(h) && !/\.(local|internal|localhost)$/i.test(h)
 const MAX_LOGO = 90_000
-async function image(url: string): Promise<string | null> {
+// `bimi`: the record promises an SVG, so one served under a generic type is still read, and it may be a little larger.
+async function image(url: string, bimi = false): Promise<string | null> {
   try {
     const u = new URL(url)
     if (u.protocol !== 'https:' || u.port || !safeHost(u.hostname)) return null
     const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(6000) })
     if (!r.ok || !safeHost(new URL(r.url).hostname)) return null
-    const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-    if (Number(r.headers.get('content-length') || 0) > MAX_LOGO) return null
+    const max = bimi ? 250_000 : MAX_LOGO
+    let type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    if (Number(r.headers.get('content-length') || 0) > max) return null
     const bytes = new Uint8Array(await r.arrayBuffer())
-    if (bytes.length < 70 || bytes.length > MAX_LOGO) return null
+    if (bytes.length < 70 || bytes.length > max) return null
+    if (bimi && /<svg[\s>]/i.test(new TextDecoder().decode(bytes.subarray(0, 2000)))) type = 'image/svg+xml'
     const mime = /^image\/(png|jpeg|gif|webp|svg\+xml|x-icon|vnd\.microsoft\.icon)$/.test(type) ? type : null
     if (!mime) return null
     let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
@@ -66,11 +69,12 @@ export async function lookupDomain(domain: string) {
   if (!dm && org !== domain) { dm = await rec(org); sub = true }
   if (dm) out.dmarc = ((sub && dm.match(/;\s*sp=(\w+)/i)) || dm.match(/;\s*p=(\w+)/i) || [])[1]?.toLowerCase() || null
   if (lookalike(domain)) return out                                        // e.g. amazon-support.example: never a logo
-  if (out.dmarc === 'quarantine' || out.dmarc === 'reject') {
+  // The sender's official logo (BIMI) comes first, for every domain. It is only ever shown on mail that passes DMARC.
+  {
     let b = (await dnsTxt('default._bimi.' + domain)).find((t) => /^v=BIMI1/i.test(t))
     if (!b && org !== domain) b = (await dnsTxt('default._bimi.' + org)).find((t) => /^v=BIMI1/i.test(t))
     const l = b && (b.match(/;\s*l=\s*(https:\/\/[^;\s]+)/i) || [])[1]
-    if (l) { const img = await image(l); if (img) { out.bimi = true; out.logo = img; out.logo_source = 'bimi' } }
+    if (l) { const img = await image(l, true); if (img) { out.bimi = true; out.logo = img; out.logo_source = 'bimi' } }
   }
   if (!out.logo) {
     for (const url of [`https://${org}/apple-touch-icon.png`, `https://www.${org}/apple-touch-icon.png`, `https://www.${org}/favicon.ico`, `https://icons.duckduckgo.com/ip3/${org}.ico`]) {
@@ -140,7 +144,11 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
     const todo = [...set].filter((d) => !fresh.has(d))
     for (let i = 0; i < todo.length && Date.now() < stop; i += 6) {
       await Promise.all(todo.slice(i, i + 6).map(async (d) => {
-        try { const r = await lookupDomain(d); await db.from('mail_domains').upsert({ user_id: uid, ...r, checked_at: new Date().toISOString() }, { onConflict: 'user_id,domain' }); looked++ }
+        try { const r = await lookupDomain(d)
+          // A logo that could not be fetched this time never erases the one already saved (a look-alike domain loses it).
+          const row: Record<string, unknown> = { user_id: uid, ...r, checked_at: new Date().toISOString() }
+          if (!r.logo && !lookalike(d)) { delete row.logo; delete row.logo_source }
+          await db.from('mail_domains').upsert(row, { onConflict: 'user_id,domain' }); looked++ }
         catch (e) { console.warn('domain', d, (e as Error).message) }
       }))
     }

@@ -6,7 +6,7 @@ const R = (window.R = window.R || {});
 const S = 128, done = new Map();   // original data: URL -> fitted PNG
 
 // Pure: pixels in, pixels drawn out. Returns a data: URL, or null when there is nothing to draw.
-function fit(img) {
+function fit(img, bimi) {
   const nw = img.naturalWidth || S, nh = img.naturalHeight || S, k = 256 / Math.max(nw, nh);
   const w = Math.max(1, Math.round(nw * k)), h = Math.max(1, Math.round(nh * k));
   const src = document.createElement('canvas'); src.width = w; src.height = h;
@@ -14,6 +14,11 @@ function fit(img) {
   const d = g.getImageData(0, 0, w, h).data;
   const px = (x, y) => { const i = (y * w + x) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; };
   const near = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 36;
+  // An official BIMI logo that is square with its own background is made for a circle: shown as published.
+  if (bimi && Math.abs(nw / nh - 1) < 0.02 && [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)].every((c) => c[3] > 250)) {
+    const full = document.createElement('canvas'); full.width = full.height = S;
+    full.getContext('2d').drawImage(src, 0, 0, S, S); return full.toDataURL();
+  }
   // A background is four solid corners of one colour.
   const corners = [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)];
   const bg = corners.every((c) => c[3] > 250 && near(c, corners[0])) ? corners[0] : null;
@@ -28,6 +33,32 @@ function fit(img) {
   const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
   if (!n) { if (!bg) return null; o.fillStyle = rgb(bg); o.fillRect(0, 0, S, S); return out.toDataURL(); }
   const bw = x1 - x0 + 1, bh = y1 - y0 + 1, cx = x0 + bw / 2, cy = y0 + bh / 2;
+  // A tile's colour fills the circle. Its artwork is drawn as large as it can be without the rim cutting into it.
+  function drawTile(x, y, tw, th, c) {
+    const mx = x + tw / 2, my = y + th / 2;
+    let far = 1;
+    for (let j = Math.ceil(y + 2); j < y + th - 2; j++) for (let i = Math.ceil(x + 2); i < x + tw - 2; i++) { const p = px(i, j); if (p[3] > 250 && !near(p, c)) far = Math.max(far, Math.hypot(i - mx, j - my)); }
+    // Shrinking is only invisible on a flat tile: with shading or a picture on it, the tile's own edge would show.
+    const q = Math.max(2, Math.round(tw * 0.03));
+    const rim = [0.2, 0.35, 0.5, 0.65, 0.8].flatMap((t) => [px(Math.round(x + tw * t), y + q), px(Math.round(x + tw * t), y + th - q), px(x + q, Math.round(y + th * t)), px(x + tw - q, Math.round(y + th * t))]);
+    const flat = rim.filter((p) => Math.abs(p[0] - c[0]) + Math.abs(p[1] - c[1]) + Math.abs(p[2] - c[2]) < 9).length >= 14;
+    const fill = S / Math.min(tw, th), z = flat ? Math.min(fill, (S * 0.45) / far) : fill;
+    o.fillStyle = rgb(c); o.fillRect(0, 0, S, S);
+    o.drawImage(src, x, y, tw, th, S / 2 - (tw * z) / 2, S / 2 - (th * z) / 2, tw * z, th * z);
+    return out.toDataURL();
+  }
+  function tileOf() {
+    const seen = new Map();
+    for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) if (ink(x, y)) { const p = px(x, y), key = (p[0] >> 4) + ',' + (p[1] >> 4) + ',' + (p[2] >> 4); const e = seen.get(key) || { n: 0, c: p }; e.n++; seen.set(key, e); }
+    const top = [...seen.values()].sort((a, b) => b.n - a.n)[0];
+    if (!top) return null;
+    let a0 = w, b0 = h, a1 = -1, b1 = -1;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y) && near(px(x, y), top.c)) { if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
+    const tw = a1 - a0 + 1, th = b1 - b0 + 1, pad = Math.max(2, Math.round(tw * 0.04));
+    if (Math.min(tw, th) / Math.max(tw, th) < 0.95 || tw < w * 0.6 || (tw >= bw && th >= bh)) return null;
+    const rim = [0.25, 0.75].flatMap((t) => [px(Math.round(a0 + tw * t), b0 + pad), px(Math.round(a0 + tw * t), b1 - pad), px(a0 + pad, Math.round(b0 + th * t)), px(a1 - pad, Math.round(b0 + th * t))]);
+    return rim.filter((c) => c[3] > 250 && near(c, top.c)).length >= 7 ? { x: a0, y: b0, w: tw, h: th, c: top.c, in: pad } : null;
+  }
   // A solid square (an app-icon style tile, with or without rounded corners or margin) fills the whole circle.
   // (One colour round its edge: four coloured squares, like Microsoft's, are a mark and must not be cut off.)
   const square = Math.min(bw, bh) / Math.max(bw, bh) > 0.9, inset = Math.max(2, Math.round(bw * 0.04));
@@ -38,10 +69,11 @@ function fit(img) {
     let a0 = w, b0 = h, a1 = -1, b1 = -1;
     for (let y = y0 + inset * 2; y <= y1 - inset * 2; y++) for (let x = x0 + inset * 2; x <= x1 - inset * 2; x++) if (!near(px(x, y), tone)) { if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
     if (a1 - a0 > bw * 0.55 && (a1 - a0) / Math.max(1, b1 - b0) > 2.4) return '';
-    o.fillStyle = rgb(tone); o.fillRect(0, 0, S, S);
-    o.drawImage(src, x0 + inset, y0 + inset, bw - 2 * inset, bh - 2 * inset, 0, 0, S, S);
-    return out.toDataURL();
+    return drawTile(x0 + inset, y0 + inset, bw - 2 * inset, bh - 2 * inset, tone);
   }
+  // A coloured tile with a little something beside it (a ™): the tile alone fills the circle.
+  const tile = tileOf();
+  if (tile) return drawTile(tile.x + tile.in, tile.y + tile.in, tile.w - 2 * tile.in, tile.h - 2 * tile.in, tile.c);
   // A long wordmark cannot be read in a circle: the initial is clearer.
   if (bw / bh > 2.4) return '';
   // Anything else is a mark: centred, and sized by its area so round, square and narrow marks look alike.
@@ -64,7 +96,7 @@ document.addEventListener('load', (e) => {
   if (!box || !box.classList.contains('logo') || box.classList.contains('full') || box.classList.contains('raw')) return;
   const url = img.getAttribute('src');
   let out = null;
-  try { out = fit(img); } catch (er) {}
+  try { out = fit(img, !!box.dataset.bimi); } catch (er) {}
   if (out === '') { done.set(url, ''); box.classList.remove('logo'); box.textContent = box.dataset.l || ''; return; }
   if (!out) return box.classList.add('raw');
   done.set(url, out); box.classList.add('full'); img.src = out;

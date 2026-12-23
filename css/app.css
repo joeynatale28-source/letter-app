@@ -988,7 +988,7 @@ textarea.inp { height: auto; }
 .row .r-l3 .chip { flex: none; height: 18px; line-height: 18px; padding-top: 0; padding-bottom: 0; font-size: 11px; }
 .row .r-l3 .r-snip { flex: 1; }
 /* selecting: the box covers the picture itself */
-.r-av .r-chk, .mx.picking .r-av:hover .r-chk, .r-av:hover .r-chk, .r-av .r-chk:focus-visible { inset: 0; width: 40px; height: 40px; border-radius: 50%; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line3); }
+.r-av .r-chk, .mx.picking .r-av:hover .r-chk, .r-av:hover .r-chk, .r-av .r-chk:focus-visible { inset: 0; width: 40px; height: 40px; border-radius: 50%; background: var(--raised); box-shadow: none; }
 .r-av .r-chk:focus-visible { opacity: 1; }
 .r-chk .bx { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; border: 2px solid var(--ink2); color: transparent; }
 .row.picked .r-av .r-chk, .row.picked .r-av:hover .r-chk { background: var(--primary); box-shadow: none; }
@@ -997,8 +997,7 @@ textarea.inp { height: auto; }
 /* Muse's picture, round wherever it appears; assistants in Settings are the same size as senders */
 .muse-mark { display: inline-block; width: 14px; height: 14px; border-radius: 50%; overflow: hidden; flex: none; vertical-align: -2px; }
 .muse-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
-/* Muse's picture file is untouched; it is framed so the mascot fills the circle instead of showing its pale margin */
-.muse-mark img, .av.pav.logo.full img[src="assets/muse.png"], .ai-tile.muse img { transform: scale(1.25); transform-origin: 50% 58%; }
+
 .tag-ic .muse-mark { width: 20px; height: 20px; }
 .set-row .ai-tile.sm { width: 40px; height: 40px; border-radius: 50%; }
 :root .ai-tile.muse, :root[data-theme="light"] .ai-tile.muse { border-radius: 50%; background: none; box-shadow: none; }
@@ -1006,8 +1005,10 @@ textarea.inp { height: auto; }
 /* a fitted logo is the whole picture: no inner padding, or it shows as a square tile inside the circle */
 .av.pav.logo.full img { padding: 0; }
 .av.pav.logo.full { position: relative; }
-.av.pav.logo.full::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
 .rd-empty .es { min-height: 0; padding: 24px; margin: 0; align-content: center; }
 .set-row .ai-tile img { opacity: 1; }
 .row.picked .r-chk .bx { border-color: transparent; }
 .row.picked .r-chk .bx .svg { width: 22px; height: 22px; stroke-width: 2.4; }
+/* pictures are plain circles: no ring, outline or border on any of them */
+.av, .av.pav, .av.logo, .av.pav.logo, .av.pic { box-shadow: none; border: 0; }
+.av.pav.logo img[src^="assets/muse"] { padding: 0; object-fit: cover; }

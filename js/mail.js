@@ -364,11 +364,11 @@ R.viaOf = viaOf;
 // muse.ai's sender check (DMARC) gets neither, so a forged one does not look trusted.
 const MUSE_RE = /@([a-z0-9-]+\.)*muse\.ai$/i;
 function brandOf(email, msg) {
-  if (MUSE_RE.test(String(email || ''))) return msg && !(msg.auth && msg.auth.dmarc === 'pass') ? null : { logo: 'assets/muse.png', verified: true, domain: 'muse.ai' };
+  if (MUSE_RE.test(String(email || ''))) return msg && !(msg.auth && msg.auth.dmarc === 'pass') ? null : { logo: 'assets/muse-circle.png', verified: true, domain: 'muse.ai' };
   if (platformOf(email)) return null;
   const d = (S.domains || {})[String(email || '').toLowerCase().split('@')[1]];
   if (!d || (msg && !(msg.auth && msg.auth.dmarc === 'pass'))) return null;
-  return { logo: d.logo || '', verified: !!d.official, domain: d.domain };
+  return { logo: d.logo || '', bimi: d.logo_source === 'bimi', verified: !!d.official, domain: d.domain };
 }
 R.brandOf = brandOf;
 function personAv(name, email, cls = 's36', msg) {
@@ -377,7 +377,7 @@ function personAv(name, email, cls = 's36', msg) {
   const letter = (String(name || email || '?').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
   if (b && b.logo) {
     const fitted = b.domain === 'muse.ai' || !/^data:/.test(b.logo) ? { src: b.logo, ready: true } : R.logoImg(b.logo);
-    if (!fitted.none) return `<span class="av ${cls} pav logo${fitted.ready ? ' full' : ''}" style="--pc:${HUES[h % HUES.length]}" data-l="${esc(letter)}" aria-hidden="true"><img src="${esc(fitted.src)}" alt=""></span>`;
+    if (!fitted.none) return `<span class="av ${cls} pav logo${fitted.ready ? ' full' : ''}" style="--pc:${HUES[h % HUES.length]}" data-l="${esc(letter)}"${b.bimi ? ' data-bimi="1"' : ''} aria-hidden="true"><img src="${esc(fitted.src)}" alt=""></span>`;
   }
   return `<span class="av ${cls} pav" style="--pc:${HUES[h % HUES.length]}" aria-hidden="true">${esc(letter)}</span>`;
 }
