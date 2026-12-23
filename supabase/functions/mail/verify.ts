@@ -62,9 +62,23 @@ async function image(url: string, bimi = false): Promise<string | null> {
 
 const isOfficial = (domain: string) => OFFICIAL.has(orgDomain(domain)) && !FREEMAIL_DOMAIN.test(domain) && !PLATFORM.test(domain)
 // Failed lookups saved before this moment are tried again: there are more places to find a logo now.
-const RETRY_BEFORE = Date.parse('2026-12-23T02:15:00Z')
+const RETRY_BEFORE = Date.parse('2026-12-23T02:40:00Z')
 // Their home-screen icon is their name written out, unreadable in a circle: the small site icon is used instead.
 const SMALL_ICON_FIRST = new Set(['shutterfly.com'])
+
+// The icons a company's own front page names, for sites that don't keep them at the usual addresses.
+async function pageIcons(org: string): Promise<string[]> {
+  try {
+    if (!safeHost(org)) return []
+    const r = await fetch(`https://www.${org}/`, { redirect: 'follow', signal: AbortSignal.timeout(6000), headers: { accept: 'text/html' } })
+    if (!r.ok || !safeHost(new URL(r.url).hostname)) return []
+    const links = (await r.text()).slice(0, 200_000).match(/<link\b[^>]*>/gi) || []
+    const icons = links.filter((t) => /rel=["'][^"']*\b(apple-touch-icon|icon)\b/i.test(t)).sort((a, b) => Number(/apple-touch/i.test(b)) - Number(/apple-touch/i.test(a)))
+    return icons.map((t) => (t.match(/href=["']([^"']+)/i) || [])[1]).filter(Boolean).slice(0, 3).map((h) => new URL(h!.replace(/&amp;/g, '&'), r.url).href)
+  } catch { return [] }
+}
+// A shop's own domain, when it has no icon, wears its organization's.
+const PARENT: Record<string, string> = { 'shop-worldaquatics.com': 'worldaquatics.com' }
 
 export async function lookupDomain(domain: string) {
   const org = orgDomain(domain)
@@ -88,6 +102,13 @@ export async function lookupDomain(domain: string) {
     for (const url of [...(SMALL_ICON_FIRST.has(org) ? [small, ...own] : [...own, small]), `https://icons.duckduckgo.com/ip3/${org}.ico`]) {
       const img = await image(url)
       if (img) { out.logo = img; out.logo_source = 'icon'; break }
+    }
+  }
+  if (!out.logo) {
+    for (const site of [org, PARENT[org]].filter(Boolean) as string[]) {
+      const more = [...await pageIcons(site), ...(site !== org ? [`https://www.${site}/apple-touch-icon.png`, `https://www.google.com/s2/favicons?domain=${site}&sz=128`] : [])]
+      for (const url of more) { const img = await image(url); if (img) { out.logo = img; out.logo_source = 'icon'; break } }
+      if (out.logo) break
     }
   }
   return out

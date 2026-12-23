@@ -356,7 +356,7 @@ const HUES = ['#5b8def', '#e0705a', '#4db3a6', '#d9a441', '#9b7fe0', '#d9739a', 
 // A company logo and checkmark appear only for mail that passed the sender check (DMARC). Without a message (contacts),
 // the domain must have sent verified mail. The checkmark is only for the known companies' own domains.
 // Addresses anyone can get from a service: a pass there names the service, not the writer.
-const PLATFORM = [[/(^|\.)(icloud\.com|privaterelay\.appleid\.com)$/, 'iCloud'], [/(^|\.)txt\.voice\.google\.com$/, 'Google Voice'], [/(^|\.)shopifyemail\.com$/, 'Shopify'], [/(^|\.)(gmail|googlemail)\.com$/, ''], [/(^|\.)(outlook|hotmail|live|yahoo|aol|proton|me|mac)\.[a-z.]+$/, '']];
+const PLATFORM = [[/(^|\.)(icloud\.com|privaterelay\.appleid\.com)$/, 'iCloud'], [/(^|\.)txt\.voice\.google\.com$/, 'Google Voice'], [/(^|\.)shopifyemail\.com$/, 'Shopify'], [/(^|\.)(gmail|googlemail)\.com$/, ''], [/(^|\.)(outlook|hotmail|live|yahoo|aol|proton|me|mac)\.(com|net|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/, '']];
 const platformOf = (email) => { const d = String(email || '').toLowerCase().split('@')[1] || ''; return PLATFORM.find(([re]) => re.test(d)) || null; };
 const viaOf = (email) => { const p = platformOf(email); if (!p || !p[1]) return ''; return p[1] === 'iCloud' && !/_at_/.test(email) ? '' : p[1]; };
 R.viaOf = viaOf;

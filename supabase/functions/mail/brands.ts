@@ -10,7 +10,7 @@ verizon.com att.com t-mobile.com xfinity.com comcast.com mlb.com nba.com nfl.com
 claude.com rockstargames.com namecheap.com shutterfly.com worldaquatics.com shop-worldaquatics.com dental-monitoring.com vanillagift.com trumpstore.com poweroutage.us betterstack.com
 particle.news amazfit.com amie.so canopy.us jeep.com voiceos.com guinnessworldrecords.com youversion.com cannondale.com uptimerobot.com perplexity.ai grok.com mlbemail.com metamail.com
 umusic-online.com documentation.ai patreon.com resend.com posthog.com tomtom.com mintlify.com roblox.com link.com swappa.com babbel.com`.split(/\s+/).filter(Boolean))
-export const FREEMAIL_DOMAIN = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\.[a-z.]+$/i
+export const FREEMAIL_DOMAIN = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\.(com|net|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i
 export function orgDomain(d: string) {
   const p = String(d || '').toLowerCase().split('.')
   const n = p.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(p[p.length - 2]) && p[p.length - 1].length === 2 ? 3 : 2
