@@ -1012,7 +1012,7 @@ textarea.inp { height: auto; }
 .av.pav.logo.full { position: relative; }
 .rd-empty .es { min-height: 0; padding: 24px; margin: 0; align-content: center; }
 .set-row .ai-tile img { opacity: 1; }
-.row.picked .r-chk .bx { border-color: transparent; }
+.row.picked .r-chk .bx { border: 0; width: 24px; height: 24px; }
 .row.picked .r-chk .bx .svg { width: 22px; height: 22px; stroke-width: 2.4; }
 /* pictures are plain circles: no ring, outline or border on any of them */
 .av, .av.pav, .av.logo, .av.pav.logo, .av.pic { box-shadow: none; border: 0; }
@@ -1055,3 +1055,7 @@ textarea.inp { height: auto; }
 .scope-warn { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 0; font-size: 12.5px; color: var(--ink2); }
 .scope-warn svg { flex: none; color: #d9730d; }
 @media (max-width: 640px) { .scopes { grid-template-columns: 1fr; padding-left: 0; } }
+
+/* Selection marks sit dead centre: flex centring stays centred even where a tick is larger than its box. */
+.r-av .r-chk, .r-chk .bx, .mx-bulk .chk { display: flex; align-items: center; justify-content: center; padding: 0; line-height: 0; }
+.r-chk .bx .svg, .mx-bulk .chk .svg { display: block; flex: none; margin: 0; }

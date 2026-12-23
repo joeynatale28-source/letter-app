@@ -169,15 +169,15 @@ async function syncOutlook(db: SupabaseClient, acct: Account, token: string, dea
   return { st, added, changed, removed }
 }
 
-// ---------- Is the whole Inbox here? ----------
-// Changes alone can miss mail: the first sync only reaches back 60 days, and a missed change is never repeated. So
-// every half hour (and until it matches) the provider's Inbox is listed in full, however old, and compared with ours.
+// ---------- Does the Inbox match? ----------
+// A missed change is never repeated, so every half hour (and until it matches) the provider's Inbox for the same 60
+// days Letter keeps is listed and compared with ours. Older mail stays with the provider: it is never brought in.
 const CHECK_EVERY = 30 * 60_000
 const CHECK_BATCH = 150          // messages fetched per run, so a big Inbox arrives over a few runs
 async function ourRows(db: SupabaseClient, acct: Account) {
-  const out: { provider_id: string; folder: string }[] = []
+  const out: { provider_id: string; folder: string; received_at: string }[] = []
   for (let from = 0; from < 50_000; from += 1000) {
-    const { data, error } = await db.from('mail_messages').select('provider_id,folder').eq('account_id', acct.id).order('provider_id').range(from, from + 999)
+    const { data, error } = await db.from('mail_messages').select('provider_id,folder,received_at').eq('account_id', acct.id).order('provider_id').range(from, from + 999)
     if (error) throw error
     out.push(...(data || []))
     if (!data || data.length < 1000) break
@@ -189,13 +189,14 @@ async function checkInbox(db: SupabaseClient, acct: Account, token: string, st: 
   if (st.inboxCheck?.complete && Date.now() - st.inboxCheck.at < CHECK_EVERY) return 0
   const theirs = new Map<string, any>()       // provider id -> the message, when the listing already carries it
   let link: string | undefined, listed = false
+  const since = new Date(Date.now() - WINDOW_DAYS * 864e5).toISOString().slice(0, 19) + 'Z'
   for (let page = 0; page < 100 && Date.now() < deadline; page++) {
     if (acct.provider === 'gmail') {
-      const r = await P.gmailInboxIds(token, link)
+      const r = await P.gmailInboxIds(token, WINDOW_DAYS, link)
       for (const m of r.messages || []) theirs.set(m.id, null)
       link = r.nextPageToken
     } else {
-      const r = await P.graphGet(token, link || `/me/mailFolders/inbox/messages?$select=${P.GSELECT}&$top=50`)
+      const r = await P.graphGet(token, link || `/me/mailFolders/inbox/messages?$select=${P.GSELECT}&$top=50&$filter=${encodeURIComponent('receivedDateTime ge ' + since)}`)
       for (const m of r.value || []) theirs.set(m.id, m)
       link = r['@odata.nextLink']
     }
@@ -205,7 +206,7 @@ async function checkInbox(db: SupabaseClient, acct: Account, token: string, st: 
   const folderOf = new Map(ours.map((r) => [r.provider_id, r.folder]))
   const missing = [...theirs.keys()].filter((id) => folderOf.get(id) !== 'inbox')
   // Ours that the provider no longer has in its Inbox (only known once the whole Inbox was listed).
-  const stale = listed ? ours.filter((r) => r.folder === 'inbox' && !theirs.has(r.provider_id)).map((r) => r.provider_id) : []
+  const stale = listed ? ours.filter((r) => r.folder === 'inbox' && Date.parse(r.received_at) > Date.parse(since) + 864e5 && !theirs.has(r.provider_id)).map((r) => r.provider_id) : []
   let added = 0
   if (acct.provider === 'gmail') {
     const { rows, gone } = await gmailFetchRows(token, [...missing, ...stale].slice(0, CHECK_BATCH))

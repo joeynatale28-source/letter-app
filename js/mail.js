@@ -395,7 +395,7 @@ function bulkHtml() {
   const ts = MAIL.threads.filter((t) => SEL.has(t.key)), anyUnread = ts.some((t) => t.unread), allStar = ts.length && ts.every((t) => t.starred);
   const inArch = MAIL.folder === 'archive' && !MAIL.q;
   const b = (m, icn, l) => `<button class="icon-btn sm" data-m="${m}" data-tip="${l}" aria-label="${l}">${ic(icn, 'sm')}</button>`;
-  return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><button class="chk ${all ? 'on' : ''}" data-m="pick-all" aria-label="${all ? 'Clear selection' : 'Select all'}">${all ? ic('check', 'xs') : n ? ic('minus', 'xs') : ''}</button><span class="n">${n} selected</span>
+  return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><button class="chk ${all || n ? 'on' : ''}" data-m="pick-all" aria-label="${all ? 'Clear selection' : 'Select all'}">${all ? ic('check', 'xs') : n ? ic('minus', 'xs') : ''}</button><span class="n">${n} selected</span>
     ${b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'inbox' : 'archive', inArch ? 'Move to Inbox' : 'Archive')}${b('bulk-trash', 'trash', 'Move to Trash')}${b('bulk-read', anyUnread ? 'mailOpen' : 'unread', anyUnread ? 'Mark as read' : 'Mark as unread')}${b('bulk-star', 'star', allStar ? 'Unstar' : 'Star')}${b('bulk-snooze', 'snooze', 'Snooze')}${b('bulk-label', 'label', 'Label')}${b('bulk-more', 'more', 'More')}
     <span class="sp"></span><button class="btn sm ghost" data-m="pick-none">Clear</button></div>`;
 }
