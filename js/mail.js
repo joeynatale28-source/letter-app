@@ -277,15 +277,16 @@ async function loadDomains() {
   const rows = await R.D.domains().catch(() => []);
   S.domains = Object.fromEntries(rows.map((d) => [d.domain, d]));
 }
-// A setting an assistant changed (with your permission) is applied here once, including the theme, which otherwise
-// stays per device.
+// A setting an assistant changed (with your permission) is applied here once. A theme it picked counts like one you
+// picked: Daylight and Shelf follow.
 function applyAiChange(prefs) {
   const c = prefs && prefs.aiChange;
   if (!c || !c.at || !Array.isArray(c.keys)) return;
   try { if (localStorage.getItem('letter.aiChange') === c.at) return; localStorage.setItem('letter.aiChange', c.at); } catch (e) { return; }
   const next = { ...S.cfg };
   for (const k of c.keys) if (k in prefs) next[k] = prefs[k];
-  S.cfg = next; R.saveLocal(); R.applyTheme(); if (R.applyDensity) R.applyDensity();
+  const theme = c.keys.includes('theme') && ['system', 'light', 'dark'].includes(next.theme) ? next.theme : null;
+  next.theme = S.cfg.theme; S.cfg = next; R.saveLocal(); R.applyTheme(); if (theme) R.pickLook({ theme }); if (R.applyDensity) R.applyDensity();
   if (R.redrawSettings) R.redrawSettings();
   if (S.loaded && R.paintMail && R.route.name === 'mail') R.paintMail();
 }
@@ -296,7 +297,7 @@ async function loadAll() {
   const [accounts, labels, set] = await Promise.all([R.D.accounts(), R.D.labels().catch(() => []), R.D.settings().catch(() => null)]);
   if (R.P3) { R.D.senders().then((x) => { S.senders = x; }).catch(() => {}); R.D.dismissals().then((x) => { S.dismissed = x; R.paintBanners && R.paintBanners(); }).catch(() => {}); }
   S.accounts = accounts; S.acctAt = Date.now(); S.labels = labels; S.stale = false;
-  if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme }; R.saveLocal(); applyAiChange(set.prefs); }
+  if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme, accent: S.cfg.accent }; R.saveLocal(); applyAiChange(set.prefs); }
   if (R.tintLabels) R.tintLabels();
   await Promise.all([loadCounts(), loadDomains()]);
   S.loaded = true;

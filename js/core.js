@@ -188,7 +188,7 @@ async function authHeaders() { const { data } = await sb.auth.getSession(); cons
 // ---------- State ----------
 const SET_KEY = 'letter.settings.v1';
 // Device-and-account preferences. Theme applies right away; the rest saves to mail_settings so every device agrees.
-const DEF = { theme: 'system', rows: 'two', markRead: 'open', conversation: true, images: 'show', shortcuts: true };
+const DEF = { theme: 'system', accent: '', rows: 'two', markRead: 'open', conversation: true, images: 'show', shortcuts: true };
 function loadLocal() { try { return { ...DEF, ...JSON.parse(localStorage.getItem(SET_KEY) || '{}') }; } catch (e) { return { ...DEF }; } }
 const S = {
   me: { id: null, email: '', name: '', avatarUrl: null }, meta: {},
@@ -233,6 +233,22 @@ function applyTheme(pref) {
   if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); document.body.dataset.fs = S.cfg.textSize || 'm'; }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
 }
+// ---------- One look for Letter, Daylight and Shelf (js/look.js): the theme and accent are the account's ----------
+// Changed here, in Daylight or in Shelf, it is the same everywhere. S.cfg keeps the copy Letter paints with.
+function showLook(l) {
+  S.cfg = { ...S.cfg, theme: l.mode, accent: l.accent }; saveLocal(); applyTheme();
+  if (R.lookChanged) R.lookChanged();
+  if (S.loaded && R.paintMail && R.route && R.route.name === 'mail') R.paintMail();
+}
+R.pickLook = (p) => {
+  const mode = p.theme || S.cfg.theme, accent = p.accent != null ? p.accent : S.cfg.accent || '';
+  JNLook.pick(mode, accent); showLook({ mode, accent });
+};
+JNLook.connect({
+  own: () => ({ mode: S.cfg.theme, accent: S.cfg.accent }), apply: showLook,
+  save: async (data) => { if (R.demo) return; const r = await sb.auth.updateUser({ data }); if (r.error) throw r.error; },
+});
+
 // ---------- Browser tab: what you're looking at and the unread count in the title; the icon (favicon.svg) never changes with it ----------
 function updateTitle() {
   const M = R.MAIL || {}, route = (R.route || {}).name, n = S.loaded ? (S.counts.inbox || 0) : 0;

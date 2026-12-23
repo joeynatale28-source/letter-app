@@ -642,9 +642,10 @@ function clearData() {
 // One loading screen for the whole start: the page paints once, with real data, in its final place.
 async function enterApp(user) {
   if (!user) return;
-  if (S.me.id === user.id) { S.meta = user.user_metadata || {}; R.applyProfile(); if (S.loaded) renderSide(); if (!recovering()) hideAuth(); return; }
+  if (S.me.id === user.id) { S.meta = user.user_metadata || {}; JNLook.account(user.id, S.meta); R.applyProfile(); if (S.loaded) renderSide(); if (!recovering()) hideAuth(); return; }
   clearData();
-  S.me = { id: user.id, email: user.email || '', name: '' }; S.meta = user.user_metadata || {}; R.applyProfile();
+  S.me = { id: user.id, email: user.email || '', name: '' }; S.meta = user.user_metadata || {}; JNLook.account(user.id, S.meta); R.applyProfile();
+  if (!R.demo) refreshProfile(); // the saved sign-in can be older than the account: name, photo, theme
   if (!recovering()) { showBoot(); hideAuth(true); }
   const after = sessionStorage.getItem('letter.after'); if (after != null) { sessionStorage.removeItem('letter.after'); }
   if (location.search && !/[?&](a|l|q)=/.test(location.search)) history.replaceState(null, '', location.pathname);
@@ -669,7 +670,7 @@ async function enterApp(user) {
   R.startLive && R.startLive();
   connectResult();
 }
-// The profile (name, photo, email) is the shared account's. A change made in Daylight or Shelf shows up here as soon as
+// The profile (name, photo, email) and the look (theme, accent) are the shared account's. A change made in Daylight or Shelf shows up here as soon as
 // you come back to Letter: the account is read fresh from the server whenever the tab is shown again, and every minute.
 let profT = 0;
 async function refreshProfile() {
@@ -677,7 +678,7 @@ async function refreshProfile() {
   try {
     const { data, error } = await sb.auth.getUser(); if (error || !data || !data.user || data.user.id !== S.me.id) return;
     const before = JSON.stringify([S.me.name, S.me.avatarUrl, S.me.email]);
-    S.meta = data.user.user_metadata || {}; S.me.email = data.user.email || S.me.email; R.applyProfile();
+    S.meta = data.user.user_metadata || {}; JNLook.account(data.user.id, S.meta, true); S.me.email = data.user.email || S.me.email; R.applyProfile();
     if (JSON.stringify([S.me.name, S.me.avatarUrl, S.me.email]) !== before) { renderSide(); if (!R.guard && !(R.settingsOpen && R.settingsOpen())) R.rerender(); }
   } catch (e) {}
 }
@@ -691,7 +692,7 @@ function onAuth(ev, session) {
   if (ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') {
     if (ev === 'SIGNED_OUT' && R.dropSnapshot) { R.dropSnapshot(); if (R.dropBodies) R.dropBodies(); S.wroteTo = null; }
     const wasIn = !!S.me.id;
-    showAuth('in'); clearData(); hideBoot(); R.updateTitle();
+    JNLook.signedOut(); showAuth('in'); clearData(); hideBoot(); R.updateTitle();
     if (wasIn) { history.replaceState(null, '', BASE); toast('Signed out'); }
   }
 }
