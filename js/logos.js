@@ -35,10 +35,10 @@ function fit(img, bimi) {
     const mw = a1 - a0 + 1, mh = b1 - b0 + 1, mx = a0 + mw / 2, my = b0 + mh / 2;
     let far = 1;
     for (let y = b0; y <= b1; y++) for (let x = a0; x <= a1; x++) if (art(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - mx, y + 0.5 - my));
-    // Left as published unless the circle would cut into the mark, or the mark is lost in its own margin.
-    const cut = Math.hypot(mx - w / 2, my - h / 2) + far > w * 0.52;
-    const small = Math.max(mw, mh) < w * 0.66 && Math.min((w * 0.7) / Math.max(mw, mh), (w * 0.46) / far) > 1.08;
-    if (!cut && !small) return published();
+    // Shown exactly as published unless the circle would cut into the mark.
+    // A mark that runs off one side on purpose (Facebook's f) is part of the design, not a crop.
+    if ([a0 <= 2, b0 <= 2, a1 >= w - 3, b1 >= h - 3].filter(Boolean).length === 1) return published();
+    if (Math.hypot(mx - w / 2, my - h / 2) + far <= w * 0.52) return published();
     const z = Math.min((S * 0.7) / Math.max(mw, mh), (S * 0.47) / far);
     f.fillStyle = `rgb(${c0[0]},${c0[1]},${c0[2]})`; f.fillRect(0, 0, S, S);
     f.drawImage(src, a0, b0, mw, mh, S / 2 - (mw * z) / 2, S / 2 - (mh * z) / 2, mw * z, mh * z);
@@ -99,8 +99,27 @@ function fit(img, bimi) {
   // A coloured tile with a little something beside it (a ™): the tile alone fills the circle.
   const tile = tileOf();
   if (tile) return drawTile(tile.x + tile.in, tile.y + tile.in, tile.w - 2 * tile.in, tile.h - 2 * tile.in, tile.c);
+  // A BIMI mark on a clear background: the company drew it for a circle, so keep its own size and placement.
+  if (bimi) {
+    const mid = Math.max(bw, bh) / 2;
+    const round = Math.min(bw, bh) / Math.max(bw, bh) > 0.97 && Array.from({ length: 16 }, (_, i) => i * Math.PI / 8)
+      .every((t) => px(Math.round(cx + Math.cos(t) * mid * 0.95), Math.round(cy + Math.sin(t) * mid * 0.95))[3] > 250);
+    let reach = 0, far = 1;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y)) {
+      reach = Math.max(reach, Math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2));
+      far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
+    }
+    o.fillStyle = bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff'; o.fillRect(0, 0, S, S);
+    // A round badge fills the circle. A square file that already fits is drawn as published.
+    if (!round && w === h && reach <= w * 0.5) o.drawImage(src, 0, 0, S, S);
+    else {
+      const z = round ? S / (2 * mid) : Math.min((S * 0.8) / (2 * mid), (S * 0.47) / far);
+      o.drawImage(src, x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
+    }
+    return out.toDataURL();
+  }
   // A long wordmark cannot be read in a circle: the initial is clearer.
-  if (!bimi && bw / bh > 2.4) return '';
+  if (bw / bh > 2.4) return '';
   // Anything else is a mark: centred, and sized by its area so round, square and narrow marks look alike.
   let far = 1;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
