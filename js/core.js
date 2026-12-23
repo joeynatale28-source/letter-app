@@ -130,6 +130,8 @@ const P = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   minus: '<path d="M5 12h14"/>',
   maximize: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5c1.9 2.2 5.1 2.2 7 0M9 9.5v.3M15 9.5v.3"/>',
+  indent: '<path d="M4 6h16M11 10h9M11 14h9M4 18h16M4 9.5 7 12l-3 2.5"/>', outdent: '<path d="M4 6h16M11 10h9M11 14h9M4 18h16M7 9.5 4 12l3 2.5"/>',
   alignLeft: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>', alignCenter: '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
   alignRight: '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>', alignJustify: '<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>',
   marker: '<path d="m9 11-4 4v3h6l3-3"/><path d="m9 11 7-7 5 5-7 7z"/>',
@@ -359,6 +361,8 @@ function openMenu(at, items, opts = {}) {
   // The New menu opens next to the sidebar, level with its button, so it never covers the nav or the Review badge.
   if (opts.besideTop && side && innerWidth > 860) { const sbr = col.getBoundingClientRect(); x = Math.min(sbr.right + 8, innerWidth - mw - 8); y = Math.max(8, Math.min(r.top, vh - mh - 8)); up = false; }
   if (opts.beside && side && innerWidth > 860) { const sbr = col.getBoundingClientRect(); x = Math.min(sbr.right + 8, innerWidth - mw - 8); y = Math.max(8, Math.min(r.bottom - mh, vh - mh - 8)); up = true; }
+  // Toolbars at the bottom of a sheet open their menus upwards whenever there is room.
+  if (opts.up && isEl && r.top - mh - 4 >= 8) { y = r.top - mh - 4; up = true; }
   // Above its trigger and exactly as wide (the profile menu sits on the profile block).
   if (opts.above && isEl && r.width >= 200) { m.style.width = m.style.maxWidth = m.style.minWidth = Math.round(r.width) + 'px'; x = r.left; y = Math.max(8, r.top - m.offsetHeight - 6); up = true; }
   // Dropped from its trigger: left edges line up, and only the window (never the sidebar's inset) can move it.

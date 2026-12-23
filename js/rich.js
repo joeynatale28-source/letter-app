@@ -20,6 +20,52 @@ const toolbar = () => `<div class="rt-bar" role="toolbar" aria-label="Formatting
   <div class="rt-g">${btn('link', 'Link', ic('link', 'sm'))}${btn('image', 'Insert picture', ic('image', 'sm'))}${btn('clear', 'Clear formatting', ic('eraser', 'sm'))}</div>
 </div>`;
 
+const MOD = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+// The message's own bar: one row. What doesn't fit moves into the chevron at the end.
+const cbtn = (k, tip, inner, cls = '') => `<button type="button" class="rt-b ${cls}" data-rt="${k}" data-tip="${tip}" data-tip-up aria-label="${tip.split('  ')[0]}">${inner}</button>`;
+const composeBar = () => `<div class="rt-bar one" role="toolbar" aria-label="Formatting">
+  <div class="rt-g">${cbtn('font', 'Font', `<span class="rt-v" data-rtv="font">Sans serif</span>${ic('chevD', 'xs')}`, 'rt-pick rt-font')}${cbtn('size', 'Text size', `<span class="rt-t rt-size">T<small>T</small></span>${ic('chevD', 'xs')}`, 'rt-pick')}</div>
+  <div class="rt-g">${cbtn('bold', `Bold  ${MOD}B`, ic('bold', 'sm'))}${cbtn('italic', `Italic  ${MOD}I`, ic('italic', 'sm'))}${cbtn('underline', `Underline  ${MOD}U`, '<span class="rt-t" style="text-decoration:underline">U</span>')}${cbtn('color', 'Text color', '<span class="rt-t rt-color">A</span>')}</div>
+  <div class="rt-g">${cbtn('align', 'Alignment', ic('alignLeft', 'sm'))}${cbtn('insertOrderedList', `Numbered list  ${MOD}Shift+7`, ic('olist', 'sm'))}${cbtn('insertUnorderedList', `Bulleted list  ${MOD}Shift+8`, ic('ulist', 'sm'))}</div>
+  <div class="rt-g">${cbtn('outdent', `Indent less  ${MOD}[`, ic('outdent', 'sm'))}${cbtn('indent', `Indent more  ${MOD}]`, ic('indent', 'sm'))}${cbtn('quote', `Quote  ${MOD}Shift+9`, ic('quote', 'sm'))}${cbtn('clear', `Remove formatting  ${MOD}\\`, ic('eraser', 'sm'))}</div>
+  <div class="rt-g">${cbtn('more', 'More formatting', ic('chevD', 'xs'), 'rt-over')}</div>
+</div>`;
+// What gives way first when the sheet is narrow.
+const GIVE = ['quote', 'outdent', 'indent', 'clear', 'insertOrderedList', 'insertUnorderedList', 'align', 'size', 'color'];
+function fit(bar) {
+  if (!bar.clientWidth) return;
+  const all = [...bar.querySelectorAll('[data-rt]')];
+  all.forEach((b) => { b.hidden = false; });
+  bar.querySelectorAll('.rt-g').forEach((g) => { g.hidden = false; });
+  for (const k of GIVE) {
+    if (bar.scrollWidth <= bar.clientWidth) break;
+    const b = bar.querySelector(`[data-rt="${k}"]`); if (!b) continue;
+    b.hidden = true; if ([...b.parentElement.children].every((x) => x.hidden)) b.parentElement.hidden = true;
+  }
+}
+const MORE = [['size', 'Text size…', 'text'], ['color', 'Text color…', 'text'], ['align', 'Alignment…', 'alignLeft'], ['insertOrderedList', 'Numbered list', 'olist'], ['insertUnorderedList', 'Bulleted list', 'ulist'], ['outdent', 'Indent less', 'outdent'], ['indent', 'Indent more', 'indent'], ['quote', 'Quote', 'quote'], ['clear', 'Remove formatting', 'eraser']];
+// The blockquote around the cursor: one of yours (a quote or an indent), never the quoted original.
+function blockAt(editor) {
+  const n = getSelection().anchorNode, el = n && (n.nodeType === 1 ? n : n.parentElement), q = el && el.closest('blockquote');
+  return q && editor.contains(q) && q !== editor && !q.getAttribute('type') ? q : null;
+}
+const isIndent = (q) => !!q && /none/.test(q.style.border || q.style.borderStyle);
+const QUOTE_CSS = 'margin: 0 0 0 4px; border-left: 2px solid #c8c5bd; padding-left: 12px';
+
+// ---------- Emoji ----------
+const EMOJI = '😀 grin happy|😃 smile|😄 laugh|😁 beam|😂 joy tears|🙂 slight smile|😉 wink|😊 blush|😍 love eyes|😘 kiss|😎 cool|🤔 thinking|😅 sweat relief|😬 grimace|🙃 upside down|😴 sleep tired|😢 cry sad|😭 sob|😮 wow surprised|😡 angry|🥳 party celebrate|🤗 hug|🤝 handshake deal|👍 thumbs up yes|👎 thumbs down no|👌 ok|🙌 hooray raise|👏 clap|🙏 thanks please|👋 wave hello bye|💪 strong|🤞 fingers crossed luck|✌️ peace|👀 eyes look|❤️ heart love|🧡 orange heart|💛 yellow heart|💚 green heart|💙 blue heart|💜 purple heart|💔 broken heart|✨ sparkles|🔥 fire|🎉 tada party|🎊 confetti|🎂 cake birthday|🎁 gift present|🌟 star|⭐ star|✅ check done|✔️ tick|❌ cross no|❗ exclamation important|❓ question|⚠️ warning|💯 hundred|💡 idea|📌 pin|📎 clip attach|📅 calendar date|⏰ alarm time|📞 phone call|✉️ mail letter|📦 package delivery|🚚 truck shipping|✈️ plane flight travel|🚗 car|🏠 home|🏢 office|💻 laptop computer|📱 mobile phone|💰 money|📈 chart up growth|🚀 rocket launch|🎯 target goal|🏊 swim|🏃 run|☕ coffee|🍕 pizza|🍽️ dinner meal|🥂 cheers toast|🌞 sun|🌧️ rain|❄️ snow cold|🎄 christmas tree|🎃 halloween pumpkin|🌸 flower blossom|🌍 world earth|🐶 dog|🐱 cat|🎵 music|📷 camera photo|🔒 lock|🔗 link|➡️ right arrow|👇 down point|👉 right point'.split('|').map((x) => [x.slice(0, x.indexOf(' ')), x.slice(x.indexOf(' ') + 1)]);
+function emoji(at, editor, changed) {
+  const back = holder(editor);
+  const p = openPop(at, 'rt-emoji', '<input type="search" class="rt-find" placeholder="Search emoji" aria-label="Search emoji" autocomplete="off" spellcheck="false"><div class="rt-egrid"></div>');
+  if (!p) return;
+  const find = p.el.querySelector('.rt-find'), grid = p.el.querySelector('.rt-egrid');
+  const paint = () => { const q = find.value.trim().toLowerCase(); grid.innerHTML = EMOJI.filter(([, n]) => !q || n.includes(q)).map(([e, n]) => `<button type="button" title="${n}" aria-label="${n}">${e}</button>`).join('') || '<div class="rt-note">No emoji match.</div>'; p.place(); };
+  grid.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; closePop(); back(); document.execCommand('insertText', false, b.textContent); changed(); };
+  find.oninput = paint; p.el.addEventListener('keydown', (e) => e.stopPropagation());
+  find.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = grid.querySelector('button'); if (b) b.click(); } };
+  paint(); find.focus({ preventScroll: true });
+}
+
 // ---------- Fonts: three that every mail app has, plus Google Fonts ----------
 const CAT = ['Arial, sans-serif', 'Georgia, serif', 'Arial, sans-serif', 'cursive', 'Courier New, monospace'];
 const FONT_KEY = 'letter.fonts.v1';
@@ -171,17 +217,31 @@ function run(k, at, editor, changed) {
   // The menus never take the focus, so what you selected stays selected and highlighted while you choose.
   const now = (cmd) => { back(); return String(document.queryCommandValue(cmd) || ''); };
   if (k === 'font') { const cur = firstFamily(now('fontName')).toLowerCase() || 'arial'; return fontPanel(at, cur, (v) => { exec('fontName', v); label(at.closest('.rt-bar'), editor); }); }
-  if (k === 'size') { back(); const cur = sizeAt(editor); return openMenu(at, SIZES.map(([v, l]) => ({ label: l, check: cur === v, run: () => { exec('fontSize', v); label(at.closest('.rt-bar'), editor); } })), { keepFocus: true }); }
+  if (k === 'size') { back(); const cur = sizeAt(editor); return openMenu(at, SIZES.map(([v, l]) => ({ label: l, check: cur === v, run: () => { exec('fontSize', v); label(at.closest('.rt-bar'), editor); } })), { keepFocus: true, up: !!at.closest('.one') }); }
   if (k === 'color') { const c = rgb(now('foreColor')) || [0, 0, 0]; const is = (v) => (v === '#222222' ? neutral(`rgb(${c.slice(0, 3).join(',')})`) : String(rgb(v)) === String(c.slice(0, 3))); return swatches(at, INKS, '', is, (v) => exec('foreColor', v || '#222222')); }
   if (k === 'highlight') { const c = rgb(now('backColor')); const is = (v) => !!c && String(rgb(v)) === String(c.slice(0, 3)); return swatches(at, HIGHLIGHTS, 'No highlight', is, (v) => exec('hiliteColor', v || 'transparent')); }
-  if (k === 'align') { back(); return openMenu(at, ALIGN.map(([cmd, l, icon]) => ({ label: l, icon, check: document.queryCommandState(cmd), run: () => { exec(cmd); label(at.closest('.rt-bar'), editor); } })), { keepFocus: true }); }
+  if (k === 'align') { back(); return openMenu(at, ALIGN.map(([cmd, l, icon]) => ({ label: l, icon, check: document.queryCommandState(cmd), run: () => { exec(cmd); label(at.closest('.rt-bar'), editor); } })), { keepFocus: true, up: !!at.closest('.one') }); }
   if (k === 'link') return link(editor, changed);
   if (k === 'image') return picture(editor, changed);
   if (k === 'clear') {
     exec('removeFormat'); exec('unlink'); exec('justifyLeft');
-    return label(at.closest('.rt-bar'), editor);
+    for (let i = 0; i < 5 && blockAt(editor); i++) exec('outdent');
+    return refresh(at.closest('.rt-bar'), editor);
   }
-  exec(k);
+  if (k === 'quote') {
+    back(); const q = blockAt(editor);
+    if (q && !isIndent(q)) exec('outdent');
+    else { exec('formatBlock', 'blockquote'); const n = blockAt(editor); if (n) { n.setAttribute('style', QUOTE_CSS); changed(); } }
+    return refresh(at.closest('.rt-bar'), editor);
+  }
+  if (k === 'more') {
+    const bar = at.closest('.rt-bar'); back();
+    const hidden = MORE.filter(([id]) => { const b = bar.querySelector(`[data-rt="${id}"]`); return b && b.hidden; });
+    const go = (id) => () => run(id, at, editor, changed);
+    return openMenu(at, [{ label: 'Strikethrough', check: document.queryCommandState('strikeThrough'), run: go('strikeThrough') }, { label: 'Highlight…', icon: 'marker', run: () => setTimeout(go('highlight'), 0) }, hidden.length ? { sep: 1 } : null,
+      ...hidden.map(([id, l, icon]) => ({ label: l, icon, run: () => setTimeout(go(id), 0) }))], { keepFocus: true, up: true });
+  }
+  exec(k); refresh(at.closest('.rt-bar'), editor);
 }
 // The size actually chosen at the cursor. Text with no size of its own is Normal, whatever the box's type size is.
 function sizeAt(editor) {
@@ -213,7 +273,7 @@ const rgb = (v) => { const d = document.createElement('i'); d.style.color = v; c
 const neutral = (v) => { const c = v && rgb(v); if (!c || Math.max(...c.slice(0, 3)) - Math.min(...c.slice(0, 3)) > 24) return false; const l = (c[0] + c[1] + c[2]) / 3; return l < 60 || l > 195; };
 function plain(root) {
   root.querySelectorAll('[style], font[color]').forEach((el) => {
-    if (el.closest('blockquote, .gmail_quote')) return;
+    if (el.closest('blockquote[type], .gmail_quote')) return;
     // Light text on a colored button or banner is a design, not a theme color.
     for (let p = el; p && p !== root; p = p.parentElement) if (p.style.backgroundColor && !neutral(p.style.backgroundColor) && p.style.backgroundColor !== 'transparent') return;
     if (neutral(el.getAttribute('color'))) el.removeAttribute('color');
@@ -226,13 +286,19 @@ function plain(root) {
 const plainHtml = (html) => { const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html'); return plain(doc.body).innerHTML; };
 // Bold, italic and the rest show as pressed when the text under the cursor has them.
 const wired = new Set(), STATES = ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList'];
+function refresh(box, editor) {
+  const at = getSelection().anchorNode;
+  if (!box || !at || !editor.contains(at)) return;
+  STATES.forEach((c) => { const b = box.querySelector(`[data-rt="${c}"]`); if (b) b.setAttribute('aria-pressed', document.queryCommandState(c)); });
+  const q = blockAt(editor), qb = box.querySelector('[data-rt="quote"]'); if (qb) qb.setAttribute('aria-pressed', !!q && !isIndent(q));
+  const ink = box.querySelector('.rt-color'); if (ink) { const v = String(document.queryCommandValue('foreColor') || ''); ink.style.borderBottomColor = !v || neutral(v) ? 'var(--ink)' : v; }
+  label(box, editor);
+}
 document.addEventListener('selectionchange', () => {
   const at = getSelection().anchorNode;
   for (const w of wired) {
     if (!w.editor.isConnected) { wired.delete(w); continue; }
-    if (!at || !w.editor.contains(at)) continue;
-    STATES.forEach((c) => { const b = w.box.querySelector(`[data-rt="${c}"]`); if (b) b.setAttribute('aria-pressed', document.queryCommandState(c)); });
-    label(w.box, w.editor);
+    if (at && w.editor.contains(at)) refresh(w.box, w.editor);
   }
 });
 // `box` holds the toolbar; `editor` is the editable area it formats.
@@ -240,6 +306,9 @@ function wire(box, editor, changed) {
   // Pasted text brings the colors of wherever it came from.
   editor.addEventListener('paste', () => setTimeout(() => { plain(editor); changed(); }, 0));
   wired.add({ box, editor });
+  editor.addEventListener('input', () => refresh(box, editor));
+  const bar = box.querySelector('.rt-bar.one');
+  if (bar) new ResizeObserver(() => fit(bar)).observe(bar);
   loadFaces(editor);
   box.querySelectorAll('[data-rt]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault();
@@ -260,7 +329,7 @@ function clean(html) {
       if (DROP.test(tag)) { el.remove(); continue; }
       walk(el);
       if (!TAGS.test(tag)) { el.replaceWith(...el.childNodes); continue; }
-      const style = [...el.style].filter((p) => STYLE.test(p) && !/url\(|expression/i.test(el.style.getPropertyValue(p))).map((p) => `${p}: ${el.style.getPropertyValue(p)}`).join('; ');
+      const style = [...el.style].filter((p) => (STYLE.test(p) || (tag === 'blockquote' && /^(margin|padding|border)/.test(p))) && !/url\(|expression/i.test(el.style.getPropertyValue(p))).map((p) => `${p}: ${el.style.getPropertyValue(p)}`).join('; ');
       for (const a of [...el.attributes]) if (!(ATTR[tag] || []).includes(a.name)) el.removeAttribute(a.name);
       if (tag === 'a' && !/^(https?:|mailto:|tel:)/i.test(el.getAttribute('href') || '')) el.removeAttribute('href');
       if (tag === 'img' && !/^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(el.getAttribute('src') || '')) { el.remove(); continue; }
@@ -272,5 +341,7 @@ function clean(html) {
   const out = doc.body.innerHTML.trim();
   return doc.body.textContent.trim() || doc.body.querySelector('img, hr') ? out : '';
 }
-R.rich = { toolbar, wire, link, clean, plain, plainHtml, loadFaces, closePop };
+// A keyboard shortcut does what its button does.
+function press(box, editor, k, changed) { const b = box.querySelector(`[data-rt="${k}"]`); if (b) run(k, b, editor, changed); }
+R.rich = { toolbar, composeBar, press, emoji, picture, MOD, wire, link, clean, plain, plainHtml, loadFaces, closePop };
 })();

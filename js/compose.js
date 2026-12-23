@@ -74,8 +74,12 @@ function signatureOf(a) { // A signature is written in the message's own size: a
 function swapSignature() {
   const body = CS.el.querySelector('.cs-body'), next = signatureOf(S.accounts.find((a) => a.id === CS.d.account_id));
   const old = body.querySelector(':scope > .sig');
-  if (old) old.outerHTML = next; else if (next) body.insertAdjacentHTML('beforeend', (body.textContent.trim() ? '' : '<p><br></p>') + next);
+  const quote = body.querySelector(':scope > .q-prev');
+  if (old) old.outerHTML = next; else if (next) { const html = (body.textContent.trim() ? '' : '<p><br></p>') + next; if (quote) quote.insertAdjacentHTML('beforebegin', html); else body.insertAdjacentHTML('beforeend', html); }
 }
+const tool = (attrs, tip, inner, cls = '') => `<button type="button" class="icon-btn sm ${cls}" ${attrs} data-tip="${tip}" data-tip-up aria-label="${tip.split('  ')[0]}">${inner}</button>`;
+const FMT_KEY = 'letter.compose.fmt';
+const fmtOpen = () => { try { return localStorage.getItem(FMT_KEY) === '1'; } catch (e) { return false; } };
 function titleOf(d) { return d.subject ? d.subject : d.mode === 'forward' ? 'Forward' : d.mode && d.mode.startsWith('reply') ? 'Reply' : 'New message'; }
 function build(d, opts) {
   const el = document.createElement('section'); el.className = 'cs'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Compose');
@@ -95,16 +99,19 @@ function build(d, opts) {
     ${d.quoted ? '<button type="button" class="cs-quote-t" data-quote title="Show the quoted message">•••</button>' : ''}
     <div class="cs-sched-box"></div><div class="cs-err-box"></div>
     <div class="cs-atts"></div>
-    <div class="cs-rt" hidden>${R.rich.toolbar()}</div>
+    <div class="cs-rt" ${fmtOpen() ? '' : 'hidden'}>${R.rich.composeBar()}</div>
     <div class="cs-foot">
-      <div class="cs-send"><button type="button" data-send title="Send (⌘Enter)">${ic('send', 'sm')}<span>Send</span></button><button type="button" class="split" data-sched aria-label="Schedule send" title="Schedule send">${ic('chevD', 'xs')}</button></div>
-      <button type="button" class="icon-btn sm rt-toggle" data-rtt data-tip="Formatting" aria-label="Formatting" aria-pressed="false"><b>Aa</b></button>
-      <span class="sep"></span>
-      <button type="button" class="icon-btn sm" data-attach data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${ic('clip', 'sm')}</button>
-      <button type="button" class="icon-btn sm" data-x="tpl" data-tip="Templates" aria-label="Templates" aria-haspopup="menu">${ic('file', 'sm')}</button>
+      <div class="cs-send" data-tip-up><button type="button" data-send>${ic('send', 'sm')}<span>Send</span></button><button type="button" class="split" data-sched aria-label="Schedule send" data-tip="Schedule send" data-tip-up>${ic('chevD', 'xs')}</button></div>
+      ${tool('data-rtt', `Formatting`, '<b>Aa</b>', `rt-toggle" aria-pressed="${fmtOpen()}`)}
+      ${tool('data-attach aria-haspopup="menu"', 'Attach a file', ic('clip', 'sm'))}
+      ${tool('data-link', `Insert link  ${R.rich.MOD}K`, ic('link', 'sm'), 'cs-x2')}
+      ${tool('data-emoji', 'Emoji', ic('smile', 'sm'), 'cs-x2')}
+      ${tool('data-img', 'Insert picture', ic('image', 'sm'), 'cs-x2')}
+      ${tool('data-sig aria-haspopup="menu"', 'Signature', ic('pen', 'sm'), 'cs-x2')}
       ${R.aiCompose ? R.aiCompose() : ''}
+      ${tool('data-more aria-haspopup="menu"', 'More options', ic('more', 'sm'))}
       <span class="sp"></span><span class="cs-saved" aria-live="polite"></span>
-      <button type="button" class="icon-btn sm" data-cs="discard" data-tip="Discard draft" aria-label="Discard draft">${ic('trash', 'sm')}</button>
+      ${tool('data-cs="discard"', 'Discard draft', ic('trash', 'sm'))}
     </div>`;
   document.body.append(scrim, el);
   CS = { el, scrim, d, dirty: false, saving: null, sending: false };
@@ -149,7 +156,7 @@ const isEmpty = () => { const d = CS.d; const own = CS.el.querySelector('.cs-bod
 
 // Nothing of yours in it yet: no words, and the addresses and files are as the reply or forward started.
 const prefillOf = () => { const d = collect(); return JSON.stringify([d.to_addrs, d.cc_addrs, d.bcc_addrs, d.subject, (d.attachments || []).length]); };
-const untouched = () => { if (isEmpty()) return true; if (!CS.prefill) return false; const own = CS.el.querySelector('.cs-body').cloneNode(true); own.querySelectorAll('.sig, blockquote, .quoted, .gmail_quote').forEach((x) => x.remove()); return !(own.textContent || '').trim() && prefillOf() === CS.prefill; };
+const untouched = () => { if (isEmpty()) return true; if (!CS.prefill) return false; const own = CS.el.querySelector('.cs-body').cloneNode(true); own.querySelectorAll('.sig, blockquote[type], .q-prev, .quoted, .gmail_quote').forEach((x) => x.remove()); return !(own.textContent || '').trim() && prefillOf() === CS.prefill; };
 
 // ---------- Autosave ----------
 let saveT = 0;
@@ -160,13 +167,21 @@ function collect() {
   ['to', 'cc', 'bcc'].forEach((k) => commitInput(k + '_addrs', el.querySelector('#cs-' + k), true));
   return d;
 }
-// Send waits for someone to send to.
-function syncSend() {
-  if (!CS) return;
+// Send waits for someone to send to and something to say, and says which is missing.
+function blocker() {
   const typed = ['to', 'cc', 'bcc'].map((n) => CS.el.querySelector('#cs-' + n).value.trim()).filter(Boolean);
   const all = [...['to_addrs', 'cc_addrs', 'bcc_addrs'].flatMap((k) => (CS.d[k] || []).map((x) => x.email)), ...typed];
-  const ok = all.length > 0 && all.every((e) => EMAIL_RE.test(e.replace(/^.*<|>.*$/g, '')));
-  const b = CS.el.querySelector('[data-send]'); b.disabled = !ok; b.title = ok ? 'Send (⌘Enter)' : 'Add a valid address in To first';
+  if (!all.length) return 'Add a recipient first';
+  if (!all.every((e) => EMAIL_RE.test(e.replace(/^.*<|>.*$/g, '')))) return 'Check the recipient’s address';
+  const own = CS.el.querySelector('.cs-body').cloneNode(true); own.querySelectorAll('.sig, .q-prev, blockquote[type]').forEach((x) => x.remove());
+  const said = (own.textContent || '').trim() || own.querySelector('img') || (CS.d.attachments || []).length || CS.d.mode === 'forward' || ((!CS.d.mode || CS.d.mode === 'new') && CS.el.querySelector('#cs-subj').value.trim());
+  return said ? '' : 'Write a message first';
+}
+function syncSend() {
+  if (!CS) return;
+  const why = blocker();
+  CS.el.querySelector('[data-send]').disabled = !!why;
+  CS.el.querySelector('.cs-send').dataset.tip = why || `${CS.d.status === 'scheduled' ? 'Send now' : 'Send'}  ${R.rich.MOD}Enter`;
 }
 function markDirty() { if (!CS) return; syncSend(); CS.dirty = true; setSaved('Saving…'); clearTimeout(saveT); saveT = setTimeout(saveNow, 900); const t = CS.el.querySelector('[data-title]'); t.textContent = titleOf({ ...CS.d, subject: CS.el.querySelector('#cs-subj').value }); }
 function setSaved(t, err) { const s = CS && CS.el.querySelector('.cs-saved'); if (s) { s.textContent = t; s.classList.toggle('err', !!err); } }
@@ -244,9 +259,20 @@ function wire() {
   const q = el.querySelector('[data-quote]'); if (q) q.onclick = () => { body.insertAdjacentHTML('beforeend', '<br>' + d.quoted); d.quoted = ''; q.remove(); markDirty(); };
   const rt = el.querySelector('.cs-rt'), rtt = el.querySelector('[data-rtt]');
   rtt.onmousedown = (e) => e.preventDefault();   // what you selected stays selected
-  rtt.onclick = () => { rt.hidden = !rt.hidden; rtt.setAttribute('aria-pressed', !rt.hidden); };
+  rtt.onclick = () => { rt.hidden = !rt.hidden; rtt.setAttribute('aria-pressed', !rt.hidden); try { localStorage.setItem(FMT_KEY, rt.hidden ? '0' : '1'); } catch (e) {} };
   R.rich.wire(rt, body, markDirty);
-  el.querySelector('[data-attach]').onclick = (e) => openMenu(e.currentTarget, [{ label: 'From this device…', icon: 'upload', run: attachUpload }, { label: 'From Shelf…', icon: 'shelf', run: () => R.X.shelfPicker((files) => { files.forEach((f) => { if (!CS.d.attachments.some((x) => x.kind === 'shelf' && x.id === f.id)) CS.d.attachments.push({ kind: 'shelf', id: f.id, name: f.name, mime: f.mime, size: f.size }); }); paintAtts(); markDirty(); }) }]);
+  // These keep your place in the message while they open.
+  const keep = (sel, run) => { const b = el.querySelector(sel); b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); run(b); }; };
+  const insert = { link: () => R.rich.link(body, markDirty), emoji: (at) => R.rich.emoji(at, body, markDirty), img: () => R.rich.picture(body, markDirty), sig: (at) => sigMenu(at) };
+  Object.keys(insert).forEach((k) => keep(`[data-${k}]`, insert[k]));
+  keep('[data-more]', (at) => {
+    // On a narrow screen the buttons that gave way are listed here.
+    const gone = [['link', 'Insert link', 'link'], ['emoji', 'Emoji', 'smile'], ['img', 'Insert picture', 'image'], ['sig', 'Signature', 'pen']].filter(([k]) => !el.querySelector(`[data-${k}]`).offsetParent);
+    openMenu(at, [...gone.map(([k, label, icon]) => ({ label, icon, run: () => setTimeout(() => insert[k](at), 0) })), gone.length ? { sep: 1 } : null,
+      R.templateMenu ? { label: 'Templates…', icon: 'file', run: () => setTimeout(() => R.templateMenu(at), 0) } : null,
+      { label: 'Check spelling', check: body.spellcheck, run: () => { body.spellcheck = !body.spellcheck; body.blur(); body.focus(); } }], { up: true });
+  });
+  el.querySelector('[data-attach]').onclick = (e) => openMenu(e.currentTarget, [{ label: 'From this device…', icon: 'upload', run: attachUpload }, { label: 'From Shelf…', icon: 'shelf', run: () => R.X.shelfPicker((files) => { files.forEach((f) => { if (!CS.d.attachments.some((x) => x.kind === 'shelf' && x.id === f.id)) CS.d.attachments.push({ kind: 'shelf', id: f.id, name: f.name, mime: f.mime, size: f.size }); }); paintAtts(); markDirty(); }) }], { up: true });
   el.querySelector('.cs-atts').onclick = (e) => { const b = e.target.closest('[data-rmatt]'); if (b) { CS.d.attachments.splice(+b.dataset.rmatt, 1); paintAtts(); markDirty(); } };
   el.querySelector('[data-send]').onclick = () => send();
   syncSend();
@@ -261,10 +287,28 @@ function wire() {
     if (e.key === 'Escape' && !AC && !R.menu.el) { e.preventDefault(); e.stopPropagation(); closeSheet(); }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
     if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && document.activeElement === body) { e.preventDefault(); R.rich.link(body, markDirty); }
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && document.activeElement === body) {
+      const k = e.shiftKey ? { Digit7: 'insertOrderedList', Digit8: 'insertUnorderedList', Digit9: 'quote' }[e.code] : { BracketLeft: 'outdent', BracketRight: 'indent', Backslash: 'clear' }[e.code];
+      if (k) { e.preventDefault(); e.stopPropagation(); R.rich.press(rt, body, k, markDirty); }
+    }
   });
   // Drop files to attach
   el.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.types || [])].includes('Files')) e.preventDefault(); });
   el.addEventListener('drop', (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
+}
+function sigMenu(at) {
+  const body = CS.el.querySelector('.cs-body'), mine = body.querySelector(':scope > .sig');
+  const list = S.accounts.filter((a) => a.status === 'active' && signatureOf(a));
+  const holderOf = (html) => { const t = document.createElement('div'); t.innerHTML = html; return t.textContent.trim(); };
+  const put = (a) => {
+    const old = body.querySelector(':scope > .sig'), next = a ? signatureOf(a) : '', quote = body.querySelector(':scope > .q-prev');
+    if (old) old.outerHTML = next; else if (next) { if (quote) quote.insertAdjacentHTML('beforebegin', next); else body.insertAdjacentHTML('beforeend', next); }
+    R.rich.loadFaces(body); markDirty();
+  };
+  openMenu(at, [{ head: 'Signature' },
+    ...list.map((a) => ({ label: R.accFull(a), prov: a.provider, check: !!mine && mine.textContent.trim() === holderOf(signatureOf(a)), run: () => put(a) })),
+    { label: 'No signature', check: !mine, run: () => put(null) }, { sep: 1 },
+    { label: list.length ? 'Edit signatures' : 'Create a signature', icon: 'pen', run: () => { const min = CS && CS.el.querySelector('[data-cs="min"]'); if (min && !CS.el.classList.contains('min')) min.click(); R.openSettings('accounts'); } }], { up: true, cls: 'acct-names' });
 }
 async function attachUpload() { const files = await R.pickFile('', true); addFiles(files); }
 function addFiles(files) {
@@ -342,6 +386,7 @@ function validate() {
   if (!all.length) { showErr('Add at least one recipient.'); CS.el.querySelector('#cs-to').focus(); return false; }
   const bad = all.filter((x) => !EMAIL_RE.test(x.email));
   if (bad.length) { showErr(`Check ${bad.map((x) => x.email).join(', ')}. ${bad.length > 1 ? 'They don’t look' : 'It doesn’t look'} like an email address.`); return false; }
+  const why = blocker(); if (why) { showErr(why + '.'); return false; }
   showErr(''); return true;
 }
 async function send() {

@@ -175,7 +175,7 @@ function templateMenu(at) {
   const el = sheet(); if (!el) return;
   openMenu(at, [{ head: 'Insert a template' }, ...(templates().length ? templates().map((t) => ({ label: t.name, icon: 'file', run: () => insertTemplate(t) })) : [{ label: 'No templates yet', disabled: true }]), { sep: 1 },
     { label: 'Save this message as a template…', icon: 'plus', run: () => { const c = el.querySelector('.cs-body').cloneNode(true); c.querySelectorAll('.sig').forEach((x) => x.remove()); const html = R.rich.clean(c.innerHTML); if (!html) return toast('Write something first'); editTemplate({ html, subject: el.querySelector('#cs-subj').value, name: '' }); } },
-    { label: 'Manage templates', icon: 'sliders', run: () => { const min = el.querySelector('[data-cs="min"]'); if (min && !el.classList.contains('min')) min.click(); R.openSettings('writing'); } }], { keepFocus: true });
+    { label: 'Manage templates', icon: 'sliders', run: () => { const min = el.querySelector('[data-cs="min"]'); if (min && !el.classList.contains('min')) min.click(); R.openSettings('writing'); } }], { keepFocus: true, up: true });
 }
 
 // ---------- AI: only when you switch it on, and only when you press the button ----------
@@ -186,6 +186,7 @@ const noKey = () => !!(S.config && S.config.ai === false);
 const WHY = 'Letter’s AI isn’t set up yet: the server secret ANTHROPIC_API_KEY is missing.';
 // The AI buttons exist only while their switch is on (Settings → AI access → AI inside Letter).
 R.aiButton = () => (aiOn('summarize') ? `<button class="chip ai-btn" data-x="ai-sum" ${noKey() ? `disabled title="${WHY}"` : ''}>${ic('sparkle', 'xs')}Summarize${noKey() ? ' (not set up)' : ''}</button>` : '');
+R.templateMenu = templateMenu;
 R.aiCompose = () => (aiOn('write') ? `<button type="button" class="icon-btn sm" data-x="ai-compose" aria-haspopup="menu" aria-label="Write with AI" ${noKey() ? `disabled title="${WHY}"` : 'data-tip="Write with AI"'}>${ic('sparkle', 'sm')}</button>` : '');
 R.aiSummary = (key) => { const s = SUMS.get(key); return s ? `<div class="ai-sum" role="status"><div class="ai-sum-h">${ic('sparkle', 'sm')}<b>Summary</b><span class="sp"></span><button class="icon-btn sm" data-x="ai-sum-x" data-k="${esc(key)}" aria-label="Hide summary">${ic('x', 'xs')}</button></div><div class="ai-sum-b">${s.busy ? '<span class="spin sm"></span> Reading the conversation…' : esc(s.text)}</div></div>` : ''; };
 const paintSum = (key) => { const box = $('#content .rd-ai'); if (box && R.MAIL.open && R.MAIL.open.key === key) box.innerHTML = R.aiSummary(key); };
