@@ -357,7 +357,7 @@ function toolbar() { R.renderToolbar(title(), '', { q: MAIL.q, sub: scopeSub(), 
 function toolsHtml() {
   const f = (v, l) => `<button class="${MAIL.filter === v ? 'on' : ''}" data-m="chip-filter" data-v="${v}" aria-pressed="${MAIL.filter === v}">${l}</button>`;
   const cur = acctOf(MAIL.account);
-  const scope = S.accounts.length > 1 ? `<button class="scope ${cur ? 'one' : ''}" data-m="acct-menu" aria-haspopup="menu" title="Choose which accounts to show">${cur ? R.accAv(cur) + `<span>${esc(R.accName(cur))}</span>` : `<span class="stack">${S.accounts.slice(0, 3).map((a) => R.accAv(a)).join('')}</span><span>All accounts</span>`}${ic('chevD', 'xs')}</button>` : '';
+  const scope = S.accounts.length > 1 ? `<button class="scope ${cur ? 'one' : ''}" data-m="acct-menu" aria-haspopup="menu" title="Choose which accounts to show">${cur ? R.provLogo(cur.provider) + `<span title="${esc(cur.email)}">${esc(R.accFull(cur))}</span>` : `<span class="stack">${S.accounts.slice(0, 3).map((a) => R.accAv(a)).join('')}</span><span>All accounts</span>`}${ic('chevD', 'xs')}</button>` : '';
   return `<div class="seg" role="group" aria-label="Show">${f('all', 'All') + f('unread', 'Unread') + f('starred', 'Starred')}</div><span class="sp"></span>${scope}<button class="icon-btn tb-sync ${S.syncing ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" data-tip="Check for new mail">${ic('refresh', 'sm')}</button>`;
 }
 function paintTools(hide) {
@@ -397,7 +397,7 @@ async function searchRemote() {
 }
 function banners() {
   const show = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && (a.status !== 'active' || R.isStale(a)));
-  return show.map((a) => `<div class="note warn" role="status"><span class="n-ic">${ic('warn', 'sm')}</span><span class="t"><b>${esc(R.accName(a))}</b> · ${esc(R.acctProblem(a))}</span>${a.status === 'reauth' ? `<button class="btn sm primary" data-m="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="link" data-m="sync-one" data-id="${a.id}">Sync now</button>`}</div>`).join('');
+  return show.map((a) => `<div class="note warn" role="status"><span class="n-ic">${ic('warn', 'sm')}</span><span class="t"><b>${esc(R.accFull(a))}</b> · ${esc(R.acctProblem(a))}</span>${a.status === 'reauth' ? `<button class="btn sm primary" data-m="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="link" data-m="sync-one" data-id="${a.id}">Sync now</button>`}</div>`).join('');
 }
 const HUES = ['#5b8def', '#e0705a', '#4db3a6', '#d9a441', '#9b7fe0', '#d9739a', '#74ad62', '#5aaed6'];
 // A company logo and checkmark appear only for mail that passed the sender check (DMARC). Without a message (contacts),
@@ -446,6 +446,8 @@ function brandOf(email, msg, name) {
   // refuse forgeries and has its own logo. Mail already flagged as suspicious is trusted only for known companies.
   const strict = d.dmarc === 'reject' || d.dmarc === 'quarantine';
   const verified = !!shop || !!d.official || (!(msg && (msg.risk || msg.folder === 'spam')) && (art.logo_source === 'bimi' || (strict && !!art.logo)));
+  // PlayStation's mark as Joey supplied it, cropped for the circle.
+  if (org === 'playstation.com') return { logo: 'assets/playstation.png', bimi: true, verified, domain: d.domain };
   return { logo: art.logo || '', bimi: art.logo_source === 'bimi', verified, domain: d.domain };
 }
 R.brandOf = brandOf;
@@ -659,7 +661,7 @@ function paintReader() {
     <header class="rd-head"><div class="rd-col">
       ${paneOn() ? '' : `<button class="icon-btn rd-back" data-m="close" aria-label="Back to the list" data-tip="Back">${ic('chevL')}</button>`}
       <div class="rd-title"><h2>${esc(subj)}</h2>
-        <div class="rd-meta"><span class="chip acct" title="${esc(a.email)}"><i style="--c:${a.color}"></i>${esc(R.accName(a))}</span>${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${labels.map((l) => `<span class="chip lab"><i style="--c:${l.color || a.color}"></i>${esc(l.name)}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Remove label ${esc(l.name)}" title="Remove label">${ic('x', 'xs')}</button></span>`).join('')}</div>
+        <div class="rd-meta"><span class="chip acct" title="${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span></span>${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${labels.map((l) => `<span class="chip lab"><i style="--c:${l.color || a.color}"></i>${esc(l.name)}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Remove label ${esc(l.name)}" title="Remove label">${ic('x', 'xs')}</button></span>`).join('')}</div>
       </div>
       <div class="rd-acts">${barInner(o, folder)}</div>
     </div></header>
@@ -1100,7 +1102,7 @@ async function onClick(e) {
     if (act === 'move') return moveMenu(b, idsOf(k || (MAIL.open && MAIL.open.key)));
     if (act === 'unlabel') return setLabel(idsOf(MAIL.open.key), b.dataset.name, false);
     if (act === 'chip-filter') { MAIL.filter = b.dataset.v; MAIL.threads = threadsOf(MAIL.list); MAIL.sel = 0; return paint(true); }
-    if (act === 'acct-menu') return openMenu(b, [{ head: 'Show mail from' }, { label: 'All accounts', icon: 'inbox', sub: `${S.accounts.length} accounts`, check: !MAIL.account, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: null, label: null, q: MAIL.q }) }, { sep: 1 }, ...S.accounts.map((a) => ({ label: R.accName(a), sub: a.label ? a.email : provName(a.provider), acc: { color: a.color, initial: R.accInitial(a) }, check: MAIL.account === a.id, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: a.id, label: null, q: MAIL.q }) })), { sep: 1 }, { label: 'Add account', icon: 'plus', run: () => R.addAccountDialog() }]);
+    if (act === 'acct-menu') return openMenu(b, [{ head: 'Show mail from' }, { label: 'All accounts', icon: 'inbox', sub: `${S.accounts.length} accounts`, check: !MAIL.account, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: null, label: null, q: MAIL.q }) }, { sep: 1 }, ...S.accounts.map((a) => ({ label: R.accFull(a), prov: a.provider, check: MAIL.account === a.id, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: a.id, label: null, q: MAIL.q }) })), { sep: 1 }, { label: 'Add account', icon: 'plus', run: () => R.addAccountDialog() }], { cls: 'acct-names' });
     if (act === 'chip-acct') return R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: b.dataset.id || null, label: null, q: MAIL.q });
     if (act === 'archive' || act === 'trash' || act === 'inbox' || act === 'spam') return modify(idsOf(k || (MAIL.open && MAIL.open.key)), { move: act });
     if (act === 'star') { const t = threadByKey(k) || {}; const on = MAIL.open && MAIL.open.key === k && MAIL.open.msgs ? MAIL.open.msgs.some((m) => m.is_starred) : t.starred; const ids = idsOf(k); return modify(on ? ids : ids.slice(-1), { starred: !on }); }

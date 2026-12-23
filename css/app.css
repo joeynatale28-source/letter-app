@@ -699,7 +699,10 @@ html, body { overflow: hidden; } .mx-read, .rd-col, .bn { min-width: 0; } .bn .e
 .mx-head .sp { flex: 1; }
 .mx-head .scope.one { box-shadow: inset 0 0 0 1px var(--ink3); }
 .mx-head .scope { min-width: 0; }
-.mx-head .scope > span:not(.stack) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
+.mx-head .scope > span:not(.stack) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; min-width: 0; }
+/* One account chosen: its full name gets its own line when the toolbar is too narrow for it. */
+.mx-head:has(.scope.one) { flex-wrap: wrap; }
+.mx-head .scope.one { flex: none; max-width: 100%; }
 .r-l1, .r-l2 { height: 20px; }
 .r-who { display: flex; align-items: center; gap: 5px; }
 .r-who .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1012,3 +1015,8 @@ textarea.inp { height: auto; }
 /* pictures are plain circles: no ring, outline or border on any of them */
 .av, .av.pav, .av.logo, .av.pav.logo, .av.pic { box-shadow: none; border: 0; }
 .av.pav.logo img[src^="assets/muse"] { padding: 0; object-fit: cover; }
+
+.chip.acct { gap: 6px; max-width: 100%; }
+.chip.acct svg, .chip.acct img, .mx-head .scope.one > svg, .cs-from > svg { width: 14px; height: 14px; flex: none; }
+.chip.acct span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu.acct-names { max-width: calc(100vw - 16px) !important; width: max-content; }

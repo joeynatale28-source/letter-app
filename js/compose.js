@@ -108,7 +108,7 @@ function build(d, opts) {
 function placeCaretStart(elm) { try { const r = document.createRange(); r.setStart(elm, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {} }
 function paintFrom() {
   const a = S.accounts.find((x) => x.id === CS.d.account_id);
-  CS.el.querySelector('[data-from]').innerHTML = a ? `${R.accAv(a)}<span>${esc(a.display_name || S.me.name)}</span><span class="em">${esc(a.email)}</span>${ic('chevD', 'xs')}` : '<span class="em">Connect an account to send</span>';
+  CS.el.querySelector('[data-from]').innerHTML = a ? `${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span>${ic('chevD', 'xs')}` : '<span class="em">Connect an account to send</span>';
 }
 function paintList(k) {
   const box = CS.el.querySelector(`[data-list="${k}"]`), inp = box.querySelector('input');
@@ -206,7 +206,7 @@ function wire() {
   const el = CS.el, d = CS.d, body = el.querySelector('.cs-body');
   el.querySelector('[data-from]').onclick = (e) => {
     const accts = S.accounts.filter((a) => a.status === 'active');
-    openMenu(e.currentTarget, [{ head: 'Send from' }, ...accts.map((a) => ({ label: a.display_name || S.me.name, sub: a.email, acc: { color: a.color, initial: R.accInitial(a) }, check: a.id === CS.d.account_id, run: () => { CS.d.account_id = a.id; paintFrom(); markDirty(); } }))], { left: true });
+    openMenu(e.currentTarget, [{ head: 'Send from' }, ...accts.map((a) => ({ label: R.accFull(a), prov: a.provider, check: a.id === CS.d.account_id, run: () => { CS.d.account_id = a.id; paintFrom(); markDirty(); } }))], { left: true, cls: 'acct-names' });
   };
   ['to', 'cc', 'bcc'].forEach((n) => {
     const k = n + '_addrs', inp = el.querySelector('#cs-' + n);

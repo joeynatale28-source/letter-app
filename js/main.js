@@ -114,7 +114,7 @@ function openPop(qi, setQ) {
   const has = qi.value.trim();
   const chips = [['From', 'from:'], ['To', 'to:'], ['Subject', 'subject:'], ['Has attachment', 'has:attachment'], ['Unread', 'is:unread'], ['Starred', 'is:starred'], ['Past 7 days', 'newer_than:7d'], ['Past 30 days', 'newer_than:30d']];
   const rec = recents().filter((x) => x !== has);
-  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accName(a))}</span></button>`).join('') : '';
+  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span></button>`).join('') : '';
   if (!POP) { POP = document.createElement('div'); POP.className = 'spop'; POP.setAttribute('role', 'listbox'); POP.setAttribute('aria-label', 'Search suggestions'); document.body.appendChild(POP); }
   POP.innerHTML = `${rec.length ? `<div class="mh">Recent</div>${rec.map((x) => `<button class="sp-rec" data-pi data-set="${esc(x)}">${ic('clock', 'sm')}<span>${esc(x)}</span></button>`).join('')}` : ''}
     <div class="mh">Filters</div><div class="sp-chips">${chips.map(([l, v]) => `<button data-pi data-add="${v}">${l}</button>`).join('')}</div>
@@ -167,6 +167,8 @@ let labelsAll = false;
 const FOLDERS = R.FOLDERS;
 R.accInitial = (a) => (String(a.label || a.display_name || a.email || '?').replace(/[^\p{L}\p{N}]/gu, '')[0] || '?').toUpperCase();
 R.accName = (a) => a.label && a.label !== S.me.name ? a.label : a.email;
+// How an account is named wherever mail is tied to it: its provider and full address.
+R.accFull = (a) => `${a.provider === 'gmail' ? 'Gmail' : 'Outlook'} (${a.email})`;
 R.accAv = (a, cls = '') => `<i class="acc-av ${cls}" style="--c:${a.color}" aria-hidden="true">${esc(R.accInitial(a))}</i>`;
 const num = (n) => (n > 999 ? '999+' : String(n));
 // The sidebar is Daylight's, element for element (css/sidebar.css is copied from its stylesheet); only what's inside differs.
