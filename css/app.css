@@ -1059,3 +1059,29 @@ textarea.inp { height: auto; }
 /* Selection marks sit dead centre: flex centring stays centred even where a tick is larger than its box. */
 .r-av .r-chk, .r-chk .bx, .mx-bulk .chk { display: flex; align-items: center; justify-content: center; padding: 0; line-height: 0; }
 .r-chk .bx .svg, .mx-bulk .chk .svg { display: block; flex: none; margin: 0; }
+
+/* ---------- List rows: checkbox and star always in view; hover actions sit over the time, never the subject ---------- */
+.row { grid-template-columns: 18px 40px minmax(0, 1fr) !important; gap: 10px; padding-left: 10px; }
+.row .r-av, .row .r-main { grid-row: 1; }
+.row .r-av { grid-column: 2; }
+.row .r-main { grid-column: 3; }
+.row .r-av .r-chk, .row .r-av:hover .r-chk, .mx.picking .row .r-av:hover .r-chk, .row.picked .r-av .r-chk, .row.picked .r-av:hover .r-chk { position: absolute; inset: auto; left: -28px; top: 50%; width: 18px; height: 18px; margin-top: -9px; padding: 0; opacity: 1; background: transparent; box-shadow: none; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+.row .r-chk .bx, .row.picked .r-chk .bx { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--line3); color: transparent; display: flex; align-items: center; justify-content: center; line-height: 0; }
+.row .r-chk:hover .bx { border-color: var(--ink2); }
+.row.picked .r-chk .bx { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.row.picked .r-chk .bx .svg { width: 14px; height: 14px; stroke-width: 3; }
+.row .udot { left: 3px; }
+.row.sk-row .r-av { grid-column: 2; }
+.row .r-star { pointer-events: auto; flex: none; width: 18px; height: 18px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; color: var(--ink3); opacity: .6; cursor: pointer; position: relative; z-index: 2; }
+.row .r-star:hover { opacity: 1; }
+.row .r-star.on { color: #e6b341; opacity: 1; }
+.row > .r-acts, .row .r-acts { top: 6px; bottom: auto; right: 34px; }
+.row .r-acts .icon-btn { width: 26px; height: 24px; }
+.row:hover .r-l3, .row:focus-within .r-l3 { padding-right: 0; }
+.row:hover .r-time, .row:hover .r-prov, .row:focus-within .r-time, .row:focus-within .r-prov { visibility: hidden; }
+mark { background: color-mix(in srgb, var(--accent) 32%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.note.srch small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--ink3); }
+.mx-more { display: flex; justify-content: center; padding: 12px; }
+.mx-empty { place-items: start center; padding: 56px 24px 24px; }
+.es { min-height: 0; }
+.row:hover .r-icons, .row:focus-within .r-icons { visibility: hidden; }

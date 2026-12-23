@@ -42,7 +42,7 @@ function fit(img, bimi) {
     const q = Math.max(2, Math.round(tw * 0.03));
     const rim = [0.2, 0.35, 0.5, 0.65, 0.8].flatMap((t) => [px(Math.round(x + tw * t), y + q), px(Math.round(x + tw * t), y + th - q), px(x + q, Math.round(y + th * t)), px(x + tw - q, Math.round(y + th * t))]);
     const flat = rim.filter((p) => Math.abs(p[0] - c[0]) + Math.abs(p[1] - c[1]) + Math.abs(p[2] - c[2]) < 9).length >= 14;
-    const fill = S / Math.min(tw, th), z = flat ? Math.min(fill, (S * 0.45) / far) : fill;
+    const fill = S / Math.min(tw, th), z = flat ? Math.min(fill, (S * 0.4) / far) : fill;
     o.fillStyle = rgb(c); o.fillRect(0, 0, S, S);
     o.drawImage(src, x, y, tw, th, S / 2 - (tw * z) / 2, S / 2 - (th * z) / 2, tw * z, th * z);
     return out.toDataURL();

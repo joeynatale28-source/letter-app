@@ -314,3 +314,22 @@ body.reduce-motion .create-main:active { transform: none !important; }
 #sidebar .cal-row.acct .em-user, #sidebar .cal-row.acct .em-host { display: block; overflow: hidden; text-overflow: ellipsis; }
 #sidebar .cal-row.acct .em-host { font-size: 12px; color: var(--muted); }
 #sidebar:not(.rail) .side-label { padding-top: 14px; padding-bottom: 4px; }
+
+/* Addresses are shown whole: the name on one line, @domain under it, wrapping rather than cut off. */
+#sidebar:not(.rail) .cal-row.acct { height: auto !important; min-height: 46px !important; }
+#sidebar:not(.rail) .cal-row.acct .em-user, #sidebar:not(.rail) .cal-row.acct .em-host { overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+#sidebar:not(.rail) .cal-row.acct .cal-name { white-space: normal !important; overflow: visible !important; }
+/* Collapsed to icons: unread badges, and a coloured initial that tells two accounts of one provider apart. */
+#sidebar .rail-badge, #sidebar .rail-mark { display: none; }
+#sidebar.rail .side-row, #sidebar.rail .cal-row, #sidebar.rail .cal-check { position: relative; overflow: visible; }
+#sidebar.rail .rail-badge { display: block; position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 9.5px/15px inherit; font-family: inherit; text-align: center; z-index: 2; }
+#sidebar.rail .cal-check .rail-badge { top: -9px; right: -12px; }
+#sidebar.rail .rail-mark { display: block; position: absolute; right: -8px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--c); color: #fff; font: 700 8.5px/14px inherit; font-family: inherit; font-style: normal; text-align: center; box-shadow: 0 0 0 1.5px var(--bg-sidebar); }
+@media (min-width: 640px) and (max-width: 899px) {
+  #sidebar .rail-badge { display: block; position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; }
+  #sidebar .rail-mark { display: block; position: absolute; right: -8px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--c); color: #fff; font-size: 8.5px; font-weight: 700; font-style: normal; line-height: 14px; text-align: center; }
+  #sidebar .side-row, #sidebar .cal-row, #sidebar .cal-check { position: relative; overflow: visible; }
+}
+.rail-tip { position: fixed; z-index: 2000; max-width: 280px; padding: 6px 10px; border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line2); font-size: 12.5px; font-weight: 500; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sidebar.rail .cal-list { gap: 8px; }
+#sidebar.rail .cal-row.acct { height: 40px !important; min-height: 40px !important; flex: none; }

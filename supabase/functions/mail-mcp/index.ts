@@ -68,7 +68,7 @@ function conversations(rows: any[]) {
 // behind, and the conversation seemed to come back.
 async function wholeConversations(uid: string, rows: any[]) {
   const folders = [...new Set(rows.map((r) => r.folder))]
-  const { data } = await db.from('mail_messages').select('id,folder,is_read,is_starred,labels,account_id,snoozed_until,thread_key,subject,from_email,category').eq('user_id', uid).in('folder', folders).order('received_at', { ascending: false }).limit(1000)
+  const { data } = await db.from('mail_messages').select('id,folder,is_read,is_starred,labels,account_id,snoozed_until,thread_key,subject,from_email,category').eq('user_id', uid).eq('older', false).in('folder', folders).order('received_at', { ascending: false }).limit(1000)
   const wanted = new Set(rows.map((r) => r.id)), out = new Map<string, any>(rows.map((r) => [r.id, r]))
   const byId = new Map((data || []).map((m: any) => [m.id, m]))
   for (const folder of folders) for (const t of conversations((data || []).filter((m: any) => m.folder === folder))) {
@@ -129,7 +129,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     case 'list_accounts': return A.map((x) => ({ id: x.id, provider: x.provider, email: x.email, label: x.label, status: x.status }))
     case 'list_threads': {
       const lim = Math.min(Math.max(Number(a.limit) || 25, 1), 100), f = a.folder || 'inbox', now = new Date().toISOString()
-      let q = db.from('mail_messages').select(LIST).eq('user_id', uid).order('received_at', { ascending: false }).limit(1000)
+      let q = db.from('mail_messages').select(LIST).eq('user_id', uid).eq('older', false).order('received_at', { ascending: false }).limit(1000)
       if (f === 'starred') q = q.eq('is_starred', true).neq('folder', 'trash').neq('folder', 'spam')
       else if (f === 'snoozed') q = q.gt('snoozed_until', now)
       else { q = q.eq('folder', f); if (f === 'inbox') q = q.or(`snoozed_until.is.null,snoozed_until.lt.${now}`) }
@@ -175,7 +175,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     }
     case 'triage_summary': {
       const now = new Date().toISOString()
-      const { data } = await db.from('mail_messages').select(LIST).eq('user_id', uid).eq('folder', 'inbox').or(`snoozed_until.is.null,snoozed_until.lt.${now}`).order('received_at', { ascending: false }).limit(1000)
+      const { data } = await db.from('mail_messages').select(LIST).eq('user_id', uid).eq('older', false).eq('folder', 'inbox').or(`snoozed_until.is.null,snoozed_until.lt.${now}`).order('received_at', { ascending: false }).limit(1000)
       const own = new Set(A.map((x) => x.email.toLowerCase()))
       const rows = data || []
       const person = (m: any) => (m.category || 'primary') === 'primary' && !/^(no-?reply|notifications?|news|info|hello|team|support|billing|alerts?)[@+.]/i.test(m.from_email)

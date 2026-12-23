@@ -91,7 +91,8 @@ function renderToolbar(title, actions = '', opts = {}) {
   let t = 0;
   const onQ = opts.onSearch || ((v) => R.search && R.search(v));
   const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : 240); };
-  qi.oninput = () => { setQ(qi.value); if (opts.popup) openPop(qi, setQ); };
+  qi.oninput = () => { setQ(qi.value); if (opts.popup && qi.value) openPop(qi, setQ); else closePop(); };
+  qi.addEventListener('search', () => { if (!qi.value) { setQ('', true); closePop(); } });
   if (opts.popup) { qi.onfocus = () => openPop(qi, setQ); qi.onclick = () => openPop(qi, setQ); qi.onblur = () => setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }
   qi.onkeydown = (e) => {
     const its = POP ? [...POP.querySelectorAll('[data-pi]')] : [], cur = its.findIndex((x) => x.classList.contains('kb'));
@@ -101,7 +102,8 @@ function renderToolbar(title, actions = '', opts = {}) {
     if (e.key === 'Escape') { e.stopPropagation(); if (POP) return closePop(); if (qi.value) { qi.value = ''; setQ('', true); } else qi.blur(); }
     if (e.key === 'ArrowDown') { e.preventDefault(); qi.blur(); R.MAIL && (R.MAIL.kb = true); }
   };
-  qx.onclick = (e) => { e.preventDefault(); qi.value = ''; setQ('', true); qi.focus(); };
+  // Clearing shows the real list at once, and leaves the filter popup shut.
+  qx.onclick = (e) => { e.preventDefault(); qi.value = ''; setQ('', true); clearTimeout(t); onQ(''); closePop(); qi.blur(); };
   if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
 }
 // ---------- Search popup: recent searches, one-tap filters, operator hints ----------
@@ -133,6 +135,18 @@ function openPop(qi, setQ) {
 R.closeSearchPop = closePop;
 addEventListener('resize', closePop);
 R.renderToolbar = renderToolbar;
+// Collapsed to icons, the sidebar names each one in a tooltip beside it (the browser's own is slow and easy to miss).
+let TIP = null;
+function hideTip() { if (TIP) { TIP.remove(); TIP = null; } }
+function showTip(el) {
+  if (!el || !(railOn() || tabletRail.matches)) return;
+  const label = el.getAttribute('title') || el.dataset.tipr; if (!label) return;
+  el.dataset.tipr = label; el.removeAttribute('title'); hideTip();
+  TIP = document.createElement('div'); TIP.className = 'rail-tip'; TIP.setAttribute('role', 'tooltip'); TIP.textContent = label;
+  document.body.appendChild(TIP);
+  const b = el.getBoundingClientRect(); TIP.style.left = b.right + 10 + 'px'; TIP.style.top = Math.max(6, b.top + b.height / 2 - TIP.offsetHeight / 2) + 'px';
+}
+for (const [ev, fn] of [['mouseover', (e) => showTip(e.target.closest('button'))], ['focusin', (e) => showTip(e.target.closest('button'))], ['mouseout', hideTip], ['focusout', hideTip], ['click', hideTip]]) $('#sidebar').addEventListener(ev, fn);
 $('#toolbar').addEventListener('click', (e) => {
   if (!e.target.closest('button, a') || e.target.closest('[data-act], [data-go], [data-back], .search')) return;
   const c = $('#content'); if (typeof c.onclick === 'function') c.onclick(e);
@@ -181,7 +195,7 @@ const DL_ICONS = {
 };
 const dlIcon = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DL_ICONS[name]}</svg>`;
 const rowIcon = (name) => ic(name).replace('<svg class="', '<svg width="18" height="18" class="ic ');
-const sideCount = (n, what) => `<span class="rail-hide side-num" aria-label="${n} ${what}">${num(n)}</span>`;
+const sideCount = (n, what) => `<span class="rail-hide side-num" aria-label="${n} ${what}">${num(n)}</span><b class="rail-badge" aria-hidden="true">${n > 99 ? '99+' : n}</b>`;
 let sideHtml = '';
 const tabletRail = matchMedia('(min-width: 640px) and (max-width: 899px)');   // the width where the sidebar is only its icons
 tabletRail.addEventListener('change', () => { closeMenu(); if (S.me && $('#sidebar').firstElementChild) renderSide(); });
@@ -193,7 +207,8 @@ function renderSide() {
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
   const showCount = S.cfg.unreadCount !== 'hide';
-  const WHAT = { inbox: 'unread', starred: 'starred', snoozed: 'snoozed', drafts: 'drafts', spam: 'unread', trash: 'unread' };
+  // One rule for counts: unread mail, on Inbox, Trash and each account. Nothing else carries a number.
+  const WHAT = { inbox: 'unread', trash: 'unread' };
   const sideRow = (attrs, icon, label, on, extra = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
@@ -211,7 +226,7 @@ function renderSide() {
     const on = M.account === a.id;
     const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
     const tip = `${a.email}${warn ? ' · ' + R.acctProblem(a) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}`;
-    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a.provider)}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">${a.provider === 'gmail' ? 'Gmail' : 'Outlook Mail'}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : n && showCount ? `<span class="row-end side-num">${num(n)}</span>` : ''}</button>`;
+    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a.provider)}<i class="rail-mark" style="--c:${esc(a.color || '#8a8a8a')}">${esc(R.accInitial(a))}</i>${n && showCount ? `<b class="rail-badge">${n > 99 ? '99+' : n}</b>` : ''}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">@${esc(a.email.split('@')[1] || '')}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}${showCount ? `<span class="row-end side-num rail-hide">${num(n)}</span>` : ''}</button>`;
   };
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
@@ -224,7 +239,7 @@ function renderSide() {
     + (byName.length > 6 ? `<button class="cal-row" data-act="labels-more"><span class="cal-check row-prov">${dlIcon(labelsAll ? 'chevU' : 'chevD', 16)}</span><span class="cal-name off">${labelsAll ? 'Show fewer' : `Show ${byName.length - 6} more`}</span></button>` : '');
   const mark = '<span class="logo-tile"><img class="daylight-mark daylight-mark-light" src="assets/letter-light.svg" alt="" width="38" height="38"><img class="daylight-mark daylight-mark-dark" src="assets/letter-dark.svg" alt="" width="38" height="38"></span>';
   const create = rail
-    ? `<button class="sidebar-add-rail" data-act="compose" title="Compose (c)" aria-label="Compose">${dlIcon('plus', 20)}</button>`
+    ? `<button class="sidebar-add-rail" data-act="compose" title="Compose (c)" aria-label="Compose">${ic('pencil')}</button>`
     : `<div class="create-pill"><button class="create-main" data-act="compose" title="Compose (c)" aria-label="Compose">${dlIcon('plus', 20)}<span class="create-label">Compose</span></button></div>`;
   const who = S.me.name || S.me.email || '';
   const initials = who.trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase()).slice(0, 2).join('') || '?';

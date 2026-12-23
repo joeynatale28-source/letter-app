@@ -11,7 +11,7 @@ const COLORS = [['#222222', 'Black'], ['#6b6b6b', 'Grey'], ['#1d6fd8', 'Blue'], 
 const btn = (k, label, inner) => `<button type="button" class="rt-b" data-rt="${k}" data-tip="${label}" aria-label="${label}">${inner}</button>`;
 const toolbar = () => `<div class="rt-bar" role="toolbar" aria-label="Formatting">
   ${btn('font', 'Font', '<span class="rt-t">Font</span>')}${btn('size', 'Text size', '<span class="rt-t"><small>A</small>A</span>')}<i class="rt-sep"></i>
-  ${btn('bold', 'Bold', ic('bold', 'sm'))}${btn('italic', 'Italic', ic('italic', 'sm'))}${btn('underline', 'Underline', '<span class="rt-t" style="text-decoration:underline">U</span>')}${btn('strikeThrough', 'Strikethrough', '<span class="rt-t" style="text-decoration:line-through">S</span>')}${btn('color', 'Text colour', '<span class="rt-t rt-color">A</span>')}<i class="rt-sep"></i>
+  ${btn('bold', 'Bold', ic('bold', 'sm'))}${btn('italic', 'Italic', ic('italic', 'sm'))}${btn('underline', 'Underline', '<span class="rt-t" style="text-decoration:underline">U</span>')}${btn('strikeThrough', 'Strikethrough', '<span class="rt-t" style="text-decoration:line-through">S</span>')}${btn('color', 'Text color', '<span class="rt-t rt-color">A</span>')}<i class="rt-sep"></i>
   ${btn('insertUnorderedList', 'Bulleted list', ic('ulist', 'sm'))}${btn('insertOrderedList', 'Numbered list', ic('olist', 'sm'))}${btn('align', 'Alignment', '<span class="rt-t">≡</span>')}<i class="rt-sep"></i>
   ${btn('link', 'Link', ic('link', 'sm'))}${btn('image', 'Picture from a web address', ic('image', 'sm'))}${btn('clear', 'Clear formatting', '<span class="rt-t">T<small>×</small></span>')}
 </div>`;

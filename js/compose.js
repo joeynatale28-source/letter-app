@@ -131,7 +131,7 @@ function paintAtts() {
 }
 function paintSched() {
   const box = CS.el.querySelector('.cs-sched-box');
-  box.innerHTML = CS.d.status === 'scheduled' && CS.d.send_at ? `<div class="cs-sched">${ic('clock', 'xs')}Scheduled for ${esc(new Date(CS.d.send_at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} <button type="button" data-unsched class="link" style="font-weight:600">Cancel</button></div>` : '';
+  box.innerHTML = CS.d.status === 'scheduled' && CS.d.send_at ? `<div class="cs-sched">${ic('clock', 'xs')}Scheduled for ${esc(R.dayTime(CS.d.send_at))} <button type="button" data-unsched class="link" style="font-weight:600">Cancel</button></div>` : '';
   const u = box.querySelector('[data-unsched]'); if (u) u.onclick = () => { CS.d.status = 'draft'; CS.d.send_at = null; paintSched(); saveNow(); toast('Schedule cancelled. It’s a draft again.'); };
   const lbl = CS.el.querySelector('[data-send] span'); if (lbl) lbl.textContent = CS.d.status === 'scheduled' ? 'Send now' : 'Send';
 }
@@ -293,13 +293,9 @@ async function discard() {
 
 // ---------- Schedule ----------
 function schedMenu(at) {
-  const d = (days, h) => { const x = new Date(); x.setDate(x.getDate() + days); x.setHours(h, 0, 0, 0); return x; };
-  const mon = (() => { const x = d(1, 8); while (x.getDay() !== 1) x.setDate(x.getDate() + 1); return x; })();
-  const later = new Date(Date.now() + 3 * 3600e3); later.setMinutes(0, 0, 0);
-  const fmt = (t) => t.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: t.getMinutes() ? '2-digit' : undefined });
-  const opt = (label, t) => ({ label, sub: fmt(t), icon: 'clock', run: () => schedule(t) });
   if (!R.P3) return openMenu(at, [{ head: 'Schedule send' }, { label: 'Needs the server update', icon: 'info', disabled: true }]);
-  openMenu(at, [{ head: 'Schedule send' }, opt('Later today', later), opt('Tomorrow morning', d(1, 8)), opt('Tomorrow afternoon', d(1, 13)), opt('Monday morning', mon), { sep: 1 }, { label: 'Pick a date and time…', icon: 'cal', run: pickSched }]);
+  const opt = ([label, t]) => ({ label, sub: R.dayTime(t), icon: 'clock', run: () => schedule(t) });
+  openMenu(at, [{ head: 'Schedule send' }, ...R.laterTimes().map(opt), { sep: 1 }, { label: 'Pick a date and time…', icon: 'cal', run: pickSched }]);
 }
 function pickSched() {
   const x = new Date(Date.now() + 864e5); x.setHours(8, 0, 0, 0);
@@ -312,7 +308,7 @@ async function schedule(t) {
   CS.d.status = 'scheduled'; CS.d.send_at = t.toISOString();
   const r = await saveNow();
   if (!r) { CS.d.status = 'draft'; return showErr('Letter couldn’t save the schedule. Check your connection and try again.'); }
-  const id = r.id, when = t.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const id = r.id, when = R.dayTime(t);
   CS.el.remove(); CS.scrim.remove(); CS = null;
   R.loadCounts && R.loadCounts().then(R.renderSide);
   toast(`Scheduled for ${when}`, { icon: 'clock', undo: async () => { try { await R.D.saveDraft({ id, status: 'draft', send_at: null }); toast('Schedule cancelled. It’s in Drafts.'); } catch (e) { fail(e, 'Couldn’t cancel the schedule'); } } });

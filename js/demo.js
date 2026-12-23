@@ -81,7 +81,7 @@ R.demoApi = async (path, b) => {
   if (b.action === 'sync') { await new Promise((r) => setTimeout(r, 600)); accounts.forEach((a) => { if (a.status === 'active') a.last_sync_at = a.last_sync_ok_at = nowIso(); }); return { ok: true, results: accounts.map(() => ({ ok: true })) }; }
   if (b.action === 'modify') { rows.forEach((m) => { if (!b.ids.includes(m.id)) return; if ('read' in b) m.is_read = b.read; if ('starred' in b) m.is_starred = b.starred; if (b.move) { m.folder = b.move; if (b.move !== 'spam') m.snoozed_until = null; } if (b.add_labels || b.remove_labels) m.labels = [...new Set([...m.labels.filter((l) => !(b.remove_labels || []).includes(l)), ...(b.add_labels || [])])]; }); return { done: b.ids, failed: [] }; }
   if (b.action === 'create_label') { const a = accounts.find((x) => x.id === b.account_id); const l = { id: 'l' + (labels.length + 1) + Date.now() % 1000, account_id: a.id, provider_id: a.provider === 'gmail' ? 'Label_' + Date.now() % 100000 : b.name, name: b.name, color: null, kind: 'user' }; labels.push(l); return l; }
-  if (b.action === 'search_remote') { await new Promise((r) => setTimeout(r, 900)); const pq = R.parseQuery(b.q); const add = OLDER.filter((m) => R.matchesQuery(m, pq, true) && !rows.includes(m)); rows.push(...add); return { found: add.length, results: accounts.map((a) => ({ account_id: a.id, found: add.filter((m) => m.account_id === a.id).length })) }; }
+  if (b.action === 'search_remote') { await new Promise((r) => setTimeout(r, 900)); const pq = R.parseQuery(b.q); const add = OLDER.filter((m) => R.matchesQuery(m, pq, true) && !rows.includes(m)); add.forEach((m) => { m.older = true; }); rows.push(...add); return { found: add.length, results: accounts.map((a) => ({ account_id: a.id, found: add.filter((m) => m.account_id === a.id).length })) }; }
   if (b.action === 'remove_account') { const i = accounts.findIndex((a) => a.id === b.account_id); accounts.splice(i, 1); return { removed: true }; }
   return {};
 };
@@ -95,7 +95,7 @@ R.D = Object.assign(R.D || {}, {
     await new Promise((r) => setTimeout(r, 300));
     const pq = v.q ? R.parseQuery(v.q) : null; const lab = v.label && labels.find((l) => l.id === v.label);
     const f = pq ? R.searchFolder(pq) : v.folder;
-    return rows.filter((m) => (!v.account || m.account_id === v.account) && (!lab || m.labels.includes(lab.provider_id)) && (!pq || R.matchesQuery(m, pq, true))
+    return rows.filter((m) => (!m.older || (pq && R.MAIL.remote && R.MAIL.remote.q === v.q)) && (!v.account || m.account_id === v.account) && (!lab || m.labels.includes(lab.provider_id)) && (!pq || R.matchesQuery(m, pq, true))
       && (f === 'inbox' ? visibleInbox(m) : f === 'starred' ? m.is_starred && m.folder !== 'trash' : f === 'snoozed' ? m.snoozed_until > nowIso() : f === 'all' ? m.folder !== 'trash' && m.folder !== 'spam' : f === 'any' ? true : m.folder === f))
       .sort((x, y) => (x.received_at < y.received_at ? 1 : -1)).map((m) => ({ ...m }));
   },
@@ -148,6 +148,8 @@ R.demoApi = async (path, b) => {
     return { ok: true, id: 'demo-' + m.id };
   }
   if (b.action === 'not_spam') { rows.forEach((m) => { if (b.ids.includes(m.id)) { m.folder = 'inbox'; m.risk = null; } }); return { done: b.ids, failed: [] }; }
+  if (b.action === 'delete_forever') { for (let i = rows.length - 1; i >= 0; i--) if (b.ids.includes(rows[i].id)) rows.splice(i, 1); return { deleted: b.ids.length, failed: 0 }; }
+  if (b.action === 'empty_trash') { let n = 0; for (let i = rows.length - 1; i >= 0; i--) if (rows[i].account_id === b.account_id && rows[i].folder === 'trash') { rows.splice(i, 1); n++; } return { deleted: n, more: false }; }
   if (b.action === 'block_sender') { const addr = String(b.address).toLowerCase(); const ids = rows.filter((m) => m.folder === 'inbox' && (addr.startsWith('@') ? m.from_email.endsWith(addr) : m.from_email === addr)); ids.forEach((m) => { m.folder = 'spam'; }); senders.unshift({ id: uid(), address: addr, kind: 'block', name: b.name || '', note: JSON.stringify({ undo: ids.map((m) => m.id) }), created_at: nowIso() }); return { ok: true, address: addr, moved: ids.length }; }
   if (b.action === 'unblock_sender') { const i = senders.findIndex((x) => x.address === b.address && x.kind === 'block'); let restored = 0; if (i >= 0) { try { const u = JSON.parse(senders[i].note || '{}').undo || []; rows.forEach((m) => { if (u.includes(m.id)) { m.folder = 'inbox'; restored++; } }); } catch (e) {} senders.splice(i, 1); } return { ok: true, restored }; }
   if (b.action === 'unsubscribe') {
@@ -172,8 +174,9 @@ const DOMAINS = [['northwind.example', '#1f4fa3', '✈', true], ['github.example
 const live = (m) => visibleInbox(m) && !m.is_read;
 Object.assign(R.D, {
   async p4() { return true; },
+  async p5() { return true; },
   async domains() { return DOMAINS; },
-  async countRows() { return rows.map((m) => ({ ...m })); },
+  async countRows() { return rows.filter((m) => !m.older).map((m) => ({ ...m })); },
   async draftAccounts() { return drafts.filter((d) => ['draft', 'scheduled', 'failed'].includes(d.status)).map((d) => d.account_id); },
   async counts() {
     return Object.fromEntries(accounts.map((a) => { const x = rows.filter((m) => m.account_id === a.id), n = (f) => x.filter(f).length, cat = (m) => (m.category === 'social' ? 'promotions' : m.category || 'primary');

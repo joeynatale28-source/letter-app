@@ -17,7 +17,7 @@ import { assistantSend } from './assistant.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
 const waitUntil = (p: Promise<unknown>) => { try { EdgeRuntime.waitUntil(p) } catch { /* local */ } }
-const ACCT_COLS = 'id,user_id,provider,email,status,sync_state,scopes'
+const ACCT_COLS = 'id,user_id,provider,email,status,sync_state,scopes,created_at'
 
 async function userOf(req: Request, db: ReturnType<typeof admin>) {
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim()
@@ -131,6 +131,7 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
             else if (b.move === 'inbox') { add.push('INBOX'); rem.push('SPAM') }
             else if (b.move === 'spam') { add.push('SPAM'); rem.push('INBOX') }
             patch.folder = b.move
+            if (b.move === 'inbox') patch.older = false   // brought back on purpose: it belongs in the Inbox
           }
           if (addL.length || remL.length) {
             add.push(...addL.filter((l) => /^Label_/.test(l))); rem.push(...remL.filter((l) => /^Label_/.test(l)))
@@ -156,6 +157,7 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
             }
             if (moved?.id) patch.provider_id = moved.id
             patch.folder = b.move
+            if (b.move === 'inbox') patch.older = false   // brought back on purpose: it belongs in the Inbox
           }
         }
         if (b.move === 'inbox' || b.move === 'archive' || b.move === 'trash') patch.snoozed_until = null
@@ -182,34 +184,104 @@ async function searchRemote(db: ReturnType<typeof admin>, uid: string, query: st
   await Promise.all((accts || []).map(async (a: any) => {
     try {
       const token = await accessToken(db, a as Account)
-      const rows = a.provider === 'gmail' ? await searchGmail(token, qtext) : await searchOutlook(db, a, token, qtext)
-      const now = new Date().toISOString()
-      if (rows.length) {
-        const { error } = await db.from('mail_messages').upsert(rows.map(({ category: _hint, ...r }: any) => ({ ...r, user_id: a.user_id, account_id: a.id, synced_at: now })), { onConflict: 'account_id,provider_id' })
+      // "Older" means before what the first sync copied: 60 days before the account was connected.
+      const since = new Date(Date.parse(a.created_at) - 60 * 864e5)
+      const rows = a.provider === 'gmail' ? await searchGmail(token, qtext, since) : await searchOutlook(db, a, token, qtext, since)
+      // Only messages Letter doesn't have yet are added, marked older so the mailboxes themselves stay current.
+      const have = new Set<string>()
+      for (let i = 0; i < rows.length; i += 100) {
+        const { data, error } = await db.from('mail_messages').select('provider_id').eq('account_id', a.id).in('provider_id', rows.slice(i, i + 100).map((r: any) => r.provider_id))
+        if (error) throw error
+        for (const r of data || []) have.add(r.provider_id)
+      }
+      const fresh = rows.filter((r: any) => !have.has(r.provider_id))
+      if (fresh.length) {
+        const now = new Date().toISOString()
+        const { error } = await db.from('mail_messages').upsert(fresh.map(({ category: _hint, ...r }: any) => ({ ...r, user_id: a.user_id, account_id: a.id, synced_at: now, older: true, triaged: true })), { onConflict: 'account_id,provider_id', ignoreDuplicates: true })
         if (error) throw error
       }
-      out.push({ account_id: a.id, found: rows.length })
+      out.push({ account_id: a.id, found: fresh.length })
     } catch (e) { out.push({ account_id: a.id, found: 0, error: clip((e as Error).message, 200) }) }
   }))
   return { results: out, found: out.reduce((n, r) => n + r.found, 0) }
 }
-async function searchGmail(token: string, q: string) {
-  const list = await P.gmailList(token, q)
+async function searchGmail(token: string, q: string, since: Date) {
+  const words = q.replace(/\bin:(anywhere|any)\b/gi, 'in:anywhere')
+  const list = await P.gmailList(token, /\b(before|older_than):/i.test(words) ? words : `${words} before:${Math.floor(+since / 1000)}`)
   const ids = (list.messages || []).slice(0, 50).map((m: any) => m.id)
   const rows: any[] = []
   for (let i = 0; i < ids.length; i += 10) rows.push(...(await Promise.all(ids.slice(i, i + 10).map(async (id: string) => { try { return P.gmailRow(await P.gmailMeta(token, id)) } catch { return null } }))).filter(Boolean))
   return rows
 }
 // Outlook's $search takes plain words; Letter's operators are turned into KQL (from:, to:, subject:, hasattachments:).
-async function searchOutlook(db: ReturnType<typeof admin>, a: any, token: string, q: string) {
+// It can't be limited by date together with words, so pages are followed until enough older matches are found.
+async function searchOutlook(db: ReturnType<typeof admin>, a: any, token: string, q: string, since: Date) {
   const kql = q.replace(/\bhas:attachment\b/gi, 'hasattachments:true').replace(/\b(is|in|label|account|before|after|newer_than|older_than):\S+/gi, '').replace(/"/g, '').trim()
   if (!kql) return []
   const ids = await P.outlookFolderIds(token, a.sync_state)
   if (ids.changed) await db.from('mail_accounts').update({ sync_state: { ...(a.sync_state || {}), folderIds: ids.map } }).eq('id', a.id)
-  const res = await P.graphGet(token, `/me/messages?$search=${encodeURIComponent('"' + kql + '"')}&$top=50&$select=${P.GSELECT}`)
   const byId = Object.fromEntries(Object.entries(ids.map).map(([k, v]) => [v, k]))
-  return (res.value || []).map((m: any) => P.graphRow(m, P.OUTLOOK_FOLDER_OF[byId[m.parentFolderId] as string] || 'archive'))
+  const found: any[] = []
+  let url: string | null = `/me/messages?$search=${encodeURIComponent('"' + kql + '"')}&$top=50&$select=${P.GSELECT}`
+  for (let page = 0; url && page < 8 && found.length < 50; page++) {
+    const res: any = await P.graphGet(token, url)
+    found.push(...(res.value || []).filter((m: any) => new Date(m.receivedDateTime || m.sentDateTime) < since))
+    url = res['@odata.nextLink'] || null
+  }
+  return found.slice(0, 50).map((m: any) => P.graphRow(m, P.OUTLOOK_FOLDER_OF[byId[m.parentFolderId] as string] || 'archive'))
 }
+
+// Delete forever: Outlook only (Gmail needs full mailbox access, which Letter does not ask for). Only mail that the
+// provider itself still has in Deleted Items or Junk is removed, so something restored elsewhere is never destroyed.
+async function outlookGone(db: ReturnType<typeof admin>, uid: string, accountId: string) {
+  const { data: a } = await db.from('mail_accounts').select(ACCT_COLS).eq('id', accountId).eq('user_id', uid).maybeSingle()
+  if (!a || a.provider !== 'outlook') throw new HttpError(400, 'not_outlook', 'Letter can only delete Outlook mail forever')
+  const token = await accessToken(db, a as Account)
+  const ids = await P.outlookFolderIds(token, a.sync_state)
+  if (ids.changed) await db.from('mail_accounts').update({ sync_state: { ...(a.sync_state || {}), folderIds: ids.map } }).eq('id', a.id)
+  return { token, folders: ids.map as Record<string, string> }
+}
+async function purge(token: string, id: string) {
+  try { await P.graphSend(token, 'POST', `/me/messages/${id}/permanentDelete`) } catch (e) {
+    if (!(e instanceof ProviderError && [400, 404, 405, 501].includes(e.status))) throw e
+    await P.graphSend(token, 'DELETE', `/me/messages/${id}`)
+  }
+}
+async function deleteForever(db: ReturnType<typeof admin>, uid: string, b: any) {
+  const ids: string[] = Array.isArray(b.ids) ? b.ids.slice(0, 200) : []
+  if (!ids.length) throw new HttpError(400, 'no_ids', 'ids is required')
+  const { data: rows } = await db.from('mail_messages').select('id,account_id,provider_id,folder').eq('user_id', uid).in('folder', ['trash', 'spam']).in('id', ids)
+  const by = new Map<string, any[]>(); for (const r of rows || []) by.set(r.account_id, [...(by.get(r.account_id) || []), r])
+  let deleted = 0, failed = 0
+  for (const [aid, list] of by) {
+    try {
+      const { token, folders } = await outlookGone(db, uid, aid)
+      for (const r of list) {
+        try {
+          const m: any = await P.graphGet(token, `/me/messages/${r.provider_id}?$select=parentFolderId`)
+          if (m.parentFolderId !== folders.deleteditems && m.parentFolderId !== folders.junkemail) { failed++; continue }
+          await purge(token, r.provider_id)
+        } catch (e) { if (!(e instanceof ProviderError && e.status === 404)) { failed++; continue } }
+        await db.from('mail_messages').delete().eq('user_id', uid).eq('id', r.id)
+        deleted++
+      }
+    } catch { failed += list.length }
+  }
+  return { deleted, failed }
+}
+async function emptyTrash(db: ReturnType<typeof admin>, uid: string, accountId: string) {
+  const { token } = await outlookGone(db, uid, accountId)
+  const res: any = await P.graphGet(token, '/me/mailFolders/deleteditems/messages?$top=100&$select=id')
+  let deleted = 0
+  for (const m of res.value || []) {
+    try { await purge(token, m.id); deleted++ } catch (e) { if (e instanceof ProviderError && e.status === 404) deleted++; else continue }
+    await db.from('mail_messages').delete().eq('user_id', uid).eq('account_id', accountId).eq('provider_id', m.id)
+  }
+  const more = !!res['@odata.nextLink']
+  if (!more && deleted === (res.value || []).length) await db.from('mail_messages').delete().eq('user_id', uid).eq('account_id', accountId).eq('folder', 'trash')
+  return { deleted, more }
+}
+
 async function createLabel(db: ReturnType<typeof admin>, uid: string, accountId: string, name: string) {
   const nm = name.trim().slice(0, 100)
   if (!nm) throw new HttpError(400, 'no_name', 'Give the label a name')
@@ -527,6 +599,8 @@ Deno.serve(async (req) => {
       case 'modify': need('core'); return json(await modify(db, uid, b))
       case 'search_remote': need('core'); return json(await searchRemote(db, uid, String(b.q || ''), b.account_id ? String(b.account_id) : null))
       case 'create_label': need('core'); return json(await createLabel(db, uid, String(b.account_id || ''), String(b.name || '')))
+      case 'delete_forever': need('core'); return json(await deleteForever(db, uid, b))
+      case 'empty_trash': need('core'); return json(await emptyTrash(db, uid, String(b.account_id || '')))
       case 'remove_account': return json(await removeAccount(db, uid, String(b.account_id || '')))
       case 'send': need('core'); return json(await sendDraft(db, uid, String(b.draft_id || '')))
       case 'unsubscribe': need('core'); return json(await unsubscribe(db, uid, b))
