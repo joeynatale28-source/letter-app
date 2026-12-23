@@ -7,7 +7,7 @@ import { accessToken, type Account } from './sync.ts'
 import { OFFICIAL, SHOP_SENDERS, orgDomain, lookalike, FREEMAIL_DOMAIN } from './brands.ts'
 
 export type Auth = { dmarc: string; spf: string; dkim: string; domain: string; v?: number; bulk?: boolean; hint?: string | null }
-const VERSION = 3   // bump to read every message's headers again
+const VERSION = 4   // bump to read every message's headers again
 
 // What else the same headers say: is this list / bulk mail, and can it be unsubscribed from.
 export function parseBulk(headers: { name: string; value: string }[]) {
@@ -123,9 +123,11 @@ async function headersOf(token: string, a: Account, providerId: string): Promise
   if (a.provider === 'gmail') {
     const m = await P.gmailAuthMeta(token, providerId)
     const l: string[] = m.labelIds || []
-    return { headers: m.payload?.headers || [], hint: l.includes('CATEGORY_PROMOTIONS') ? 'promotions' : l.includes('CATEGORY_UPDATES') ? 'updates' : null }
+    // Gmail's Primary tab is what carries none of its other category labels.
+    return { headers: m.payload?.headers || [], hint: l.includes('CATEGORY_PROMOTIONS') ? 'promotions' : l.includes('CATEGORY_UPDATES') ? 'updates' : l.includes('CATEGORY_SOCIAL') ? 'social' : l.includes('CATEGORY_FORUMS') ? 'forums' : 'primary' }
   }
-  return { headers: (await P.graphGet(token, `/me/messages/${providerId}?$select=internetMessageHeaders`)).internetMessageHeaders || [], hint: null }
+  const m = await P.graphGet(token, `/me/messages/${providerId}?$select=internetMessageHeaders,inferenceClassification`)
+  return { headers: m.internetMessageHeaders || [], hint: m.inferenceClassification === 'focused' ? 'focused' : null }
 }
 
 // Checks messages that haven't been looked at yet, then any sender domain not looked up in the last week.

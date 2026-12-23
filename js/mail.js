@@ -94,8 +94,13 @@ const D = {
   async domains() { return q(sb.from('mail_domains').select('domain,official,logo,logo_source,dmarc').limit(2000)); },
   // Everything a count badge can be about, in one small read: the Inbox, unread Spam and Trash, starred and snoozed mail.
   async countRows() {
-    return q(sb.from('mail_messages').select('id,account_id,thread_key,folder,category,is_read,is_starred,from_email,subject,received_at,snoozed_until')
-      .or(`folder.eq.inbox,and(folder.in.(spam,trash),is_read.eq.false),is_starred.is.true,snoozed_until.gt.${nowIso()}`).order('received_at', { ascending: false }).limit(1000));
+    const rows = [];
+    for (let from = 0; from < 5000; from += 1000) {
+      const page = await q(sb.from('mail_messages').select('id,account_id,thread_key,folder,category,is_read,is_starred,from_email,subject,received_at,snoozed_until')
+        .or(`folder.eq.inbox,and(folder.in.(spam,trash),is_read.eq.false),is_starred.is.true,snoozed_until.gt.${nowIso()}`).order('received_at', { ascending: false }).order('id').range(from, from + 999));
+      rows.push(...page); if (page.length < 1000) break;
+    }
+    return rows;
   },
   async draftAccounts() {
     const r = await q(R.P3 ? sb.from('mail_drafts').select('account_id').in('status', ['draft', 'scheduled', 'failed']).limit(500) : sb.from('mail_messages').select('account_id').eq('folder', 'drafts').limit(500));
@@ -145,7 +150,13 @@ const D = {
     else if (f === 'snoozed') x = x.gt('snoozed_until', nowIso());
     else if (f === 'all') x = x.not('folder', 'in', '(trash,spam)');
     else if (f !== 'any') x = x.eq('folder', f);
-    const rows = await q(x.order('received_at', { ascending: false }).limit(400));
+    // The Inbox is read in full: the category tabs filter what was loaded, so a cut-off list hid older Primary mail.
+    x = x.order('received_at', { ascending: false }).order('id');
+    let rows;
+    if (f === 'inbox' && !pq) {
+      rows = [];
+      for (let from = 0; from < 5000; from += 1000) { const page = await q(x.range(from, from + 999)); rows.push(...page); if (page.length < 1000) break; }
+    } else rows = await q(x.limit(400));
     return pq && pq.to.length ? rows.filter((m) => R.matchesQuery(m, pq)) : rows;
   },
   async thread(accountId, key, inTrash) {

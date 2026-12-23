@@ -169,6 +169,71 @@ async function syncOutlook(db: SupabaseClient, acct: Account, token: string, dea
   return { st, added, changed, removed }
 }
 
+// ---------- Is the whole Inbox here? ----------
+// Changes alone can miss mail: the first sync only reaches back 60 days, and a missed change is never repeated. So
+// every half hour (and until it matches) the provider's Inbox is listed in full, however old, and compared with ours.
+const CHECK_EVERY = 30 * 60_000
+const CHECK_BATCH = 150          // messages fetched per run, so a big Inbox arrives over a few runs
+async function ourRows(db: SupabaseClient, acct: Account) {
+  const out: { provider_id: string; folder: string }[] = []
+  for (let from = 0; from < 50_000; from += 1000) {
+    const { data, error } = await db.from('mail_messages').select('provider_id,folder').eq('account_id', acct.id).order('provider_id').range(from, from + 999)
+    if (error) throw error
+    out.push(...(data || []))
+    if (!data || data.length < 1000) break
+  }
+  return out
+}
+async function checkInbox(db: SupabaseClient, acct: Account, token: string, st: any, deadline: number) {
+  if (st.backfill && !st.backfill.done) return 0
+  if (st.inboxCheck?.complete && Date.now() - st.inboxCheck.at < CHECK_EVERY) return 0
+  const theirs = new Map<string, any>()       // provider id -> the message, when the listing already carries it
+  let link: string | undefined, listed = false
+  for (let page = 0; page < 100 && Date.now() < deadline; page++) {
+    if (acct.provider === 'gmail') {
+      const r = await P.gmailInboxIds(token, link)
+      for (const m of r.messages || []) theirs.set(m.id, null)
+      link = r.nextPageToken
+    } else {
+      const r = await P.graphGet(token, link || `/me/mailFolders/inbox/messages?$select=${P.GSELECT}&$top=50`)
+      for (const m of r.value || []) theirs.set(m.id, m)
+      link = r['@odata.nextLink']
+    }
+    if (!link) { listed = true; break }
+  }
+  const ours = await ourRows(db, acct)
+  const folderOf = new Map(ours.map((r) => [r.provider_id, r.folder]))
+  const missing = [...theirs.keys()].filter((id) => folderOf.get(id) !== 'inbox')
+  // Ours that the provider no longer has in its Inbox (only known once the whole Inbox was listed).
+  const stale = listed ? ours.filter((r) => r.folder === 'inbox' && !theirs.has(r.provider_id)).map((r) => r.provider_id) : []
+  let added = 0
+  if (acct.provider === 'gmail') {
+    const { rows, gone } = await gmailFetchRows(token, [...missing, ...stale].slice(0, CHECK_BATCH))
+    added = await upsertRows(db, acct, rows)
+    if (gone.length) await db.from('mail_messages').delete().eq('account_id', acct.id).in('provider_id', gone)
+  } else {
+    added = await upsertRows(db, acct, missing.map((id) => P.graphRow(theirs.get(id), 'inbox')))
+    if (stale.length) {
+      const ids = await P.outlookFolderIds(token, st); st.folderIds = ids.map
+      const nameOf = new Map(P.OUTLOOK_FOLDERS.map(([wk, f]) => [ids.map[wk], f]))
+      for (const id of stale.slice(0, CHECK_BATCH)) {
+        if (Date.now() > deadline) break
+        try {
+          const m = await P.graphGet(token, `/me/messages/${id}?$select=parentFolderId`)
+          const folder = nameOf.get(m.parentFolderId) || 'archive'
+          await db.from('mail_messages').update({ folder }).eq('account_id', acct.id).eq('provider_id', id)
+        } catch (e) {
+          if (!(e instanceof ProviderError && e.status === 404)) throw e
+          await db.from('mail_messages').delete().eq('account_id', acct.id).eq('provider_id', id)
+        }
+      }
+    }
+  }
+  const left = acct.provider === 'gmail' ? Math.max(0, missing.length + stale.length - CHECK_BATCH) : Math.max(0, stale.length - CHECK_BATCH)
+  st.inboxCheck = { at: Date.now(), complete: listed && !left, theirs: theirs.size, missing: missing.length, stale: stale.length }
+  return added
+}
+
 // ---------- One account ----------
 // `gapMs` above zero means "skip if a sync started that recently": the scheduled job and open tabs ask often, and two
 // runs on one account at once would write over each other's position. The update is the claim, so only one wins.
@@ -184,6 +249,8 @@ export async function syncAccount(db: SupabaseClient, acct: Account, trigger: st
   try {
     const token = await accessToken(db, acct)
     const r = acct.provider === 'gmail' ? await syncGmail(db, acct, token, deadline) : await syncOutlook(db, acct, token, deadline)
+    // A problem here never fails the sync itself: it is tried again next time.
+    try { r.added += await checkInbox(db, acct, token, r.st, deadline) } catch (e) { console.warn('inbox check', acct.id, (e as Error).message) }
     const now = new Date().toISOString()
     await db.from('mail_accounts').update({ sync_state: r.st, last_sync_at: now, last_sync_ok_at: now, last_error: null, status: 'active', status_detail: null }).eq('id', acct.id)
     await finish({ ok: true, added: r.added, changed: r.changed, removed: r.removed })

@@ -44,6 +44,8 @@ export function classify(m: Msg, ctx: Ctx = {}): Category {
   const chosen = ctx.byAddress?.[email]
   if (chosen === 'primary' || chosen === 'updates' || chosen === 'promotions') return chosen
   if (ctx.own?.has(email)) return 'primary'
+  // What Gmail keeps in its Primary tab, or Outlook in Focused (mailing lists aside), stays in Primary here too.
+  if (m.auth?.hint === 'primary' || (m.auth?.hint === 'focused' && !isBulk(m, ctx) && !SOCIAL.test(email.split('@')[1] || ''))) return 'primary'
   // Muse writes to Joey directly: always Primary, unless the message fails muse.ai's sender check.
   if (/@([a-z0-9-]+\.)*muse\.ai$/.test(email) && m.auth?.dmarc !== 'fail') return 'primary'
   // No sender at all: never filed away with the marketing, so its warning is seen.
