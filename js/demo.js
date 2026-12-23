@@ -74,6 +74,8 @@ const nowIso = () => new Date().toISOString();
 const visibleInbox = (m) => m.folder === 'inbox' && (!m.snoozed_until || m.snoozed_until < nowIso());
 R.demoApi = async (path, b) => {
   await new Promise((r) => setTimeout(r, 120));
+  // A short stand-in for the Google Fonts list; ?fonts=setup shows the state before the key is added.
+  if (path === '/fonts') return /[?&]fonts=setup/.test(location.search) ? { setup: true, missing: 'GOOGLE_FONTS_API_KEY' } : { fonts: ['Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Playfair Display', 'Merriweather', 'Lora', 'Raleway', 'Nunito', 'Work Sans', 'Source Serif 4', 'DM Sans', 'Libre Baskerville', 'Caveat', 'Dancing Script', 'Pacifico', 'Bebas Neue', 'JetBrains Mono', 'Fira Code'].map((n) => [n, /Playfair|Merri|Lora|Serif|Baskerville/.test(n) ? 1 : /Caveat|Dancing|Pacifico/.test(n) ? 3 : /Mono|Code/.test(n) ? 4 : 0, /Pacifico|Bebas/.test(n) ? 1 : /Mono|Code|Caveat|Dancing/.test(n) ? 3 : 15, 400]) };
   if (path === '/oauth/start') throw new R.ApiError('demo', 'This is the local preview with sample data. Connecting a real account works on the live site.');
   if (b.action === 'config') return { gmail: { ready: true, missing: [] }, outlook: { ready: true, missing: [] }, scheduled_sync: { ready: true, missing: [] } };
   if (b.action === 'body') { await new Promise((r) => setTimeout(r, 250)); return BODIES[b.id] || { html: '', text: '(empty)', attachments: [] }; }

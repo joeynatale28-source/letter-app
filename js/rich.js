@@ -8,13 +8,108 @@ const { esc, ic, openMenu, openDialog } = R;
 const SIZES = [['2', 'Small'], ['3', 'Normal'], ['5', 'Large'], ['6', 'Huge']];
 const FONTS = [['Arial, sans-serif', 'Sans serif'], ['Georgia, serif', 'Serif'], ['Courier New, monospace', 'Fixed width']];
 const COLORS = [['#222222', 'Default (black)'], ['#6b6b6b', 'Grey'], ['#1d6fd8', 'Blue'], ['#1f8a4c', 'Green'], ['#c2362b', 'Red'], ['#d9730d', 'Orange'], ['#7b4bd6', 'Purple']];
-const btn = (k, label, inner) => `<button type="button" class="rt-b" data-rt="${k}" data-tip="${label}" aria-label="${label}">${inner}</button>`;
+const HIGHLIGHTS = [['#fff1a8', 'Yellow'], ['#c9f2c7', 'Green'], ['#c4e4ff', 'Blue'], ['#ffd3e2', 'Pink'], ['#ffdcb3', 'Orange'], ['#e4d6ff', 'Purple']];
+const INKS = [['#222222', 'Default'], ['#6b6b6b', 'Grey'], ['#c2362b', 'Red'], ['#d9730d', 'Orange'], ['#b08900', 'Gold'], ['#1f8a4c', 'Green'], ['#0d8a8a', 'Teal'], ['#1d6fd8', 'Blue'], ['#7b4bd6', 'Purple'], ['#c43d86', 'Pink']];
+const ALIGN = [['justifyLeft', 'Align left', 'alignLeft'], ['justifyCenter', 'Center', 'alignCenter'], ['justifyRight', 'Align right', 'alignRight'], ['justifyFull', 'Justify', 'alignJustify']];
+const btn = (k, label, inner, cls = '') => `<button type="button" class="rt-b ${cls}" data-rt="${k}" data-tip="${label}" data-tip-up aria-label="${label}">${inner}</button>`;
 const toolbar = () => `<div class="rt-bar" role="toolbar" aria-label="Formatting">
-  ${btn('font', 'Font', '<span class="rt-t">Font</span>')}${btn('size', 'Text size', '<span class="rt-t"><small>A</small>A</span>')}<i class="rt-sep"></i>
-  ${btn('bold', 'Bold', ic('bold', 'sm'))}${btn('italic', 'Italic', ic('italic', 'sm'))}${btn('underline', 'Underline', '<span class="rt-t" style="text-decoration:underline">U</span>')}${btn('strikeThrough', 'Strikethrough', '<span class="rt-t" style="text-decoration:line-through">S</span>')}${btn('color', 'Text color', '<span class="rt-t rt-color">A</span>')}<i class="rt-sep"></i>
-  ${btn('insertUnorderedList', 'Bulleted list', ic('ulist', 'sm'))}${btn('insertOrderedList', 'Numbered list', ic('olist', 'sm'))}${btn('align', 'Alignment', '<span class="rt-t">≡</span>')}<i class="rt-sep"></i>
-  ${btn('link', 'Link', ic('link', 'sm'))}${btn('image', 'Picture from a web address', ic('image', 'sm'))}${btn('clear', 'Clear formatting', '<span class="rt-t">T<small>×</small></span>')}
+  <div class="rt-g">${btn('font', 'Font', `<span class="rt-v" data-rtv="font">Sans serif</span>${ic('chevD', 'xs')}`, 'rt-pick rt-font')}${btn('size', 'Text size', `<span class="rt-v" data-rtv="size">Normal</span>${ic('chevD', 'xs')}`, 'rt-pick')}</div>
+  <div class="rt-g">${btn('bold', 'Bold', ic('bold', 'sm'))}${btn('italic', 'Italic', ic('italic', 'sm'))}${btn('underline', 'Underline', '<span class="rt-t" style="text-decoration:underline">U</span>')}${btn('strikeThrough', 'Strikethrough', '<span class="rt-t" style="text-decoration:line-through">S</span>')}</div>
+  <div class="rt-g">${btn('color', 'Text color', '<span class="rt-t rt-color">A</span>')}${btn('highlight', 'Highlight', `<span class="rt-mark">${ic('marker', 'sm')}</span>`)}</div>
+  <div class="rt-g">${btn('align', 'Alignment', ic('alignLeft', 'sm'))}${btn('insertUnorderedList', 'Bulleted list', ic('ulist', 'sm'))}${btn('insertOrderedList', 'Numbered list', ic('olist', 'sm'))}</div>
+  <div class="rt-g">${btn('link', 'Link', ic('link', 'sm'))}${btn('image', 'Insert picture', ic('image', 'sm'))}${btn('clear', 'Clear formatting', ic('eraser', 'sm'))}</div>
 </div>`;
+
+// ---------- Fonts: three that every mail app has, plus Google Fonts ----------
+const CAT = ['Arial, sans-serif', 'Georgia, serif', 'Arial, sans-serif', 'cursive', 'Courier New, monospace'];
+const FONT_KEY = 'letter.fonts.v1';
+let fontList = null, fontAsk = null;   // [name, category, flags, first weight]
+try { const c = JSON.parse(localStorage.getItem(FONT_KEY) || 'null'); if (c && Date.now() - c.at < 7 * 86400000) fontList = c.fonts; } catch (e) {}
+function loadList() {
+  if (fontList) return Promise.resolve({ fonts: fontList });
+  return fontAsk || (fontAsk = R.fontsApi().then((r) => {
+    if (r.fonts) { fontList = r.fonts; if (!R.demo) try { localStorage.setItem(FONT_KEY, JSON.stringify({ at: Date.now(), fonts: fontList })); } catch (e) {} }
+    return r;
+  }).finally(() => { fontAsk = null; }));
+}
+const firstFamily = (v) => String(v || '').split(',')[0].replace(/["']/g, '').trim();
+const SYSTEM = /^(arial|helvetica|georgia|courier new|times new roman|times|verdana|tahoma|trebuchet ms|sans-serif|serif|monospace|cursive|inherit|system-ui|-apple-system|segoe ui|)$/i;
+const loaded = new Map();
+// Fetches one Google font through the CSS2 API (no key), in the weights it really has.
+function useFont(name) {
+  if (SYSTEM.test(name) || !/^[\w ]+$/.test(name)) return;
+  const f = fontList && fontList.find((x) => x[0] === name);
+  if (fontList && !f) return;
+  const flags = f ? f[2] : 1;
+  const tuples = [[1, '0,400'], [2, '0,700'], [4, '1,400'], [8, '1,700']].filter(([bit]) => flags & bit).map(([, t]) => t);
+  const axis = !f ? '' : !(flags & 1) ? `:wght@${f[3]}` : tuples.length > 1 ? `:ital,wght@${tuples.join(';')}` : '';
+  if (loaded.has(name) && (loaded.get(name) || !f)) return;
+  loaded.set(name, !!f);
+  const l = document.createElement('link'); l.rel = 'stylesheet';
+  l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(name).replace(/%20/g, '+')}${axis}&display=swap`;
+  document.head.appendChild(l);
+}
+// Text already written in a Google font (a draft, a signature) is shown in it.
+function loadFaces(root) {
+  const names = new Set();
+  root.querySelectorAll('font[face], [style*="font-family"]').forEach((el) => names.add(firstFamily(el.getAttribute('face') || el.style.fontFamily)));
+  names.forEach((n) => { if (!SYSTEM.test(n)) loadList().catch(() => {}).then(() => useFont(n)); });
+}
+
+// ---------- The small panels under the toolbar (fonts, colors) ----------
+let pop = null;
+function closePop() { if (!pop) return; const p = pop; pop = null; p.el.remove(); p.at.removeAttribute('aria-expanded'); removeEventListener('pointerdown', p.out, true); removeEventListener('keydown', p.esc, true); removeEventListener('resize', closePop); }
+function openPop(at, cls, html) {
+  const same = pop && pop.at === at; closePop(); if (same) return null;
+  R.menu.close();
+  const el = document.createElement('div'); el.className = 'rt-pop ' + cls; el.innerHTML = html; document.body.appendChild(el);
+  at.setAttribute('aria-expanded', 'true');
+  const out = (e) => { if (!el.contains(e.target) && !at.contains(e.target)) closePop(); };
+  const escKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(); } };
+  pop = { el, at, out, esc: escKey };
+  addEventListener('pointerdown', out, true); addEventListener('keydown', escKey, true); addEventListener('resize', closePop);
+  // Above the toolbar when there is room, otherwise below, never off the screen.
+  const place = () => { const r = at.getBoundingClientRect(), h = el.offsetHeight, w = el.offsetWidth; el.style.left = Math.round(Math.max(8, Math.min(innerWidth - w - 8, r.left))) + 'px'; el.style.top = Math.round(r.top - h - 6 >= 8 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, innerHeight - h - 8))) + 'px'; };
+  place();
+  return { el, place };
+}
+function swatches(at, list, none, current, pick) {
+  const p = openPop(at, 'rt-swatches', `<div class="rt-grid">${list.map(([v, l]) => `<button type="button" class="rt-sw${current(v) ? ' on' : ''}" style="--c:${v}" data-v="${v}" title="${l}" aria-label="${l}"></button>`).join('')}</div>${none ? `<button type="button" class="rt-none" data-v="">${none}</button>` : ''}`);
+  if (!p) return;
+  p.el.onmousedown = (e) => e.preventDefault();
+  p.el.onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; closePop(); pick(b.dataset.v); };
+}
+function fontPanel(at, current, pick) {
+  const p = openPop(at, 'rt-fonts', `<input type="search" class="rt-find" placeholder="Search fonts" aria-label="Search fonts" autocomplete="off" spellcheck="false"><div class="rt-list" role="listbox" aria-label="Fonts"></div>`);
+  if (!p) return;
+  const find = p.el.querySelector('.rt-find'), list = p.el.querySelector('.rt-list');
+  let shown = 60, state = fontList ? {} : { busy: true };
+  const row = (name, value, label) => `<button type="button" role="option" class="rt-f${firstFamily(value).toLowerCase() === current ? ' on' : ''}" aria-selected="${firstFamily(value).toLowerCase() === current}" data-v="${esc(value)}" data-face="${esc(name)}" style="font-family:${esc(value)}">${esc(label)}</button>`;
+  const see = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { useFont(e.target.dataset.face); see.unobserve(e.target); } }), { root: list, rootMargin: '80px' });
+  const paint = () => {
+    const q = find.value.trim().toLowerCase();
+    const std = FONTS.filter(([, l]) => !q || l.toLowerCase().includes(q));
+    const hits = (fontList || []).filter((f) => !q || f[0].toLowerCase().includes(q));
+    const note = state.busy ? '<div class="rt-note"><span class="spin sm"></span> Loading Google Fonts…</div>'
+      : state.setup ? `<div class="rt-note"><b>Google Fonts isn’t set up yet</b>${state.refused ? 'Google refused the key. Check' : 'Add'} <code>${esc(state.missing)}</code> in Supabase under Edge Functions, Secrets. The three fonts above work as usual.</div>`
+      : state.err ? `<div class="rt-note">${esc(state.err)} <button type="button" class="link" data-retry>Try again</button></div>` : '';
+    list.innerHTML = (std.length ? '<div class="rt-h">Works everywhere</div>' + std.map(([v, l]) => row(firstFamily(v), v, l)).join('') : '')
+      + (hits.length ? '<div class="rt-h">Google Fonts</div>' + hits.slice(0, shown).map((f) => row(f[0], `'${f[0]}', ${CAT[f[1]]}`, f[0])).join('') : '') + note
+      + (!std.length && !hits.length && !note ? '<div class="rt-note">No fonts match.</div>' : '')
+      + (hits.length ? '<div class="rt-note rt-fine">Mail apps without web fonts show a similar standard font.</div>' : '');
+    see.disconnect(); list.querySelectorAll('.rt-f').forEach((b) => see.observe(b));
+    p.place();
+  };
+  const fetchList = () => { state = { busy: true }; paint(); loadList().then((r) => { state = r.setup ? r : {}; }, (e) => { state = { err: e.message || 'Couldn’t load the font list.' }; }).then(() => { if (pop && pop.el === p.el) paint(); }); };
+  if (fontList) paint(); else fetchList();
+  find.oninput = () => { shown = 60; list.scrollTop = 0; paint(); };
+  find.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const f = list.querySelector('.rt-f'); if (f) f.click(); } if (e.key === 'ArrowDown') { e.preventDefault(); const f = list.querySelector('.rt-f'); if (f) f.focus(); } };
+  list.addEventListener('scroll', () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 160 && fontList && shown < fontList.length) { const at2 = list.scrollTop; shown += 60; paint(); list.scrollTop = at2; } }, { passive: true });
+  list.onkeydown = (e) => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); const all = [...list.querySelectorAll('.rt-f')], i = all.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1); (all[i] || find).focus(); };
+  p.el.addEventListener('keydown', (e) => e.stopPropagation());
+  list.onclick = (e) => { if (e.target.closest('[data-retry]')) return fetchList(); const b = e.target.closest('.rt-f'); if (!b) return; useFont(b.dataset.face); closePop(); pick(b.dataset.v); };
+  find.focus({ preventScroll: true });
+}
 
 // Keeps the selection while a menu or a dialog takes the focus, then applies the command to it.
 function holder(editor) {
@@ -72,19 +167,45 @@ function picture(editor, changed) {
 }
 function run(k, at, editor, changed) {
   const back = holder(editor);
-  const exec = (cmd, value) => { back(); document.execCommand(cmd, false, value); if (cmd === 'foreColor') plain(editor); changed(); };
+  const exec = (cmd, value) => { back(); document.execCommand(cmd, false, value); if (cmd === 'foreColor' || cmd === 'hiliteColor') plain(editor); changed(); };
   // The menus never take the focus, so what you selected stays selected and highlighted while you choose.
-  const now = (cmd) => { back(); return String(document.queryCommandValue(cmd) || '').replace(/["']/g, '').toLowerCase(); };
-  const on = (cmd, value) => (cmd === 'fontName' ? (now(cmd) || 'arial').startsWith(value.split(',')[0].toLowerCase()) : cmd === 'fontSize' ? (now(cmd) || '3') === value : document.queryCommandState(cmd));
-  const menu = (items) => openMenu(at, items.map(([label, cmd, value]) => ({ label, check: on(cmd, value), run: () => exec(cmd, value) })), { keepFocus: true });
-  if (k === 'font') return menu(FONTS.map(([v, l]) => [l, 'fontName', v]));
-  if (k === 'size') return menu(SIZES.map(([v, l]) => [l, 'fontSize', v]));
-  if (k === 'color') { back(); const c = rgb(document.queryCommandValue('foreColor')) || [0, 0, 0]; const is = (v) => (v === '#222222' ? neutral(`rgb(${c.slice(0, 3).join(',')})`) : String(rgb(v)) === String(c.slice(0, 3))); return openMenu(at, COLORS.map(([v, l]) => ({ label: l, dot: v, check: is(v), run: () => exec('foreColor', v) })), { keepFocus: true }); }
-  if (k === 'align') return menu([['Left', 'justifyLeft'], ['Center', 'justifyCenter'], ['Right', 'justifyRight']]);
+  const now = (cmd) => { back(); return String(document.queryCommandValue(cmd) || ''); };
+  if (k === 'font') { const cur = firstFamily(now('fontName')).toLowerCase() || 'arial'; return fontPanel(at, cur, (v) => { exec('fontName', v); label(at.closest('.rt-bar'), editor); }); }
+  if (k === 'size') { back(); const cur = sizeAt(editor); return openMenu(at, SIZES.map(([v, l]) => ({ label: l, check: cur === v, run: () => { exec('fontSize', v); label(at.closest('.rt-bar'), editor); } })), { keepFocus: true }); }
+  if (k === 'color') { const c = rgb(now('foreColor')) || [0, 0, 0]; const is = (v) => (v === '#222222' ? neutral(`rgb(${c.slice(0, 3).join(',')})`) : String(rgb(v)) === String(c.slice(0, 3))); return swatches(at, INKS, '', is, (v) => exec('foreColor', v || '#222222')); }
+  if (k === 'highlight') { const c = rgb(now('backColor')); const is = (v) => !!c && String(rgb(v)) === String(c.slice(0, 3)); return swatches(at, HIGHLIGHTS, 'No highlight', is, (v) => exec('hiliteColor', v || 'transparent')); }
+  if (k === 'align') { back(); return openMenu(at, ALIGN.map(([cmd, l, icon]) => ({ label: l, icon, check: document.queryCommandState(cmd), run: () => { exec(cmd); label(at.closest('.rt-bar'), editor); } })), { keepFocus: true }); }
   if (k === 'link') return link(editor, changed);
   if (k === 'image') return picture(editor, changed);
-  if (k === 'clear') { exec('removeFormat'); return exec('unlink'); }
+  if (k === 'clear') {
+    exec('removeFormat'); exec('unlink'); exec('justifyLeft');
+    return label(at.closest('.rt-bar'), editor);
+  }
   exec(k);
+}
+// The size actually chosen at the cursor. Text with no size of its own is Normal, whatever the box's type size is.
+function sizeAt(editor) {
+  const sel = getSelection();
+  let n = sel.rangeCount ? sel.anchorNode : null;
+  if (n && n.nodeType === 1 && n.childNodes[sel.anchorOffset]) n = n.childNodes[sel.anchorOffset];
+  while (n && n.nodeType === 3 && !n.parentElement) n = null;
+  for (let el = n && (n.nodeType === 1 ? n : n.parentElement); el && el !== editor && editor.contains(el); el = el.parentElement) {
+    if (el.getAttribute('size')) return el.getAttribute('size');
+    if (el.style.fontSize) return String(document.queryCommandValue('fontSize') || '3');
+  }
+  return '3';
+}
+// The font, size and alignment buttons say what the text under the cursor uses.
+function label(box, editor) {
+  const sel = getSelection();
+  if (!box || !sel.anchorNode || !editor.contains(sel.anchorNode)) return;
+  const face = firstFamily(document.queryCommandValue('fontName')), std = FONTS.find(([v]) => firstFamily(v).toLowerCase() === face.toLowerCase());
+  const known = !face || /^(inter|system-ui|-apple-system)$/i.test(face) ? 'Sans serif' : std ? std[1] : face;
+  const set = (k, v) => { const el = box.querySelector(`[data-rtv="${k}"]`); if (el) el.textContent = v; };
+  set('font', known);
+  set('size', (SIZES.find(([v]) => v === sizeAt(editor)) || [0, 'Normal'])[1]);
+  const al = ALIGN.find(([cmd]) => cmd !== 'justifyLeft' && document.queryCommandState(cmd)) || ALIGN[0];
+  const b = box.querySelector('[data-rt="align"]'); if (b && b.dataset.al !== al[2]) { b.dataset.al = al[2]; b.innerHTML = ic(al[2], 'sm'); }
 }
 // Ordinary black or white text is not a color choice: it is taken out, so writing and signatures follow the theme on screen
 // and arrive as normal black text. Colors you picked (blue, red…) stay.
@@ -111,13 +232,15 @@ document.addEventListener('selectionchange', () => {
     if (!w.editor.isConnected) { wired.delete(w); continue; }
     if (!at || !w.editor.contains(at)) continue;
     STATES.forEach((c) => { const b = w.box.querySelector(`[data-rt="${c}"]`); if (b) b.setAttribute('aria-pressed', document.queryCommandState(c)); });
+    label(w.box, w.editor);
   }
 });
 // `box` holds the toolbar; `editor` is the editable area it formats.
 function wire(box, editor, changed) {
   // Pasted text brings the colors of wherever it came from.
   editor.addEventListener('paste', () => setTimeout(() => { plain(editor); changed(); }, 0));
-  wired.add({ box, editor }); 
+  wired.add({ box, editor });
+  loadFaces(editor);
   box.querySelectorAll('[data-rt]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); run(b.dataset.rt, b, editor, changed); };
@@ -149,5 +272,5 @@ function clean(html) {
   const out = doc.body.innerHTML.trim();
   return doc.body.textContent.trim() || doc.body.querySelector('img, hr') ? out : '';
 }
-R.rich = { toolbar, wire, link, clean, plain, plainHtml };
+R.rich = { toolbar, wire, link, clean, plain, plainHtml, loadFaces, closePop };
 })();

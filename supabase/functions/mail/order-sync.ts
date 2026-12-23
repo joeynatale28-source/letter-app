@@ -45,6 +45,7 @@ async function merge(db: SupabaseClient, acct: Account, id: string, at: string, 
     merchant: first('merchant') || p.merchant, merchant_email: first('merchant_email') || p.merchant_email, platform: first('platform') || p.platform,
     message_ids: [...new Set([...all.flatMap((r) => r.message_ids || []), id])].slice(-20),
     ship_to: pick('ship_to') || '', shipped_at: [...all.map((r) => r.shipped_at), p.status === 'shipped' ? at : null].filter(Boolean).sort()[0] || null,
+    delivered_at: [...all.map((r) => r.delivered_at), p.status === 'delivered' ? at : null].filter(Boolean).sort()[0] || null,
     source_id: newer ? id : row.source_id, last_at: newer ? at : row.last_at, updated_at: new Date().toISOString(),
   }
   const { error } = row ? await db.from('mail_orders').update(next).eq('id', row.id) : await db.from('mail_orders').insert(next)

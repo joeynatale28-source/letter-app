@@ -20,6 +20,7 @@ const muted = (o) => (S.cfg.orderMute || []).includes(muteKey(o));
 const dayOf = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 const daysAway = (iso) => { const n = new Date(); return Math.round((dayOf(iso) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5); };
 const dateText = (iso) => dayOf(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const whenText = (iso) => `${shortDay(iso)} at ${new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 // Only what the mail said, with real dates (never "tomorrow", which goes stale and can argue with the stage).
 const STAGES = [['ordered', 'Ordered', 'receipt'], ['shipped', 'Shipped', 'package'], ['out', 'Out for delivery', 'truck'], ['delivered', 'Delivered', 'check']];
 const shortDay = (iso) => new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
@@ -28,16 +29,17 @@ function words(o) {
   const at = Math.max(0, STAGES.findIndex((s) => s[0] === o.status));
   const state = o.delayed ? 'Delayed' : ['Order placed', 'Shipped', 'Out for delivery', 'Delivered'][at];
   const n = o.eta ? daysAway(o.eta) : null;
-  const big = o.status === 'delivered' ? (o.last_at ? `Delivered ${shortDay(o.last_at)}` : 'Delivered')
+  const big = o.status === 'delivered' ? 'Delivered'
     : n == null ? (o.status === 'out' ? 'Out for delivery' : o.status === 'shipped' ? 'On the way' : 'Getting your order ready')
       : n < 0 ? `Was expected ${dateText(o.eta)}` : `Arriving ${dateText(o.eta)}${note}`;
-  return { at, state, big };
+  const got = o.status === 'delivered' && (o.delivered_at || o.last_at);
+  return { at, state, big, when: got ? whenText(got) : '' };
 }
 const field = (label, value, mono) => value ? `<button type="button" class="oc-f" data-oc="copy" data-v="${esc(value)}" aria-label="Copy ${esc(label.toLowerCase())} ${esc(value)}"><span>${label}</span><b${mono ? ' class="mono"' : ''}>${esc(value)}</b><i class="oc-cp">${ic('copy', 'xs')}</i><i class="oc-ok">${ic('check', 'xs')}Copied</i></button>` : '';
 const fact = (label, value) => value ? `<div class="oc-v"><span>${label}</span><b>${esc(value)}</b></div>` : '';
 const OPEN = new Set();
 function card(o, msgs) {
-  const { at, state, big } = words(o);
+  const { at, state, big, when } = words(o);
   const carrier = CARRIER[o.carrier];
   const src = msgs.find((m) => m.id === o.source_id) || msgs.filter((m) => (o.message_ids || []).includes(m.id)).pop();
   const hideImg = !o.image_url || (src && R.blockImages(src));
@@ -50,7 +52,7 @@ function card(o, msgs) {
       <span class="oc-pic${hideImg ? '' : ' load'}">${ic('package', 'lg')}${hideImg ? '' : `<img src="${esc(o.image_url)}" alt="" referrerpolicy="no-referrer">`}</span>
       <div class="oc-mid">
         <b class="oc-big">${esc(big)}</b>
-        <span class="oc-chip">${logo}${esc(state)}${carrier ? ` · ${esc(carrier)}` : ''}</span>
+        <span class="oc-chip">${logo}${esc(when || state)}${carrier ? ` · ${esc(carrier)}` : ''}</span>
         <span class="oc-shop">${esc(merchant || name)}</span>
       </div>
       <div class="oc-acts">
@@ -75,7 +77,28 @@ R.ordersFor = (msgs) => {
   const ids = new Set(msgs.map((m) => m.id));
   return (S.orders || []).filter((o) => (o.message_ids || []).some((id) => ids.has(id)));
 };
-R.orderCards = (msgs) => R.ordersFor(msgs).filter((o) => !muted(o) && !stored('letter.orderClosed').includes(o.id + ':' + o.status)).slice(0, 3).map((o) => card(o, msgs));
+// A delivery notice shows at once on this card, even before the server has read it into the order.
+const SEEN = new Map();   // what is on screen, for the buttons
+const dom = (e) => domain(e).split('.').slice(-2).join('.');
+function delivered(msgs, d) {
+  const head = msgs[msgs.length - 1], subject = String(head.subject || '');
+  const says = (d && d.status === 'Delivered') || /\b(was|has been|is) delivered\b|^delivered\b/i.test(subject);
+  if (!says) return null;
+  const no = (/\border\s*(?:number|no\.?)?\s*#\s*([A-Z]{0,4}-?\d[\dA-Z-]{2,24})/i.exec(subject) || [])[1] || '';
+  const known = R.ordersFor(msgs)[0] || (S.orders || []).find((o) => (d && d.number && o.tracking === d.number) || (no && o.order_no === no && dom(o.merchant_email) === dom(head.from_email)));
+  const at = head.received_at;
+  if (known) return known.status === 'delivered' ? known : { ...known, status: 'delivered', delayed: false, delivered_at: at, source_id: head.id, message_ids: [...(known.message_ids || []), head.id] };
+  if (!d) return null;
+  const shop = !/(^|\.)(ups|usps|fedex|dhl)\.(com|gov|de)$/.test(domain(head.from_email));
+  return { id: 'mail:' + head.id, status: 'delivered', delayed: false, carrier: d.key, tracking: d.number || '', track_url: d.url, order_no: no, merchant: shop ? head.from_name || '' : '', merchant_email: shop ? head.from_email || '' : '',
+    product: '', items: 0, image_url: '', ship_to: '', message_ids: [head.id], source_id: head.id, delivered_at: at, last_at: at };
+}
+R.orderCards = (msgs, d) => {
+  const got = delivered(msgs, d), list = R.ordersFor(msgs).map((o) => (got && got.id === o.id ? got : o));
+  if (got && !list.includes(got)) list.unshift(got);
+  return list.filter((o) => !muted(o) && !stored('letter.orderClosed').includes(o.id + ':' + o.status)).slice(0, 3).map((o) => { SEEN.set(o.id, o); return card(o, msgs); });
+};
+R.hasDelivery = (msgs, d) => !!delivered(msgs, d);
 async function copy(b) {
   try { await navigator.clipboard.writeText(b.dataset.v); b.classList.add('copied'); setTimeout(() => b.classList.remove('copied'), 1400); }
   catch (e) { toast('Couldn’t copy. Select it instead.', { err: true }); }
@@ -84,7 +107,7 @@ function onClick(e) {
   if (e.target.closest('a')) return e.stopPropagation();
   const b = e.target.closest('[data-oc]'); if (!b) return;
   e.stopPropagation();
-  const wrap = e.currentTarget, id = wrap.dataset.oid, o = (S.orders || []).find((x) => x.id === id); if (!o) return;
+  const wrap = e.currentTarget, id = wrap.dataset.oid, o = SEEN.get(id); if (!o) return;
   const k = b.dataset.oc;
   if (k === 'more') { const on = !OPEN.has(id); on ? OPEN.add(id) : OPEN.delete(id); return setOpen(wrap, on); }
   if (k === 'copy') return copy(b);
@@ -110,7 +133,6 @@ function setOpen(wrap, on) {
 R.wireOrders = (box) => {
   box.querySelectorAll('.oc-wrap').forEach((w) => {
     w.onclick = onClick;
-    const o = (S.orders || []).find((x) => x.id === w.dataset.oid);
     setOpen(w, OPEN.has(w.dataset.oid));
   });
   box.querySelectorAll('.oc-pic img').forEach((i) => {

@@ -380,11 +380,14 @@ R.paintBanners = () => {
   const hidden = msgs.filter((m) => R.imagesHidden(m));
   if (hidden.length) html.push(b('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this.', `<button class="btn sm" data-bact="images">Show pictures</button>`));
   if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(b('unsub', 'mailX', 'Bulk mail', '', `<button class="btn sm" data-bact="unsub">Unsubscribe</button>`, x('unsub')));
-  const orders = head.folder !== 'spam' && !risk ? R.orderCards(msgs) : [];
+  const found = head.folder !== 'spam' && !risk ? detect(msgs) : [];
+  const parcel = found.find((d) => d.kind === 'track');
+  // A delivered parcel always uses the order card, never the small banner.
+  const orders = head.folder !== 'spam' && !risk && !(parcel && dismissed(id, 'track') && !R.ordersFor(msgs).length) ? R.orderCards(msgs, parcel) : [];
   html.push(...orders);
   if (head.folder !== 'spam' && !risk) {
-    for (const d of detect(msgs)) {
-      if (d.kind === 'track' && R.ordersFor(msgs).length) continue;
+    for (const d of found) {
+      if (d.kind === 'track' && (R.ordersFor(msgs).length || R.hasDelivery(msgs, d))) continue;
       if (dismissed(id, d.kind)) continue;
       if (d.kind === 'code') html.push(b('code', 'key', `<span class="b-code">${esc(d.code)}</span>`, 'Verification code', `<button class="btn sm primary" data-bact="copy" data-v="${esc(d.code)}">${ic('copy', 'sm')}Copy</button>`, x('code')));
       if (d.kind === 'track') html.push(b('track', 'package', `${esc(d.carrier)}${d.status ? ' · ' + esc(d.status) : ''}`,

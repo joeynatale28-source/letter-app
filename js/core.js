@@ -130,6 +130,10 @@ const P = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   minus: '<path d="M5 12h14"/>',
   maximize: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  alignLeft: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>', alignCenter: '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
+  alignRight: '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>', alignJustify: '<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>',
+  marker: '<path d="m9 11-4 4v3h6l3-3"/><path d="m9 11 7-7 5 5-7 7z"/>',
+  eraser: '<path d="m7 20-4-4a2 2 0 0 1 0-2.8L13 3.5a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L12 20z"/><path d="M7 20h14M8.5 8.5l7 7"/>',
   bold: '<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7z"/><path d="M7 12h7a3.5 3.5 0 0 1 0 7H7z"/>',
   italic: '<path d="M14 5h-4M14 19h-4M14 5l-4 14"/>',
   ulist: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
@@ -226,6 +230,14 @@ async function api(path, body) {
   return j;
 }
 const mailApi = (action, body = {}) => api('/api', { action, ...body });
+// The Google Fonts list comes through its own small function, which holds the API key.
+async function fontsApi() {
+  if (R.demo) return R.demoApi('/fonts', {});
+  const r = await fetch(SB_URL + '/functions/v1/mail-fonts', { method: 'POST', headers: await authHeaders(), signal: AbortSignal.timeout(25_000) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw new ApiError('fonts', (j && j.message) || 'Couldn’t load the font list.', {});
+  return j;
+}
 
 // ---------- Theme ----------
 function themeOf(pref) { return pref === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : pref === 'light' ? 'light' : 'dark'; }
@@ -476,9 +488,29 @@ Object.assign(R, {
   ROUTES, addRoute: (re, name, fn) => ROUTES.push({ re, name, fn }),
   $, $$, esc, pl, KB, MB, GB, sleep, fmtSize, fmtDate, fmtTime, fmtDay, fmtAgo, initials, pct, uuid, calmMotion,
   P, ic, folderIc,
-  SB_URL, SB_KEY, MISSING, sb, errMsg, fail, q, authHeaders, FN, api, mailApi, ApiError,
+  SB_URL, SB_KEY, MISSING, sb, errMsg, fail, q, authHeaders, FN, api, mailApi, fontsApi, ApiError,
   S, DEF, saveLocal, themeOf, applyTheme, toast, menu: { open: openMenu, close: closeMenu, drop: dropMenus, get el() { return menuEl; } },
   openMenu, closeMenu, dropMenus, layers, openDialog, confirmDialog, tog, seg, emptyHtml, meAv, provLogo, saveSettingsRow,
   sharedName, sharedAvatar, applyProfile, applyAccountProfile, startProfileSync, stopProfileSync, setAvatar, removeAvatar, pickFile,
 });
+// Tooltips are drawn on the page itself, so no sheet, menu or scrolling area can clip or cover them.
+let tip = null, tipFor = null, tipT = 0;
+const hideTip = () => { clearTimeout(tipT); tipFor = null; if (tip) { tip.remove(); tip = null; } };
+function showTip(el) {
+  if (!el.isConnected || el.getAttribute('aria-expanded') === 'true') return;
+  tip = document.createElement('div'); tip.className = 'tipx'; tip.setAttribute('role', 'tooltip'); tip.textContent = el.dataset.tip;
+  document.body.appendChild(tip);
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  const above = el.hasAttribute('data-tip-up') ? r.top - h - 6 >= 4 : r.bottom + 6 + h > innerHeight - 4;
+  tip.style.left = Math.round(Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2))) + 'px';
+  tip.style.top = Math.round(above ? r.top - h - 6 : r.bottom + 6) + 'px';
+}
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType === 'touch') return;
+  const el = e.target.closest && e.target.closest('[data-tip]');
+  if (el === tipFor) return;
+  hideTip();
+  if (el) { tipFor = el; tipT = setTimeout(() => showTip(el), 380); }
+});
+['pointerdown', 'keydown', 'scroll'].forEach((t) => document.addEventListener(t, () => { clearTimeout(tipT); if (tip) { tip.remove(); tip = null; } }, true));
 })();

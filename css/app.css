@@ -75,10 +75,7 @@ kbd { font: 500 11px/1 Inter, system-ui, sans-serif; display: inline-grid; place
 .icon-btn.on-star, .on-star { color: #e6b341; }
 /* Tooltips: labeled on hover (Linear) */
 [data-tip] { position: relative; }
-[data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 6px); transform: translate(-50%, -2px); white-space: nowrap; pointer-events: none; z-index: 40;
-  padding: 5px 8px; border-radius: 7px; background: var(--primary); color: var(--on-primary); font: 500 11.5px/1.2 Inter, system-ui, sans-serif; opacity: 0; transition: opacity 120ms, transform 120ms; }
-[data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); transition-delay: 380ms; }
-[data-tip][data-tip-up]::after { top: auto; bottom: calc(100% + 6px); }
+.tipx { position: fixed; z-index: 500; max-width: calc(100vw - 12px); pointer-events: none; white-space: nowrap; padding: 6px 9px; border-radius: 7px; background: var(--primary); color: var(--on-primary); font: 500 12px/1.25 Inter, system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.22); animation: menuIn 120ms var(--ease); }
 .inp { height: 38px; padding: 0 12px; border-radius: var(--r-sm); background: var(--field); border: 1px solid transparent; font-size: 14px; }
 .inp:hover { background: var(--field-hover); }
 .inp:focus { border-color: var(--line3); background: var(--field); }
@@ -1430,3 +1427,41 @@ html.side-rail .bs-brand { left: 16px; } html.side-rail .bs-brand b { display: n
 /* A scrolled reader header fades the text passing under it. No hard rule there: beside a message divider it read as a doubled, broken line. */
 .mx-read .rd-head.stuck { box-shadow: none; }
 .mx-read .rd-head.stuck::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
+
+/* Settings: one page, every section in order, the rail follows. */
+.settings-pane { position: relative; }
+.settings-pane .set-sec { padding-bottom: 30px; }
+.settings-pane .set-sec + .set-sec { border-top: 1px solid var(--line); padding-top: 30px; }
+.settings-pane .set-sec:last-of-type { padding-bottom: 0; }
+
+/* Writing toolbar: groups that wrap as a whole, pickers that say what is in use. */
+.rt-bar { gap: 2px 10px; row-gap: 4px; }
+.rt-g { display: flex; align-items: center; gap: 1px; }
+.rt-b { min-width: 28px; padding: 0 5px; flex: none; }
+.rt-pick { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; color: var(--ink); white-space: nowrap; }
+.rt-pick .svg { opacity: .6; }
+.rt-font .rt-v { max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
+.rt-b[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+.rt-mark { display: grid; justify-items: center; border-bottom: 3px solid #f2cd2c; line-height: 0; padding-bottom: 1px; }
+.rt-mark .svg { width: 15px; height: 15px; }
+.rt-pop { position: fixed; z-index: 400; background: var(--menu-bg); border: 1px solid var(--line2); border-radius: var(--r-menu); box-shadow: var(--shadow-md); color: var(--ink); animation: menuIn 140ms var(--ease); }
+.rt-fonts { width: min(260px, calc(100vw - 16px)); padding: 6px; }
+.rt-find { width: 100%; height: 34px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: var(--field); color: var(--ink); font-size: 13px; outline: 0; }
+.rt-find:focus { border-color: var(--accent); }
+.rt-list { max-height: min(300px, 46vh); overflow-y: auto; overscroll-behavior: contain; margin-top: 6px; }
+.rt-h { padding: 8px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--ink3); }
+.rt-f { display: block; width: 100%; min-height: 34px; padding: 6px 8px; border-radius: 7px; text-align: left; font-size: 15px; line-height: 1.3; color: var(--ink); }
+.rt-f:hover, .rt-f:focus-visible { background: var(--hover); outline: 0; }
+.rt-f.on { background: var(--sel); }
+.rt-note { padding: 10px 8px; font-size: 12.5px; line-height: 1.5; color: var(--ink2); }
+.rt-note b { display: block; color: var(--ink); margin-bottom: 2px; }
+.rt-note code { font-size: 11.5px; word-break: break-all; }
+.rt-fine { color: var(--ink3); font-size: 11.5px; }
+.rt-swatches { padding: 8px; }
+.rt-grid { display: grid; grid-template-columns: repeat(5, 28px); gap: 6px; }
+.rt-sw { width: 28px; height: 28px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(127,127,127,.35); }
+.rt-sw.on { box-shadow: 0 0 0 2px var(--menu-bg), 0 0 0 4px var(--accent); }
+.rt-none { display: block; width: 100%; margin-top: 8px; padding: 7px; border-radius: 7px; font-size: 12.5px; color: var(--ink2); }
+.rt-none:hover { background: var(--hover); color: var(--ink); }
+/* Highlighted words stay readable on the dark theme. */
+.cs-body [style*="background-color"]:not([color]), .sig-body [style*="background-color"]:not([color]) { color: #1a1a1a; }

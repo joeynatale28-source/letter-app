@@ -92,7 +92,7 @@ const tc = (v) => v === 'system' ? `<div class="tc system"><div class="tc light"
 const LOAD = {};   // section data loaded from the server: rules, senders, grants, audit
 async function need(k, fn) { if (LOAD[k] && LOAD[k].at > Date.now() - 15000) return LOAD[k].v; try { LOAD[k] = { v: await fn(), at: Date.now() }; } catch (e) { LOAD[k] = { v: null, err: errMsg(e), at: Date.now() }; } return LOAD[k].v; }
 const reload = (k) => { delete LOAD[k]; draw(); };
-const loading = (k, fn) => { if (!LOAD[k]) { need(k, fn).then(() => SET && draw()); return '<div class="list-ed"><div class="empty"><span class="spin sm"></span></div></div>'; } return null; };
+const loading = (k, fn) => { if (!LOAD[k]) { need(k, fn).then(() => SET && !document.querySelector('.rt-pop') && draw(true)); return '<div class="list-ed"><div class="empty"><span class="spin sm"></span></div></div>'; } return null; };
 const p3Note = '<div class="set-group"><div class="set-row"><span class="n-ic" style="color:var(--warn)">' + ic('info', 'sm') + '</span><div class="k"><b>Waiting for the server update</b><span>This turns on once Letter’s December database update is applied in Supabase.</span></div></div></div>';
 const sameAi = (g) => (LOAD.grants.v || []).filter((x) => !x.revoked_at && String(x.client_name || 'Assistant').toLowerCase() === String(g.client_name || 'Assistant').toLowerCase());
 const MCP_URL = () => `${R.SB_URL}/functions/v1/mail-mcp`;
@@ -158,7 +158,7 @@ const accentLabel = () => accentName() || (faint() ? `${esc(S.cfg.accent)} is to
 const densityPreview = (rows) => `<div class="pv-rows${rows === 'one' ? ' one' : ''}" data-preview="rows" aria-hidden="true">${[['Maya Chen', 'Homepage review, final round', 'Round four is up. We tightened the hero.'], ['Sam Ortiz', 'Notes from Thursday', 'Attached, sorted by sign-up date.']].map(([w, s, p]) => `<div><i></i><span><b>${w}</b><em>${s}</em><small>${p}</small></span></div>`).join('')}</div>`;
 const panePreview = (v) => `<div class="pv-pane${v === 'off' ? ' off' : ''}" data-preview="readingPane" aria-hidden="true"><i></i><i></i><i></i></div>`;
 // The look changed (here, in Daylight or in Shelf): Settings shows it, and it never counts as an unsaved change
-R.lookChanged = () => { if (!SET) return; DRAFT.cfg.theme = S.cfg.theme; DRAFT.cfg.accent = S.cfg.accent; if (SET.sec === 'appearance' && !(document.activeElement && document.activeElement.matches('[data-accent-custom]'))) R.redrawSettings(); };
+R.lookChanged = () => { if (!SET) return; DRAFT.cfg.theme = S.cfg.theme; DRAFT.cfg.accent = S.cfg.accent; if (!(document.activeElement && document.activeElement.matches('[data-accent-custom]'))) R.redrawSettings(); };
 const extra = (k) => (R.setExtra && R.setExtra[k] ? R.setExtra[k]() : '');
 const SEC = {
   writing: () => '<h2>Writing & alerts</h2><p class="lede">Notifications, templates, saved searches and your away reply.</p>',
@@ -239,7 +239,7 @@ const SEC = {
       <div class="set-row"><div class="k"><b>Shelf and Daylight</b><span>Attach from Shelf, save attachments to Shelf, and add events to Daylight, all with the same account.</span></div><a class="btn sm outline" href="https://drive.joeynatale.com/" target="_blank" rel="noopener">Shelf</a><a class="btn sm outline" href="https://calendar.joeynatale.com/" target="_blank" rel="noopener">Daylight</a></div>
       <div class="set-row"><div class="k"><b>Privacy policy</b><span>How Letter uses Google and Microsoft data</span></div><a class="btn sm outline" href="privacy/" target="_blank" rel="noopener">${ic('ext', 'sm')}Open</a></div></div>`,
 };
-function draw() {
+function draw(keepTyping) {
   if (!SET) return;
   const { wrap, sec } = SET;
   const rail = wrap.querySelector('.settings-rail');
@@ -249,11 +249,45 @@ function draw() {
   }
   drawRail();
   const pane = wrap.querySelector('.settings-pane');
-  const same = pane.dataset.sec === sec, keep = same ? pane.scrollTop : 0;
-  pane.dataset.sec = sec;
-  pane.innerHTML = `<div class="pane-inner${same ? '' : ' enter'}">${SEC[sec]()}${extra(sec)}</div>${saveBar()}`;
-  pane.scrollTop = keep;
-  pane.querySelectorAll('.sig-ed').forEach((box) => { const ed = box.querySelector('[data-sig]'); R.rich.wire(box, ed, () => saveSignature(ed)); });
+  // Every section is on one page. A redraw keeps the section at the top exactly where it was, and (after a background
+  // load) leaves alone the one being typed in.
+  const at = topSection(pane), offset = at ? at.offsetTop - pane.scrollTop : 0;
+  const html = (k) => SEC[k]() + extra(k);
+  const wire = (sec) => sec.querySelectorAll('.sig-ed').forEach((box) => { const ed = box.querySelector('[data-sig]'); R.rich.wire(box, ed, () => saveSignature(ed)); });
+  if (!pane.querySelector('.set-sec')) {
+    pane.innerHTML = `<div class="pane-inner enter">${SECTIONS.map(([k, l]) => `<section class="set-sec" data-sec="${k}" aria-label="${esc(l)}">${html(k)}</section>`).join('')}</div>${saveBar()}`;
+    wire(pane);
+  } else {
+    const typing = document.activeElement && document.activeElement.matches('input:not([type="checkbox"]), textarea, [contenteditable="true"]') ? document.activeElement.closest('.set-sec') : null;
+    pane.querySelectorAll('.set-sec').forEach((el) => { if (keepTyping && el === typing) return; el.innerHTML = html(el.dataset.sec); wire(el); });
+    syncBar();
+  }
+  sizeLast(pane);
+  if (SET.pinned) scrollToSection(SET.pinned);
+  else if (at) { const now = pane.querySelector(`.set-sec[data-sec="${at.dataset.sec}"]`); if (now) pane.scrollTop = now.offsetTop - offset; }
+}
+const topSection = (pane) => { let cur = null; for (const el of pane.querySelectorAll('.set-sec')) if (!cur || el.offsetTop <= pane.scrollTop + 1) cur = el; return cur; };
+// The last section is at least a page tall, so it can be scrolled to the top like the others.
+function sizeLast(pane) { const el = pane.querySelector('.set-sec:last-of-type'); if (el) el.style.minHeight = Math.max(0, pane.clientHeight - 30) + 'px'; }
+function railSel(sec) {
+  if (!SET) return; SET.sec = sec;
+  try { localStorage.setItem('letter.setsec', sec); } catch (e) {}
+  SET.wrap.querySelectorAll('.settings-rail [data-sec]').forEach((b) => { const on = b.dataset.sec === sec; b.classList.toggle('sel', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+}
+function scrollToSection(sec, smooth) {
+  const pane = SET.wrap.querySelector('.settings-pane'), el = pane.querySelector(`.set-sec[data-sec="${sec}"]`); if (!el) return;
+  const top = sec === SECTIONS[0][0] ? 0 : el.offsetTop;
+  pane.scrollTo({ top, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+}
+// A section asked for by name stays in place (even while things above it finish loading) until you scroll yourself.
+function goSection(sec, smooth) { if (!SET) return; SET.pinned = sec; railSel(sec); scrollToSection(sec, smooth); }
+// The rail follows the section at the top of the page; at the very end it is the last one.
+function spy() {
+  if (!SET || SET.pinned) return;
+  const pane = SET.wrap.querySelector('.settings-pane'), edge = pane.scrollTop + 60; let cur = SECTIONS[0][0];
+  pane.querySelectorAll('.set-sec').forEach((el) => { if (el.offsetTop <= edge) cur = el.dataset.sec; });
+  if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2) cur = SECTIONS[SECTIONS.length - 1][0];
+  if (cur !== SET.sec) railSel(cur);
 }
 const sigT = {};
 function saveSignature(ed) {
@@ -263,7 +297,7 @@ function saveSignature(ed) {
   clearTimeout(sigT[id]); sigT[id] = setTimeout(() => { if (!R.demo) q(sb.from('mail_accounts').update({ signature_html: html }).eq('id', id)).catch((x) => fail(x, 'Couldn’t save the signature')); }, 600);
 }
 // A background refresh leaves the page alone while a signature is being typed, so the cursor stays put.
-R.redrawSettings = () => { if (SET && !document.activeElement?.closest?.('.sig-ed')) draw(); };
+R.redrawSettings = () => { if (SET && !document.activeElement?.closest?.('.sig-ed') && !document.querySelector('.rt-pop')) draw(); };
 // The rail, narrowed to the sections that mention what was typed (their names, row titles and descriptions).
 const words = {};
 function sectionText(k) {
@@ -275,7 +309,7 @@ function drawRail() {
   const rail = SET.wrap.querySelector('.settings-rail'), v = rail.querySelector('.sr-find').value.trim().toLowerCase();
   const hits = SECTIONS.filter(([k, l]) => !v || l.toLowerCase().includes(v) || sectionText(k).includes(v));
   rail.querySelector('.sr-list').innerHTML = hits.map(([k, l, i]) => `<button class="nav ${k === SET.sec ? 'sel' : ''}" data-sec="${k}" title="${l}">${ic(i)}<span class="lbl">${l}</span></button>`).join('') || '<p class="sr-none">Nothing matches.</p>';
-  if (v && hits.length && !hits.some(([k]) => k === SET.sec)) { SET.sec = hits[0][0]; draw(); }
+  if (v && hits.length && !hits.some(([k]) => k === SET.sec)) goSection(hits[0][0]);
 }
 let labelT = 0;
 async function act(a, b) {
@@ -347,7 +381,7 @@ R.openSettings = (sec, onClose) => {
   if (!sec) { try { sec = localStorage.getItem('letter.setsec'); } catch (e) {} if (!SECTIONS.some((x) => x[0] === sec)) sec = 'general'; }
   Object.keys(LOAD).forEach((k) => delete LOAD[k]);
   R.menu.close();
-  if (SET) { SET.sec = sec; return draw(); }
+  if (SET) return goSection(sec, true);
   DRAFT = { cfg: { ...S.cfg }, name: S.me.name };
   const wrap = document.createElement('div');
   wrap.innerHTML = `<div class="scrim"></div><div class="settings" role="dialog" aria-modal="true" aria-label="Settings"><nav class="settings-rail"></nav><div class="settings-pane"></div><button class="icon-btn settings-close" aria-label="Close settings" title="Close">${ic('x')}</button></div>`;
@@ -365,7 +399,7 @@ R.openSettings = (sec, onClose) => {
   wrap.querySelector('.scrim').onclick = close; wrap.querySelector('.settings-close').onclick = close;
   SET = { wrap, sec, close };
   R.closeSettings = close;
-  wrap.querySelector('.settings-rail').onclick = (e) => { const b = e.target.closest('[data-sec]'); if (b) { SET.sec = b.dataset.sec; try { localStorage.setItem('letter.setsec', SET.sec); } catch (x) {} draw(); } };
+  wrap.querySelector('.settings-rail').onclick = (e) => { const b = e.target.closest('[data-sec]'); if (b) goSection(b.dataset.sec, true); };
   const pane = wrap.querySelector('.settings-pane');
   pane.addEventListener('click', click);
   pane.addEventListener('input', (e) => {
@@ -385,7 +419,12 @@ R.openSettings = (sec, onClose) => {
       clearTimeout(labelT); labelT = setTimeout(() => { if (!R.demo) q(sb.from('mail_accounts').update({ label: acct.label }).eq('id', id)).catch((x) => fail(x, 'Couldn’t save the name')); }, 500);
     }
   });
-  draw(); R.renderSide();
+  // Scrolling, touching or typing in the page hands the rail back to the scroll position.
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((t) => pane.addEventListener(t, () => { if (SET) SET.pinned = null; }, { passive: true }));
+  let tick = 0;
+  pane.addEventListener('scroll', () => { if (!tick) tick = requestAnimationFrame(() => { tick = 0; spy(); }); }, { passive: true });
+  addEventListener('resize', () => { if (SET && SET.wrap === wrap) sizeLast(pane); });
+  draw(); R.renderSide(); goSection(sec);
   wrap.querySelector('.settings').setAttribute('tabindex', '-1'); wrap.querySelector('.settings').focus({ preventScroll: true });
 };
 R.settingsOpen = () => !!SET;

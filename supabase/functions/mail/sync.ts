@@ -253,8 +253,9 @@ export async function syncAccount(db: SupabaseClient, acct: Account, trigger: st
     const r = acct.provider === 'gmail' ? await syncGmail(db, acct, token, deadline) : await syncOutlook(db, acct, token, deadline)
     // A problem here never fails the sync itself: it is tried again next time.
     try { r.added += await checkInbox(db, acct, token, r.st, deadline) } catch (e) { console.warn('inbox check', acct.id, (e as Error).message) }
-    // Orders and parcels: read new order mail once. Only looks when mail arrived or a backlog is left.
-    if (r.added > 0 || (r.st as any).orders !== 'done') {
+    // Orders and parcels: read new order mail once. New mail after the first sync is counted as a change, so both
+    // counts matter; a quiet run looks at nothing.
+    if (r.added > 0 || r.changed > 0 || (r.st as any).orders !== 'done') {
       try { (r.st as any).orders = await scanOrders(db, acct, token, deadline) } catch (e) { console.warn('orders', acct.id, (e as Error).message) }
     }
     const now = new Date().toISOString()

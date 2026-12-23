@@ -243,6 +243,7 @@ function wire() {
   el.querySelector('#cs-subj').oninput = markDirty; body.oninput = markDirty;
   const q = el.querySelector('[data-quote]'); if (q) q.onclick = () => { body.insertAdjacentHTML('beforeend', '<br>' + d.quoted); d.quoted = ''; q.remove(); markDirty(); };
   const rt = el.querySelector('.cs-rt'), rtt = el.querySelector('[data-rtt]');
+  rtt.onmousedown = (e) => e.preventDefault();   // what you selected stays selected
   rtt.onclick = () => { rt.hidden = !rt.hidden; rtt.setAttribute('aria-pressed', !rt.hidden); };
   R.rich.wire(rt, body, markDirty);
   el.querySelector('[data-attach]').onclick = (e) => openMenu(e.currentTarget, [{ label: 'From this device…', icon: 'upload', run: attachUpload }, { label: 'From Shelf…', icon: 'shelf', run: () => R.X.shelfPicker((files) => { files.forEach((f) => { if (!CS.d.attachments.some((x) => x.kind === 'shelf' && x.id === f.id)) CS.d.attachments.push({ kind: 'shelf', id: f.id, name: f.name, mime: f.mime, size: f.size }); }); paintAtts(); markDirty(); }) }]);
