@@ -841,9 +841,11 @@ const BODY = new Map();   // message id -> {html, text, attachments} | Promise
 R.BODY = BODY; R.BRES = new Map();
 function emptyReader() {
   if (!MAIL.threads.length) return '';   // the list already says it is empty
-  const keys = [['j  k', 'Move up and down'], ['Enter', 'Open'], ['e', 'Archive'], ['r', 'Reply'], ['c', 'Compose'], ['/', 'Search']];
+  const keys = [['Move up and down', 'J', 'K'], ['Open', 'Enter'], ['Reply', 'R'], ['Archive', 'E'], ['Compose', 'C'], ['Search', '/']];
   const at = S.accounts.map((a) => Date.parse(a.last_sync_ok_at || '')).filter(Boolean);
-  return `<div class="rd-empty">${R.emptyHtml('mail', 'Select a conversation', `${S.accounts.length} account${S.accounts.length === 1 ? '' : 's'}${at.length ? ` · last checked ${esc(R.fmtTime(new Date(Math.min(...at)).toISOString()))}` : ''}`)}<dl class="rd-keys">${keys.map(([k, v]) => `<div><dt>${k.split('  ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
+  const sub = `${S.accounts.length} account${S.accounts.length === 1 ? '' : 's'}${at.length ? ` · checked ${esc(R.fmtTime(new Date(Math.min(...at)).toISOString()))}` : ''}`;
+  return `<div class="rd-empty"><div class="rd-idle"><span class="rd-idle-ic">${ic('mail', 'lg')}</span><h3>Select a conversation</h3><p>${sub}</p>
+    <dl class="rd-keys">${keys.map(([label, ...k]) => `<div><dt>${label}</dt><dd>${k.map((x) => `<kbd>${x}</kbd>`).join('')}</dd></div>`).join('')}</dl></div></div>`;
 }
 const paneSkeleton = () => `<div class="rd-col rd-skel" aria-hidden="true"><span class="sk sk-line" style="width:58%;height:18px"></span><span class="sk sk-line" style="width:24%"></span><div style="display:flex;gap:12px;align-items:center;margin-top:18px"><span class="av s36 sk"></span><span class="sk sk-line" style="width:180px"></span></div>${bodySk()}</div>`;
 function revealReader() {}
