@@ -115,20 +115,36 @@ async function testAi(cid) {
     set(true, 'Letter’s side is working. “Last used” updates when the assistant gets through.');
   } catch (e) { set(false, errMsg(e) || 'Couldn’t reach Letter’s connector.'); }
 }
-const SCOPES = [['can_read', 'Read', 'Open conversations'], ['can_search', 'Search', 'Search all mail'], ['can_triage', 'Triage', 'Archive, mark read, label, snooze, spam'], ['can_draft', 'Draft', 'Write drafts for you to review'], ['can_organize', 'Organize', 'Rules, blocking, unsubscribing, Daylight events']];
+const SCOPES = [['can_read', 'Read', 'Open conversations'], ['can_search', 'Search', 'Search all mail'], ['can_triage', 'Triage', 'Archive, mark read, label, snooze, spam'], ['can_draft', 'Draft', 'Write drafts for you to review'], ['can_organize', 'Organize', 'Rules, blocking, unsubscribing, adding events to your Daylight calendar']];
 // Off for every connection until you switch them on here. The Allow popup never offers them.
 const SENSITIVE = [['can_signature', 'Edit signature', 'Read and rewrite your signatures'], ['can_settings', 'Edit settings', 'Theme, density and reading settings'], ['can_send', 'Send email', 'Send mail as you, without asking first']];
 const scopeOn = (g, k) => k === 'can_read' ? !!g.can_read : k === 'can_search' ? !!(g.can_search ?? g.can_read) : SENSITIVE.some(([s]) => s === k) ? g[k] === true : !!(g[k] ?? g.can_write);
 const scopeCell = (g, [k, n, d]) => `<div class="scope"><div class="k"><b>${n}</b><span>${d}</span></div>${R.tog('scope:' + g.client_id + ':' + k, scopeOn(g, k), `aria-label="${n}"`)}</div>`;
+const expiryText = (g) => !g.expires_at ? '' : new Date(g.expires_at) <= new Date() ? 'Expired' : 'Ends ' + new Date(g.expires_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// Which accounts, until when, and a one-click way back to looking only.
+const limitsHtml = (g) => {
+  const on = (id) => !Array.isArray(g.accounts) || g.accounts.includes(id), id = esc(g.client_id);
+  return `<div class="ai-limits"><div class="ai-limit"><span>Accounts</span><div class="ai-chips">${S.accounts.map((a) => `<button class="ai-chip ${on(a.id) ? 'on' : ''}" aria-pressed="${on(a.id)}" data-s="ai-account" data-id="${id}" data-a="${a.id}">${R.provLogo(a.provider)}<span>${esc(a.email)}</span></button>`).join('')}</div></div>
+    <div class="ai-limit"><label for="exp-${id}">Access ends</label><select class="inp ai-exp" id="exp-${id}" data-ai-exp="${id}"><option value="keep" selected>${g.expires_at ? expiryText(g) : 'Never (until revoked)'}</option>${g.expires_at ? '<option value="0">Never (until revoked)</option>' : ''}<option value="1">In 24 hours</option><option value="7">In 7 days</option><option value="30">In 30 days</option></select>
+    <button class="btn sm outline" data-s="ai-readonly" data-id="${id}">Make read-only</button></div></div>`;
+};
 const scopesHtml = (g) => `<div class="scopes">${SCOPES.map((s) => scopeCell(g, s)).join('')}<div class="scope-h">Only when you turn them on</div>${SENSITIVE.map((s) => scopeCell(g, s)).join('')}${g.can_send === true ? `<p class="scope-warn" role="note">${ic('warn', 'sm')}<span>This assistant can send mail as you from any connected account.</span></p>` : ''}</div>`;
+function saveGrant(g, patch, done = 'Access updated. It applies to the next request.') {
+  const all = sameAi(g); all.forEach((x) => Object.assign(x, patch)); draw();
+  q(sb.from('mail_mcp_grants').update(patch).in('client_id', all.map((x) => x.client_id))).then(() => toast(done)).catch((x) => { fail(x, 'Couldn’t save'); reload('grants'); });
+}
+document.addEventListener('change', (e) => {
+  const sel = e.target.closest && e.target.closest('[data-ai-exp]'); if (!sel || sel.value === 'keep') return;
+  const g = (LOAD.grants.v || []).find((x) => x.client_id === sel.dataset.aiExp); if (!g) return;
+  saveGrant(g, { expires_at: +sel.value ? new Date(Date.now() + +sel.value * 864e5).toISOString() : null }, 'Saved');
+});
 function setScope(g, k, on) {
   const patch = { [k]: on };
   if (k === 'can_read' && !on) Object.assign(patch, { can_search: false, can_triage: false, can_draft: false, can_organize: false, can_write: false, can_signature: false, can_settings: false, can_send: false });
   if (k !== 'can_read' && on) patch.can_read = true;
   // Switching one of these must not quietly change the others: older connections read them from can_write.
   for (const o of ['can_triage', 'can_draft', 'can_organize']) if (!(o in patch) && g[o] == null) patch[o] = !!g.can_write;
-  const all = sameAi(g); all.forEach((x) => Object.assign(x, patch)); draw();
-  q(sb.from('mail_mcp_grants').update(patch).in('client_id', all.map((x) => x.client_id))).then(() => toast('Access updated. It applies to the next request.')).catch((x) => { fail(x, 'Couldn’t save'); reload('grants'); });
+  saveGrant(g, patch);
 }
 const SEC = {
   general: () => `<h2>Profile</h2><p class="lede">One account for Letter, Daylight, Shelf and Recall. Changes show up in all four.</p>
@@ -177,7 +193,7 @@ const SEC = {
   ai: () => {
     const head = `<h2>AI access</h2><p class="lede">Let Muse or another assistant read, search, draft and organize your mail. Sending, editing your signature and changing settings stay off unless you turn them on below.</p>`;
     const conn = `<div class="set-group"><div class="set-group-title">Connect an assistant</div>
-      <div class="set-row"><div class="k"><b>Letter’s connector address</b><span>Paste it into your assistant as a custom connector, sign in, and choose Allow.</span></div><button class="btn sm primary" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div></div>`;
+      <div class="set-row"><div class="k"><b>Letter’s connector address</b><span>Paste it into your assistant as a custom connector, sign in, and choose Allow. A new connection starts with Read and Search only.</span><code class="mcp-url">${esc(MCP_URL())}</code></div><button class="btn sm primary" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div></div>`;
     if (!R.P3) return head + conn + p3Note;
     const l = loading('grants', R.D.grants), l2 = loading('audit', R.D.audit);
     // Reconnecting registers an assistant afresh, so one assistant can hold several grants. They show and change as one.
@@ -188,10 +204,10 @@ const SEC = {
     const named = new Set([...by.keys()]);
     const offers = [...new Map(SET.others.filter((o) => !named.has(o.name.toLowerCase())).map((o) => [o.name.toLowerCase(), o])).values()];
     const au = LOAD.audit && LOAD.audit.v || [];
-    return head + conn + `<div class="set-group"><div class="set-group-title">Connected assistants</div>${l || (gs.length ? gs.map((g) => { const ai = R.aiFor(g.client_name); return `<div class="set-row" style="flex-wrap:wrap">${R.aiTile(ai, true)}<div class="k"><b>${esc(ai ? ai.name : g.client_name || 'Assistant')}</b><span>Connected ${R.fmtDate(g.granted_at)}${g.last_used_at ? ` · last used ${R.fmtAgo(g.last_used_at)}` : ' · not used yet'}</span>${g.last_error ? `<span class="bad-txt">Last error${g.last_error_at ? ' ' + R.fmtAgo(g.last_error_at) : ''}: ${esc(g.last_error)}</span>` : ''}${SET.test && SET.test[g.client_id] ? `<span class="ai-test ${SET.test[g.client_id].ok ? 'ok' : 'bad-txt'}" role="status">${esc(SET.test[g.client_id].text)}</span>` : ''}</div>
+    return head + conn + `<div class="set-group"><div class="set-group-title">Connected assistants</div>${l || (gs.length ? gs.map((g) => { const ai = R.aiFor(g.client_name); return `<div class="set-row" style="flex-wrap:wrap">${R.aiTile(ai, true)}<div class="k"><b>${esc(ai ? ai.name : g.client_name || 'Assistant')}</b><span>Connected ${R.fmtDate(g.granted_at)}${g.last_used_at ? ` · last used ${R.fmtAgo(g.last_used_at)}` : ' · not used yet'}${g.expires_at ? ` · ${esc(expiryText(g).replace(/^E/, 'e'))}` : ''}</span>${g.last_error ? `<span class="bad-txt">Last error${g.last_error_at ? ' ' + R.fmtAgo(g.last_error_at) : ''}: ${esc(g.last_error)}</span>` : ''}${SET.test && SET.test[g.client_id] ? `<span class="ai-test ${SET.test[g.client_id].ok ? 'ok' : 'bad-txt'}" role="status">${esc(SET.test[g.client_id].text)}</span>` : ''}</div>
         <div class="ai-acts"><button class="btn sm outline" data-s="ai-test" data-id="${esc(g.client_id)}">Test connection</button><button class="btn sm outline" data-s="ai-reconnect" data-id="${esc(g.client_id)}">Reconnect</button><button class="btn sm danger" data-s="revoke" data-id="${esc(g.client_id)}">Revoke</button></div>
-        ${scopesHtml(g)}</div>`; }).join('') : '<div class="list-ed"><div class="empty">No assistant has access to your mail.</div></div>')}${offers.map((o) => `<div class="set-row">${R.aiTile(R.aiFor(o.name), true)}<div class="k"><b>${esc(o.name)}</b><span>Connected to your account, with no access to your mail</span></div><button class="btn sm outline" data-s="give" data-id="${esc(o.id)}" data-name="${esc(o.name)}">Give access</button></div>`).join('')}</div>
-      <div class="set-group audit"><div class="set-group-title">Activity</div>${l2 || `<div class="list-ed">${au.length ? au.slice(0, 40).map((x) => `<div class="li"><span class="tag-ic">${ic(/^send_/.test(x.tool) ? 'send' : /settings/.test(x.tool) ? 'sliders' : /draft|signature/.test(x.tool) ? 'pen' : /rule|block/.test(x.tool) ? 'filter' : /daylight/.test(x.tool) ? 'calPlus' : 'zap', 'sm')}</span><div class="t"><b class="${x.undone_at ? 'undone' : ''}">${esc(x.result || x.tool)}</b><span title="${esc(new Date(x.created_at).toLocaleString())}">${esc(x.client_name || 'Assistant')} · ${esc(x.target || '')} · ${R.fmtAgo(x.created_at)}${x.undone_at ? ' · undone' : ''}</span></div>${x.undo && !x.undone_at ? `<button class="btn sm ghost" data-s="undo-mcp" data-id="${x.id}">${ic('undo', 'sm')}Undo</button>` : ''}</div>`).join('') : '<div class="empty">Nothing yet. Every action an assistant takes shows here, with Undo.</div>'}</div>`}</div>`;
+        ${limitsHtml(g)}${scopesHtml(g)}</div>`; }).join('') : '<div class="list-ed"><div class="empty">No assistant has access to your mail.</div></div>')}${offers.map((o) => `<div class="set-row">${R.aiTile(R.aiFor(o.name), true)}<div class="k"><b>${esc(o.name)}</b><span>Connected to your account, with no access to your mail</span></div><button class="btn sm outline" data-s="give" data-id="${esc(o.id)}" data-name="${esc(o.name)}">Give access</button></div>`).join('')}</div>
+      <div class="set-group audit"><div class="set-group-title">Activity</div>${l2 || `<div class="list-ed">${au.length ? au.slice(0, SET.auditN || 40).map((x) => `<div class="li"><span class="tag-ic">${ic(/^send_/.test(x.tool) ? 'send' : /settings/.test(x.tool) ? 'sliders' : /draft|signature/.test(x.tool) ? 'pen' : /rule|block/.test(x.tool) ? 'filter' : /daylight/.test(x.tool) ? 'calPlus' : 'zap', 'sm')}</span><div class="t"><b class="${x.undone_at ? 'undone' : ''}">${esc(x.result || x.tool)}</b><span title="${esc(new Date(x.created_at).toLocaleString())}">${esc(x.client_name || 'Assistant')} · ${esc(x.target || '')}${x.meta && (x.meta.account || x.meta.accounts) ? ` · ${esc(x.meta.account || x.meta.accounts.join(', '))}` : ''} · ${esc(new Date(x.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}${x.undone_at ? ' · undone' : ''}</span></div>${x.undo && !x.undone_at ? `<button class="btn sm ghost" data-s="undo-mcp" data-id="${x.id}">${ic('undo', 'sm')}Undo</button>` : ''}</div>`).join('') : '<div class="empty">Nothing yet. Everything an assistant reads or changes shows here.</div>'}${au.length > (SET.auditN || 40) ? '<div class="empty"><button class="btn sm ghost" data-s="audit-more">Show older activity</button></div>' : ''}</div>`}</div>`;
   },
   about: () => `<h2>About & data</h2><p class="lede">What Letter keeps and where.</p>
     <div class="set-group">
@@ -253,6 +269,9 @@ async function act(a, b) {
   if (a === 'give') return R.consentPopup({ name: b.dataset.name, host: 'Already connected to your account', cid: b.dataset.id, pref: {}, onDone: () => reload('grants') });
   if (a === 'revoke') { const g = (LOAD.grants.v || []).find((x) => x.client_id === b.dataset.id); return confirmDialog({ title: `Revoke ${g.client_name || 'this assistant'}?`, text: 'It loses access to Letter immediately. Its past actions stay in the activity log, and you can connect it again any time.', ok: 'Revoke', run: async () => { try { await endAi(g); toast(`${g.client_name || 'Assistant'} can’t use Letter any more`); } catch (e) { fail(e, 'Couldn’t revoke'); } reload('grants'); } }); }
   if (a === 'ai-test') return testAi(b.dataset.id);
+  if (a === 'audit-more') { SET.auditN = (SET.auditN || 40) + 80; return draw(); }
+  if (a === 'ai-readonly') { const g = (LOAD.grants.v || []).find((x) => x.client_id === b.dataset.id); return saveGrant(g, { can_read: true, can_search: true, can_triage: false, can_draft: false, can_organize: false, can_write: false, can_signature: false, can_settings: false, can_send: false }, 'This assistant can now only read and search'); }
+  if (a === 'ai-account') { const g = (LOAD.grants.v || []).find((x) => x.client_id === b.dataset.id); const all = S.accounts.map((x) => x.id); const have = new Set(Array.isArray(g.accounts) ? g.accounts : all); have.has(b.dataset.a) ? have.delete(b.dataset.a) : have.add(b.dataset.a); const list = all.filter((x) => have.has(x)); return saveGrant(g, { accounts: list.length === all.length ? null : list }); }
   if (a === 'ai-reconnect') { const g = (LOAD.grants.v || []).find((x) => x.client_id === b.dataset.id); const n = g.client_name || 'this assistant'; return confirmDialog({ title: `Reconnect ${n}?`, text: `Letter forgets this connection. Then, in ${n}, disconnect Letter and connect it again, and choose Allow.`, ok: 'Reconnect', danger: false, run: async () => { try { await endAi(g); toast(`Now connect Letter again from ${n}`); } catch (e) { fail(e, 'Couldn’t reset the connection'); } reload('grants'); } }); }
   if (a === 'undo-mcp') { b.disabled = true; try { await R.mailApi('undo_mcp', { id: b.dataset.id }); toast('Undone', { icon: 'undo' }); R.refreshList && R.refreshList(); } catch (e) { fail(e, 'Couldn’t undo that'); } return reload('audit'); }
   if (a === 'discard') return discard();

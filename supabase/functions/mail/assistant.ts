@@ -10,10 +10,10 @@ const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16)
 
 export async function assistantSend(db: SupabaseClient, uid: string, b: any) {
   const clientId = String(b.client_id || '')
-  const { data: g } = await db.from('mail_mcp_grants').select('client_id,client_name,can_read,can_send').eq('user_id', uid).eq('client_id', clientId).is('revoked_at', null).maybeSingle()
-  if (!g || g.can_read !== true || g.can_send !== true) throw new HttpError(403, 'no_permission', 'Send email is switched off for this assistant in Letter → Settings → AI access.')
+  const { data: g } = await db.from('mail_mcp_grants').select('client_id,client_name,can_read,can_send,accounts,expires_at').eq('user_id', uid).eq('client_id', clientId).is('revoked_at', null).maybeSingle()
+  if (!g || g.can_read !== true || g.can_send !== true || (g.expires_at && Date.parse(g.expires_at) <= Date.now())) throw new HttpError(403, 'no_permission', 'Send email is switched off for this assistant in Letter → Settings → AI access.')
   const { data: a } = await db.from('mail_accounts').select('id,email,signature_html').eq('user_id', uid).eq('id', String(b.account_id || '')).maybeSingle()
-  if (!a) throw new HttpError(404, 'no_account', 'Send from one of the accounts connected to Letter (see list_accounts).')
+  if (!a || (Array.isArray(g.accounts) && !g.accounts.includes(a.id))) throw new HttpError(404, 'no_account', 'Send from one of the accounts connected to Letter (see list_accounts).')
   let mode: 'new' | 'reply' | 'reply_all' = 'new', ref: string | null = null
   if (b.ref_message_id) {
     const { data: m } = await db.from('mail_messages').select('id,account_id').eq('user_id', uid).eq('id', String(b.ref_message_id)).maybeSingle()

@@ -1085,3 +1085,14 @@ mark { background: color-mix(in srgb, var(--accent) 32%, transparent); color: in
 .mx-empty { place-items: start center; padding: 56px 24px 24px; }
 .es { min-height: 0; }
 .row:hover .r-icons, .row:focus-within .r-icons { visibility: hidden; }
+
+/* AI access: the address shown in full, and each connection's limits */
+.mcp-url { display: block; margin-top: 6px; padding: 6px 9px; border-radius: 8px; background: var(--fill); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+.ai-limits { flex: 0 0 100%; display: grid; gap: 8px; margin-top: 6px; }
+.ai-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.ai-limit > span:first-child, .ai-limit > label { width: 92px; color: var(--ink3); flex: none; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; flex: 1; }
+.ai-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; color: var(--ink3); font-size: 12px; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.ai-chip svg, .ai-chip img { width: 13px; height: 13px; flex: none; }
+.ai-chip.on { background: var(--sel); color: var(--ink); border-color: transparent; }
+.ai-exp { width: auto; min-width: 190px; }

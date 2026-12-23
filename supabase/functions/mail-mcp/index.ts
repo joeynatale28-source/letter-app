@@ -34,11 +34,11 @@ async function internal(uid: string, body: Record<string, unknown>) {
   return j
 }
 const brief = (m: any, accts: any[]) => ({ id: m.id, thread: m.thread_key, account: (accts.find((a) => a.id === m.account_id) || {}).email, folder: m.folder, from: m.from_name ? `${m.from_name} <${m.from_email}>` : m.from_email, subject: m.subject, preview: m.snippet, date: m.received_at, unread: !m.is_read, starred: m.is_starred, attachments: m.has_attachments, category: m.category || undefined, spam_signals: m.risk?.why || undefined, snoozed_until: m.snoozed_until || undefined })
-async function mine(uid: string, idsIn: unknown) {
+async function mine(uid: string, idsIn: unknown, accounts: string[]) {
   const ids = (Array.isArray(idsIn) ? idsIn : []).map(String).slice(0, 100)
   if (!ids.length) throw Error('message_ids is empty')
-  const { data } = await db.from('mail_messages').select('id,folder,is_read,is_starred,labels,account_id,snoozed_until').eq('user_id', uid).in('id', ids)
-  if (!data?.length) throw Error('None of those messages are in Letter')
+  const { data } = await db.from('mail_messages').select('id,folder,is_read,is_starred,labels,account_id,snoozed_until').eq('user_id', uid).in('account_id', accounts).in('id', ids)
+  if (!data?.length) throw Error('None of those messages are in Letter, or they are in an account this connection can’t see')
   return data
 }
 // A conversation, counted as the Letter app counts it: one account and thread, and the same automated notice sent
@@ -116,8 +116,19 @@ async function replyTo(uid: string, A: any[], a: any) {
 
 async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
   const { data: accts } = await db.from('mail_accounts').select('id,provider,email,label,status,display_name').eq('user_id', uid).order('position')
-  const A = accts || []
-  const audit = async (target: string, result: string, undo: unknown = null) => { await db.from('mail_mcp_audit').insert({ user_id: uid, client_id: grant.client_id, client_name: grant.client_name, tool, target: clip(target, 300), result: clip(result, 500), undo }) }
+  // A connection limited to some accounts sees and touches only those.
+  const scoped = Array.isArray(grant.accounts)
+  const A = (accts || []).filter((x) => !scoped || grant.accounts.includes(x.id))
+  const AID = A.length ? A.map((x) => x.id) : ['00000000-0000-0000-0000-000000000000']
+  const emailOf = (id: string) => (A.find((x) => x.id === id) || {}).email as string | undefined
+  const used = new Set<string>()
+  const see = (rows: any[]) => { for (const r of rows) { const e = emailOf(r.account_id); if (e) used.add(e) } return rows }
+  const owned = async (ids: unknown) => see(await mine(uid, ids, AID))
+  const meta = () => (used.size ? { accounts: [...used] } : null)
+  const audit = async (target: string, result: string, undo: unknown = null) => { await db.from('mail_mcp_audit').insert({ user_id: uid, client_id: grant.client_id, client_name: grant.client_name, tool, target: clip(target, 300), result: clip(result, 500), undo, meta: meta() }) }
+  // Reading and searching are written down too.
+  const seen = async <T,>(target: string, result: string, value: T, rows: { account?: string }[] = []) => { for (const r of rows) if (r.account) used.add(r.account); await audit(target, result, null); return value }
+  if (scoped && ['list_rules', 'create_rule', 'block_sender', 'unblock_sender'].includes(tool)) throw Error('Rules and blocked senders apply to every account, and this connection is limited to some accounts')
   // Signature and settings changes are logged before they are made: no log entry, no change.
   const logChange = async (target: string, result: string, undo: unknown, meta: unknown) => {
     const { data, error } = await db.from('mail_mcp_audit').insert({ user_id: uid, client_id: grant.client_id, client_name: grant.client_name, tool, target: clip(target, 300), result: clip(result, 500), undo, meta }).select('id').single()
@@ -126,10 +137,10 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
   }
   const notMade = (id: string) => db.from('mail_mcp_audit').update({ result: 'Change failed, nothing was saved', undo: null }).eq('id', id)
   switch (tool) {
-    case 'list_accounts': return A.map((x) => ({ id: x.id, provider: x.provider, email: x.email, label: x.label, status: x.status }))
+    case 'list_accounts': return seen('Accounts', `Listed ${A.length} account${A.length === 1 ? '' : 's'}`, A.map((x) => ({ id: x.id, provider: x.provider, email: x.email, label: x.label, status: x.status })), A.map((x) => ({ account: x.email })))
     case 'list_threads': {
       const lim = Math.min(Math.max(Number(a.limit) || 25, 1), 100), f = a.folder || 'inbox', now = new Date().toISOString()
-      let q = db.from('mail_messages').select(LIST).eq('user_id', uid).eq('older', false).order('received_at', { ascending: false }).limit(1000)
+      let q = db.from('mail_messages').select(LIST).eq('user_id', uid).in('account_id', AID).eq('older', false).order('received_at', { ascending: false }).limit(1000)
       if (f === 'starred') q = q.eq('is_starred', true).neq('folder', 'trash').neq('folder', 'spam')
       else if (f === 'snoozed') q = q.gt('snoozed_until', now)
       else { q = q.eq('folder', f); if (f === 'inbox') q = q.or(`snoozed_until.is.null,snoozed_until.lt.${now}`) }
@@ -140,15 +151,15 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       const all = conversations(data || []).filter((t) => (!cat || t.category === cat) && (!a.unread_only || t.unread))
       const page = all.slice(0, lim)
       const out = await briefs(uid, page.map((t) => t.last), A)
-      return {
+      return seen(f, `Listed ${out.length} conversation${out.length === 1 ? '' : 's'} in ${f}`, {
         threads: out.map((b: any, i: number) => ({ ...b, category: page[i].category, unread: page[i].unread, message_ids: page[i].ids })),
         total_conversations: all.length, unread_conversations: all.filter((t) => t.unread).length,
         next_before: all.length > lim ? page[page.length - 1].last.received_at : null,
-      }
+      }, out)
     }
     case 'search_mail': {
       const lim = Math.min(Math.max(Number(a.limit) || 25, 1), 100)
-      let q = db.from('mail_messages').select(LIST).eq('user_id', uid).neq('folder', 'trash').order('received_at', { ascending: false }).limit(lim)
+      let q = db.from('mail_messages').select(LIST).eq('user_id', uid).in('account_id', AID).neq('folder', 'trash').order('received_at', { ascending: false }).limit(lim)
       let words = String(a.query || '')
       words = words.replace(/\bfrom:(\S+)/gi, (_, v) => { q = q.or(`from_email.ilike.%${v.replace(/[,()%]/g, '')}%,from_name.ilike.%${v.replace(/[,()%]/g, '')}%`); return '' })
       words = words.replace(/\bsubject:("[^"]+"|\S+)/gi, (_, v) => { q = q.ilike('subject', `%${v.replace(/"/g, '').replace(/[%]/g, '')}%`); return '' })
@@ -158,10 +169,11 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       if (rest) q = q.textSearch('search', rest.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}@._-]/gu, '')).filter(Boolean).join(' & '), { config: 'simple' })
       const { data, error } = await q
       if (error) throw Error('Search failed: ' + error.message)
-      return { messages: await briefs(uid, data || [], A), next_before: (data || []).length >= lim ? data![data!.length - 1].received_at : null }
+      const found = await briefs(uid, data || [], A)
+      return seen(clip(a.query, 200), `Searched “${clip(a.query, 100)}”: ${found.length} found`, { messages: found, next_before: (data || []).length >= lim ? data![data!.length - 1].received_at : null }, found)
     }
     case 'read_thread': {
-      const { data: m } = await db.from('mail_messages').select('id,account_id,thread_key').eq('user_id', uid).eq('id', a.message_id).maybeSingle()
+      const { data: m } = await db.from('mail_messages').select('id,account_id,thread_key').eq('user_id', uid).in('account_id', AID).eq('id', a.message_id).maybeSingle()
       if (!m) throw Error('No such message')
       const { data: msgs }: { data: any[] | null } = await db.from('mail_messages').select(`${LIST},cc_addrs`).eq('user_id', uid).eq('account_id', m.account_id).eq('thread_key', m.thread_key).order('received_at').limit(30)
       const out: any[] = []
@@ -171,11 +183,12 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
         try { const b = await internal(uid, { action: 'body', id: x.id }); body = b.text || textOf(b.html || ''); files = (b.attachments || []).map((f: any) => ({ name: f.name || f.filename, type: f.mime, size: f.size })) } catch (e) { body = '(Letter could not open this message: ' + (e as Error).message + ')' }
         out.push({ ...brief(x, A), sender_check: who[x.id], attachment_list: files, to: (x.to_addrs || []).map((t: any) => t.email), cc: (x.cc_addrs || []).map((t: any) => t.email), body: clip(body, 20000) })
       }
-      return { thread: m.thread_key, messages: out }
+      const subject = (msgs || [])[0]?.subject || '(no subject)'
+      return seen(subject, `Read “${clip(subject, 120)}” (${out.length} message${out.length === 1 ? '' : 's'})`, { thread: m.thread_key, messages: out }, [{ account: emailOf(m.account_id) }])
     }
     case 'triage_summary': {
       const now = new Date().toISOString()
-      const { data } = await db.from('mail_messages').select(LIST).eq('user_id', uid).eq('older', false).eq('folder', 'inbox').or(`snoozed_until.is.null,snoozed_until.lt.${now}`).order('received_at', { ascending: false }).limit(1000)
+      const { data } = await db.from('mail_messages').select(LIST).eq('user_id', uid).in('account_id', AID).eq('older', false).eq('folder', 'inbox').or(`snoozed_until.is.null,snoozed_until.lt.${now}`).order('received_at', { ascending: false }).limit(1000)
       const own = new Set(A.map((x) => x.email.toLowerCase()))
       const rows = data || []
       const person = (m: any) => (m.category || 'primary') === 'primary' && !/^(no-?reply|notifications?|news|info|hello|team|support|billing|alerts?)[@+.]/i.test(m.from_email)
@@ -183,35 +196,35 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       const needsReply = rows.filter((m) => person(m) && !m.risk && (m.to_addrs || []).some((t: any) => own.has(String(t.email).toLowerCase())) && /\?|let me know|can you|could you|please|thoughts|when (are|can)|are you free/i.test(`${m.subject} ${m.snippet}`))
       const convs = conversations(rows), counts: Record<string, number> = { primary: 0, updates: 0, promotions: 0 }; for (const t of convs.filter((t) => t.unread)) counts[t.category]++
       const events = rows.filter((m) => !m.risk && /\binvit(e|ation)\b|\brsvp\b|\bappointment\b|\breservation\b|\bflight\b|\bitinerary\b|\bmeet(ing)? (on|at)\b|\b(mon|tues|wednes|thurs|fri|satur|sun)day at \d/i.test(`${m.subject} ${m.snippet}`))
-      return { unread_from_people: await briefs(uid, unreadPeople.slice(0, 20), A), likely_needs_reply: await briefs(uid, needsReply.slice(0, 15), A), possible_spam_or_phishing: await briefs(uid, rows.filter((m) => m.risk).slice(0, 15), A), events_detected: await briefs(uid, events.slice(0, 10), A), unread_by_category: counts, inbox_total: convs.length, unread_total: convs.filter((t) => t.unread).length, counted_in: 'conversations' }
+      return seen('Inbox', 'Read the Inbox triage summary', { unread_from_people: await briefs(uid, unreadPeople.slice(0, 20), A), likely_needs_reply: await briefs(uid, needsReply.slice(0, 15), A), possible_spam_or_phishing: await briefs(uid, rows.filter((m) => m.risk).slice(0, 15), A), events_detected: await briefs(uid, events.slice(0, 10), A), unread_by_category: counts, inbox_total: convs.length, unread_total: convs.filter((t) => t.unread).length, counted_in: 'conversations' }, A.map((x) => ({ account: x.email })))
     }
-    case 'list_labels': { const { data } = await db.from('mail_labels').select('account_id,name,kind').eq('user_id', uid).eq('kind', 'user'); return (data || []).map((l) => ({ account: (A.find((x) => x.id === l.account_id) || {}).email, name: l.name })) }
+    case 'list_labels': { const { data } = await db.from('mail_labels').select('account_id,name,kind').eq('user_id', uid).in('account_id', AID).eq('kind', 'user'); const out = (data || []).map((l) => ({ account: emailOf(l.account_id), name: l.name })); return seen('Labels', `Listed ${out.length} labels`, out, out) }
     case 'list_rules': {
       const [{ data: r }, { data: s }] = await Promise.all([db.from('mail_rules').select('id,name,match,actions,enabled,created_by,hits').eq('user_id', uid), db.from('mail_senders').select('address,kind,name').eq('user_id', uid)])
-      return { rules: r || [], senders: s || [] }
+      return seen('Rules and senders', 'Listed rules and blocked senders', { rules: r || [], senders: s || [] })
     }
-    case 'list_drafts': { const { data } = await db.from('mail_drafts').select('id,account_id,mode,subject,to_addrs,source,status,send_at,updated_at,attachments').eq('user_id', uid).in('status', ['draft', 'scheduled', 'failed']).order('updated_at', { ascending: false }).limit(Math.min(Number(a.limit) || 25, 100)); return (data || []).map((d) => ({ ...d, account: (A.find((x) => x.id === d.account_id) || {}).email })) }
+    case 'list_drafts': { const { data } = await db.from('mail_drafts').select('id,account_id,mode,subject,to_addrs,source,status,send_at,updated_at,attachments').eq('user_id', uid).in('account_id', AID).in('status', ['draft', 'scheduled', 'failed']).order('updated_at', { ascending: false }).limit(Math.min(Number(a.limit) || 25, 100)); const out = (data || []).map((d) => ({ ...d, account: emailOf(d.account_id) })); return seen('Drafts', `Listed ${out.length} draft${out.length === 1 ? '' : 's'}`, out, out) }
     case 'list_shelf_files': {
       let q = db.from('shelf_files').select('id,name,mime,size,library,updated_at').eq('owner', uid).is('trashed_at', null).eq('ready', true).order('updated_at', { ascending: false }).limit(Math.min(Number(a.limit) || 25, 100))
       if (a.query) q = q.ilike('name', `%${String(a.query).replace(/[%,]/g, '')}%`)
-      const { data } = await q; return data || []
+      const { data } = await q; return seen(clip(a.query || 'Shelf files', 200), `Listed ${(data || []).length} Shelf files`, data || [])
     }
     // ---------- triage ----------
     case 'archive': case 'move_to_inbox': case 'report_spam': {
-      const rows = await wholeConversations(uid, await mine(uid, a.message_ids))
+      const rows = await wholeConversations(uid, await owned(a.message_ids))
       const move = tool === 'archive' ? 'archive' : tool === 'report_spam' ? 'spam' : 'inbox'
       const r = await internal(uid, { action: 'modify', ids: rows.map((x) => x.id), move })
       await audit(`${r.done.length} message(s)`, `${tool === 'archive' ? 'Archived' : tool === 'report_spam' ? 'Moved to Spam' : 'Moved to Inbox'} ${r.done.length}${r.failed.length ? `, ${r.failed.length} failed` : ''}`, { moves: rows.filter((x) => r.done.includes(x.id)).map((x) => ({ id: x.id, folder: x.folder })) })
       return r
     }
     case 'not_spam': {
-      const rows = await mine(uid, a.message_ids)
+      const rows = await owned(a.message_ids)
       const r = await internal(uid, { action: 'not_spam', ids: rows.map((x) => x.id) })
       await audit(`${r.done.length} message(s)`, `Not spam: ${r.done.length} back to Inbox`, { moves: rows.filter((x) => r.done.includes(x.id)).map((x) => ({ id: x.id, folder: x.folder })) })
       return r
     }
     case 'mark_read': case 'star': {
-      const picked = await mine(uid, a.message_ids)
+      const picked = await owned(a.message_ids)
       const rows = tool === 'mark_read' ? await wholeConversations(uid, picked) : picked
       const key = tool === 'mark_read' ? 'read' : 'starred', val = tool === 'mark_read' ? !!a.read : !!a.starred
       const r = await internal(uid, { action: 'modify', ids: rows.map((x) => x.id), [key]: val })
@@ -220,13 +233,13 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     }
     case 'snooze': {
       const until = new Date(String(a.until)); if (isNaN(+until) || +until < Date.now()) throw Error('until must be a future ISO date-time')
-      const rows = await mine(uid, a.message_ids)
+      const rows = await owned(a.message_ids)
       await db.from('mail_messages').update({ snoozed_until: until.toISOString() }).eq('user_id', uid).in('id', rows.map((x) => x.id))
       await audit(`${rows.length} message(s)`, `Snoozed ${rows.length} until ${until.toISOString()}`, { snooze: rows.map((x) => ({ id: x.id, snoozed_until: x.snoozed_until })) })
       return { snoozed: rows.length, until: until.toISOString() }
     }
     case 'label': {
-      const rows = await mine(uid, a.message_ids)
+      const rows = await owned(a.message_ids)
       const name = clip(String(a.label).trim(), 100); if (!name) throw Error('label is required')
       let done = 0
       for (const acct of A) {
@@ -261,7 +274,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       return { draft_id: d.id, status: 'draft', note: 'Saved as a draft in Letter. Joey reviews and sends it.' }
     }
     case 'update_draft': case 'attach_from_shelf': {
-      const { data: d } = await db.from('mail_drafts').select('id,source,status,subject,html,attachments').eq('user_id', uid).eq('id', a.draft_id).maybeSingle()
+      const { data: d } = await db.from('mail_drafts').select('id,account_id,source,status,subject,html,attachments').eq('user_id', uid).in('account_id', AID).eq('id', a.draft_id).maybeSingle()
       if (!d || d.source !== 'muse' || !['draft', 'failed'].includes(d.status)) throw Error('You can only change drafts you wrote that haven’t been sent')
       const patch: any = { updated_at: new Date().toISOString() }
       if (tool === 'update_draft') { if (a.subject != null) patch.subject = clip(a.subject, 900); if (a.body != null) patch.html = asHtml(String(a.body)) }
@@ -276,13 +289,14 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     }
     // ---------- signature ----------
     case 'get_signature': {
-      let q = db.from('mail_accounts').select('id,email,signature_html').eq('user_id', uid).order('position')
+      let q = db.from('mail_accounts').select('id,email,signature_html').eq('user_id', uid).in('id', AID).order('position')
       if (a.account_id) q = q.eq('id', a.account_id)
       const { data } = await q
-      return { signatures: (data || []).map((x) => ({ account_id: x.id, email: x.email, signature_html: x.signature_html || '' })) }
+      const out = (data || []).map((x) => ({ account_id: x.id, email: x.email, signature_html: x.signature_html || '' }))
+      return seen('Signatures', 'Read signatures', { signatures: out }, out.map((x) => ({ account: x.email })))
     }
     case 'update_signature': {
-      const { data: x } = await db.from('mail_accounts').select('id,email,signature_html').eq('user_id', uid).eq('id', a.account_id).maybeSingle()
+      const { data: x } = await db.from('mail_accounts').select('id,email,signature_html').eq('user_id', uid).in('id', AID).eq('id', a.account_id).maybeSingle()
       if (!x) throw Error('account_id must be one from list_accounts')
       const raw = String(a.signature ?? '')
       if (raw.length > 20_000) throw Error('That signature is too long')
@@ -298,7 +312,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       if (readError) throw Error('Couldn’t read the settings')
       const prefs: any = row?.prefs || {}
       const current = Object.fromEntries(Object.entries(SETTINGS).map(([k, d]) => [k, prefs[k] ?? d]))
-      if (tool === 'get_settings') return { settings: current }
+      if (tool === 'get_settings') return seen('Settings', 'Read the display settings', { settings: current })
       const patch: Record<string, unknown> = {}
       for (const k of Object.keys(SETTINGS)) if (a[k] !== undefined && a[k] !== null && a[k] !== current[k]) patch[k] = a[k]
       const keys = Object.keys(patch)
@@ -313,6 +327,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       const list = (v: any) => (v || []).map(parseAddr).filter((x: any) => x.email)
       const to = list(a.to)
       if (!to.length) throw Error('to needs at least one address')
+      if (!emailOf(a.account_id)) throw Error('account_id must be one from list_accounts')
       return await internal(uid, { action: 'send_ai', client_id: grant.client_id, account_id: a.account_id, to, cc: list(a.cc), bcc: list(a.bcc), subject: a.subject, html: asHtml(String(a.body)) })
     }
     case 'send_reply': {
@@ -342,6 +357,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
     }
     case 'unsubscribe': {
       // Never sends mail: a list that only unsubscribes by email comes back as something for Joey to do.
+      await owned([a.message_id])
       const r = await internal(uid, { action: 'unsubscribe', message_id: a.message_id, cleanup: a.cleanup || 'keep' })
       if (r.needs_mailto) return { done: false, note: `This list only unsubscribes by email (${r.mailto}). Letter doesn’t send unsubscribe emails for assistants, so Joey has to do it in Letter.` }
       await audit(r.sender, `Unsubscribed from ${r.sender}${r.moved ? `; ${r.moved} moved` : ''}`, { unsubscribe: r.sender })
@@ -368,6 +384,7 @@ Deno.serve(pipeline([withOAuthProtectedResource(), withSupabase({ auth: 'user' }
   const uid = identity.user.id
   const { data: g } = await db.from('mail_mcp_grants').select('*').eq('user_id', uid).eq('client_id', clientId).is('revoked_at', null).maybeSingle()
   if (!g || !g.can_read) { await refused(uid, clientId).catch(() => {}); return fail('insufficient_scope', 403, NOT_APPROVED) }
+  if (g.expires_at && Date.parse(g.expires_at) <= Date.now()) return fail('insufficient_scope', 403, 'This connection has expired. Set a new end date in Letter, under Settings, AI access.')
   const grant = { ...g, can_search: g.can_search ?? g.can_read, can_triage: g.can_triage ?? g.can_write, can_draft: g.can_draft ?? g.can_write, can_organize: g.can_organize ?? g.can_write, can_signature: g.can_signature === true, can_settings: g.can_settings === true, can_send: g.can_send === true }
   if (req.method === 'GET') return new Response('MCP event streams are request scoped.', { status: 405, headers: { allow: 'POST, OPTIONS', 'cache-control': 'no-store' } })
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST, OPTIONS' } })

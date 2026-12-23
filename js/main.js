@@ -404,7 +404,7 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       <p class="oc-redirect">Requesting app: ${esc(host)}</p>
       <div class="oc-account">${R.meAv('s40')}<span><small>Signed in as</small><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></span></div>
       <p class="oc-allow">This will allow ${esc(name)} to</p>
-      <div class="oc-perms">${sw('read', 'Read', 'Open conversations in every connected account and see a triage summary.')}${sw('search', 'Search', 'Search all of your mail by sender, subject and words.')}${sw('triage', 'Triage', 'Archive, mark read, label, snooze and move to or from spam.')}${sw('draft', 'Draft', 'Write drafts for you to review.')}${sw('organize', 'Organize', 'Rules, blocking senders, unsubscribing and Daylight events.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
+      <div class="oc-perms">${sw('read', 'Read', 'Open conversations in every connected account and see a triage summary.')}${sw('search', 'Search', 'Search all of your mail by sender, subject and words.')}${sw('triage', 'Triage', 'Archive, mark read, label, snooze and move to or from spam.')}${sw('draft', 'Draft', 'Write drafts for you to review.')}${sw('organize', 'Organize', 'Rules, blocking senders, unsubscribing and adding events to your Daylight calendar.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
       <p class="oc-summary" id="oc-sum"></p><div class="err" id="oc-err" role="alert"></div>
       <p class="oc-never">${ic('lock', 'sm')}<span>This does not let ${esc(name)} send mail, edit your signature or change settings. Those stay off unless you turn them on in Settings → AI access.</span></p>
       <p class="oc-foot">You can disconnect ${esc(name)} from your Letter account at any time in Settings → AI access.</p>`,
@@ -428,7 +428,7 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       allow.onclick = async () => {
         allow.disabled = deny.disabled = true; err.textContent = '';
         try {
-          await q(sb.from('mail_mcp_grants').upsert({ user_id: S.me.id, client_id: cid, client_name: name, can_read: perm.read, can_search: perm.search, can_write: perm.draft || perm.organize, can_delete: false, can_triage: perm.triage, can_signature: false, can_settings: false, can_send: false, can_draft: perm.draft, can_organize: perm.organize, last_error: null, last_error_at: null, revoked_at: null, granted_at: new Date().toISOString() }, { onConflict: 'user_id,client_id' }));
+          await q(sb.from('mail_mcp_grants').upsert({ user_id: S.me.id, client_id: cid, client_name: name, can_read: perm.read, can_search: perm.search, can_write: perm.draft || perm.organize, can_delete: false, can_triage: perm.triage, can_signature: false, can_settings: false, can_send: false, can_draft: perm.draft, can_organize: perm.organize, last_error: null, last_error_at: null, revoked_at: null, expires_at: null, granted_at: new Date().toISOString() }, { onConflict: 'user_id,client_id' }));
           done = true;
           const redirect = onAllow ? await onAllow() : null;
           dl.querySelector('.dlg-b').innerHTML = `<div class="oc-logos">${aiTile(ai, false, name)}</div><h3 class="oc-h">${esc(name)} is connected</h3><p class="oc-redirect">${redirect ? `Returning you to ${esc(name)}…` : `${esc(name)} can use Letter now.`}</p>`;
