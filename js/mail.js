@@ -370,7 +370,7 @@ const CLAIMS = [['paypal', 'paypal.com'], ['apple', 'apple.com icloud.com'], ['a
   ['google', 'google.com youtube.com googlemail.com'], ['netflix', 'netflix.com'], ['venmo', 'venmo.com'], ['usps', 'usps.com usps.gov'], ['fedex', 'fedex.com'], ['coinbase', 'coinbase.com'], ['docusign', 'docusign.com docusign.net'],
   ['playstation', 'playstation.com sony.com'], ['rockstar games', 'rockstargames.com'], ['claude', 'claude.com claude.ai anthropic.com'], ['anthropic', 'anthropic.com claude.com'], ['openai', 'openai.com chatgpt.com'],
   ['chatgpt', 'openai.com chatgpt.com'], ['github', 'github.com'], ['supabase', 'supabase.com supabase.io'], ['namecheap', 'namecheap.com'], ['doordash', 'doordash.com'], ['shutterfly', 'shutterfly.com'], ['world aquatics', 'worldaquatics.com shop-worldaquatics.com']]
-  .map(([n, d]) => [new RegExp(`^(the )?${n}\\b|\\b${n} (support|security|team|billing|account|service)`, 'i'), d.split(' ')]);
+  .map(([n, d]) => [new RegExp(`^(the )?${n}( inc\\.?| llc)?$|\\b${n} (support|security|team|billing|accounts?|service|help)\\b`, 'i'), d.split(' ')]);
 const orgOf = (d) => { const p = d.split('.'); const n = p.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(p[p.length - 2]) && p[p.length - 1].length === 2 ? 3 : 2; return p.slice(-n).join('.'); };
 const AUTO_LOCAL = /^(no-?reply|do-?not-?reply|donotreply|info|hello|hi|team|news|newsletter|support|help|notifications?|alerts?|updates?|marketing|billing|accounts?|service|mail|email|admin)\b/i;
 // A colleague or teacher writing by hand from a work address: a person, so their initial and no check.

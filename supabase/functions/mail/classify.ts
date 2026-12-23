@@ -84,7 +84,7 @@ export function riskOf(m: Msg, level: Sensitivity = 'normal') {
   const brand = BRANDS.find((b) => new RegExp('\\b' + b + '\\b').test(name) || String(m.subject || '').toLowerCase().includes(b + ' account'))
   if (brand && fromD && !orgDomain(fromD).includes(brand.replace(/\s+/g, '')) && (FREEMAIL_DOMAIN.test(fromD) || !fromD.includes(brand.split(' ')[0]))) strong.push(`Says it’s from ${brand.replace(/\b\w/g, (c) => c.toUpperCase())}, but was sent from ${fromD}`)
   // "PlayStation Support" from somewhere that isn't PlayStation's.
-  const claim = !SHOP_SENDERS[email] && CLAIMS.find(([n]) => new RegExp(`^(the )?${n}\\b|\\b${n} (support|security|team|billing|account|service)`).test(name))
+  const claim = !SHOP_SENDERS[email] && CLAIMS.find(([n]) => new RegExp(`^(the )?${n}( inc\\.?| llc)?$|\\b${n} (support|security|team|billing|accounts?|service|help)\\b`).test(name))
   if (claim && fromD && !claim[1].includes(orgDomain(fromD))) strong.push(`Says it’s from ${claim[0].replace(/\b\w/g, (c) => c.toUpperCase())}, but was sent from ${fromD}`)
   if (fromD && lookalike(fromD)) strong.push(`${fromD} is made to look like another company’s domain`)
   const nameEmail = (String(m.from_name || '').match(/[\w.+-]+@[\w-]+\.[\w.]+/) || [])[0]

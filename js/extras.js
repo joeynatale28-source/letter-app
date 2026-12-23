@@ -425,7 +425,7 @@ const CX = { q: '', sel: null, auto: false };
 // Automated senders are hidden until asked for; companies are listed apart from people.
 const AUTO_RE = /^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|mailer(-daemon)?|bounce|auto(mated)?|updates?|news(letter)?)([+._-]|@)|no-?reply|[._-]noreply@/i;
 const BIZ_RE = /^(info|hello|team|support|help|billing|sales|marketing|contact|service|accounts?|orders?|receipts?|security|feedback|store|shop|careers|jobs|admin|trips|track)([+._-]|@)/i;
-const FREE_RE = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\./i;
+const FREE_RE = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|mail|zoho)\.(com|net|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i;
 const nameOf = (x) => x.custom_name || x.name || x.email;
 const isAuto = (x) => !x.custom_name && AUTO_RE.test(x.email);
 const isCompany = (x) => !FREE_RE.test(x.email) && (AUTO_RE.test(x.email) || BIZ_RE.test(x.email) || !!R.brandOf(x.email));

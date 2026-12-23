@@ -80,7 +80,7 @@ function fit(img, bimi) {
   let far = 1;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ink(x, y)) far = Math.max(far, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
   // A round badge fills the circle too; other marks stop short of the rim.
-  const disc = square && far <= (Math.max(bw, bh) / 2) * 1.04 && n / (bw * bh) > 0.7;
+  const disc = square && (!bg || (bg[0] > 240 && bg[1] > 240 && bg[2] > 240)) && far <= (Math.max(bw, bh) / 2) * 1.04 && n / (bw * bh) > 0.7;
   const z = disc ? S / Math.max(bw, bh) : Math.min((S * 0.56) / Math.sqrt(bw * bh), (S * 0.68) / Math.max(bw, bh), (S * 0.43) / far);
   o.fillStyle = bg ? rgb(bg) : white / n > 0.93 ? '#161616' : '#ffffff'; o.fillRect(0, 0, S, S);
   o.drawImage(src, x0, y0, bw, bh, S / 2 - (bw * z) / 2, S / 2 - (bh * z) / 2, bw * z, bh * z);
