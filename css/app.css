@@ -1421,3 +1421,7 @@ html.side-rail .bs-side { padding: 84px 14px; }
 .bs-side { position: relative; } .bs-brand img { width: 32px; height: 32px; } .bs-brand .d { display: none; }
 :root:not([data-theme="light"]) .bs-brand .d { display: block; } :root:not([data-theme="light"]) .bs-brand .l { display: none; }
 html.side-rail .bs-brand { left: 16px; } html.side-rail .bs-brand b { display: none; }
+
+/* A scrolled reader header fades the text passing under it. No hard rule there: beside a message divider it read as a doubled, broken line. */
+.mx-read .rd-head.stuck { box-shadow: none; }
+.mx-read .rd-head.stuck::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }

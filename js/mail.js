@@ -928,7 +928,8 @@ R.openThread = openThread;
 function scrollToLatest() {
   const o = MAIL.open, sc = $('#content .mx-read .rd-scroll'); if (!o || !o.toLatest || !sc) return;
   const all = sc.querySelectorAll('.msg'), last = all[all.length - 1], head = sc.querySelector('.rd-head'); if (!last) return;
-  sc.scrollTop += last.getBoundingClientRect().top - sc.getBoundingClientRect().top - (head ? head.offsetHeight : 0) - 4;
+  // The message's own divider goes just under the header, so it never sits there as a second line.
+  sc.scrollTop += last.getBoundingClientRect().top - sc.getBoundingClientRect().top - (head ? head.offsetHeight : 0) + 1;
 }
 // A long conversation folds its read middle into one line, so it opens in place with nothing to scroll past.
 function msgList(msgs, o) {
