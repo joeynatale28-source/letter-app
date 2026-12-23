@@ -148,6 +148,11 @@ const P = {
   graph: '<path d="M4 4v16h16"/><path d="m7 15 4-5 3 3 5-6"/>',
   updown: '<path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>',
   ban: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+  truck: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h8A1.5 1.5 0 0 1 14 6.5V16H3z"/><path d="M14 9h3.5l3.5 3.5V16h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+  shirt: '<path d="M8.5 3 3 6l2 5 2.5-1v11h9V10l2.5 1 2-5-5.5-3a3.5 3.5 0 0 1-7 0z"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  thumbUp: '<path d="M7 11v9H4v-9zM7 11l4-7c1.3 0 2.2 1 2 2.4L12.5 10H18a2 2 0 0 1 2 2.3l-1 6A2 2 0 0 1 17 20H7"/>',
+  thumbDown: '<path d="M17 13V4h3v9zM17 13l-4 7c-1.3 0-2.2-1-2-2.4l.5-3.6H6a2 2 0 0 1-2-2.3l1-6A2 2 0 0 1 7 4h10"/>',
   package: '<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.3l8 4.4"/>',
   plane: '<path d="M21 15.5 13.5 11V5a1.5 1.5 0 0 0-3 0v6L3 15.5v2l7.5-2.5v4L8.5 20.5V22l3.5-1 3.5 1v-1.5l-2-1.5v-4l7.5 2.5z"/>',
   money: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5v.01M17.5 14.5v.01"/>',
@@ -192,7 +197,7 @@ const S = {
 function saveLocal() { try { localStorage.setItem(SET_KEY, JSON.stringify(S.cfg)); } catch (e) {} }
 // These are only ever changed one at a time (R.setPref), so a tab that has been open a while can't put back an old away
 // reply or AI permission when it saves something else.
-const OWN = ['categoryBySender', 'vacation', 'ai', 'templates', 'savedSearches', 'labelColors', 'notify'];
+const OWN = ['categoryBySender', 'vacation', 'ai', 'templates', 'savedSearches', 'labelColors', 'notify', 'orderMute'];
 async function saveSettingsRow(c, changed) {
   if (R.demo) return;
   const now = await q(sb.from('mail_settings').select('prefs').maybeSingle());

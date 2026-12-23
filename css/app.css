@@ -1170,3 +1170,48 @@ body:has(.cs:not(.min)) .toast-wrap { right: auto; left: 20px; justify-items: st
 #sidebar .profile-email { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 #sidebar .profile-row br { display: none; }
 #sidebar .profile-name { display: block; }
+
+/* ---------- Order card ---------- */
+.oc { border-radius: 16px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); overflow: hidden; container-type: inline-size; }
+.oc-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 16px; background: color-mix(in srgb, var(--ok, #1f9d55) 11%, transparent); font-size: 13px; }
+.oc.late .oc-h { background: var(--warn-soft); }
+.oc-h .icon-btn { width: 28px; height: 28px; color: var(--ink3); }
+.oc-body { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 20px; padding: 14px 16px; }
+.oc-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.oc-big { margin: 0; font-size: 22px; line-height: 1.25; letter-spacing: -.01em; }
+.oc-item { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.oc-pic { flex: none; width: 64px; height: 64px; border-radius: 12px; display: grid; place-items: center; overflow: hidden; background: var(--fill); color: var(--ink2); }
+.oc-pic img { width: 100%; height: 100%; object-fit: cover; background: #fff; animation: ocIn .25s ease both; }
+.oc-pic .svg { width: 30px; height: 30px; }
+.oc-name { min-width: 0; line-height: 1.4; }
+.oc-name b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.oc-name span { display: block; font-size: 12.5px; color: var(--ink3); }
+.oc-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.oc-bar i { height: 6px; border-radius: 3px; background: var(--line2); overflow: hidden; position: relative; }
+.oc-bar i.on::after { content: ''; position: absolute; inset: 0; background: var(--ok, #1f9d55); transform-origin: left; }
+.oc-bar.go i.on::after { animation: ocFill .35s ease-out both; animation-delay: calc(var(--i) * .28s); }
+@keyframes ocFill { from { transform: scaleX(0); } }
+@keyframes ocIn { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .oc-bar.go i.on::after, .oc-pic img { animation: none; } }
+.oc-under { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink2); }
+.oc-step, .oc-car { display: inline-flex; align-items: center; gap: 6px; }
+.oc-car img { width: 22px; height: 22px; border-radius: 50%; }
+.oc-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.oc-f { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; text-align: left; padding: 6px 10px; border-radius: 10px; border: 0; background: var(--fill); cursor: pointer; color: var(--ink); font: inherit; }
+.oc-f span { grid-column: 1; font-size: 11px; color: var(--ink3); }
+.oc-f b { grid-column: 1; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.oc-f .svg { grid-column: 2; grid-row: 1 / span 2; color: var(--ink3); }
+.oc-f:hover { box-shadow: inset 0 0 0 1px var(--line3); }
+.oc-f:active { transform: scale(.98); }
+.oc-track { justify-content: center; border-radius: var(--pill); text-decoration: none; }
+.oc-foot { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 6px 10px 6px 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink3); }
+.oc-src { min-width: 0; padding: 6px 0; }
+.oc-src summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; }
+.oc-src summary::-webkit-details-marker { display: none; }
+.oc-src[open] summary .svg { transform: rotate(180deg); }
+.oc-src ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.oc-src li .link { text-align: left; }
+.oc-src li span { margin-left: 8px; font-size: 11.5px; }
+.oc-fb { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+.oc-fb .icon-btn { width: 30px; height: 30px; }
+@container (max-width: 520px) { .oc-body { grid-template-columns: minmax(0, 1fr); gap: 12px; } .oc-big { font-size: 19px; } }

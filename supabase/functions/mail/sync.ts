@@ -4,6 +4,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { open, seal, ProviderError, clip } from './util.ts'
 import * as P from './providers.ts'
+import { scanOrders } from './order-sync.ts'
 
 export type Account = { id: string; user_id: string; provider: 'gmail' | 'outlook'; email: string; status: string; sync_state: any; scopes: string[] }
 const WINDOW_DAYS = 60          // the first sync brings in the last 60 days of every folder
@@ -252,6 +253,10 @@ export async function syncAccount(db: SupabaseClient, acct: Account, trigger: st
     const r = acct.provider === 'gmail' ? await syncGmail(db, acct, token, deadline) : await syncOutlook(db, acct, token, deadline)
     // A problem here never fails the sync itself: it is tried again next time.
     try { r.added += await checkInbox(db, acct, token, r.st, deadline) } catch (e) { console.warn('inbox check', acct.id, (e as Error).message) }
+    // Orders and parcels: read new order mail once. Only looks when mail arrived or a backlog is left.
+    if (r.added > 0 || (r.st as any).orders !== 'done') {
+      try { (r.st as any).orders = await scanOrders(db, acct, token, deadline) } catch (e) { console.warn('orders', acct.id, (e as Error).message) }
+    }
     const now = new Date().toISOString()
     await db.from('mail_accounts').update({ sync_state: r.st, last_sync_at: now, last_sync_ok_at: now, last_error: null, status: 'active', status_detail: null }).eq('id', acct.id)
     await finish({ ok: true, added: r.added, changed: r.changed, removed: r.removed })

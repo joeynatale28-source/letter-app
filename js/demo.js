@@ -113,6 +113,10 @@ const drafts = EMPTY_STATE ? [] : [
 const senders = [{ id: uid(), address: 'deals@spammy.example', kind: 'block', name: 'Spammy Deals', created_at: ago(3 * D) }];
 const rules = [{ id: uid(), name: 'Receipts', match: { from: '@northstudio.example', subject: 'invoice' }, actions: { label: 'Receipts', read: true }, enabled: true, created_by: 'user', hits: 4, created_at: ago(5 * D) }];
 const dismissals = [];
+const iso = (days) => { const d = new Date(now + days * D); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const parcel = rows.find((m) => m.thread_key === 't22');
+const demoOrders = [{ id: 'o1', order_no: '1040', tracking: '1Z999AA10123456784', carrier: 'ups', track_url: 'https://www.ups.com/track?tracknum=1Z999AA10123456784', status: 'out', delayed: false, eta: iso(0), eta_note: 'by 8pm',
+  product: 'United Stream Hoodie (Warmer Fleece)', items: 1, image_url: '', merchant: 'Parcel Post', merchant_email: 'track@parcelpost.example', platform: 'Shopify', message_ids: [parcel.id], source_id: parcel.id, last_at: ago(4 * H) }];
 const contacts = [];
 const merged = [];
 { const seen = new Map(); rows.forEach((m) => { const e = m.from_email; if (!e || /joey/.test(e)) return; const c = seen.get(e) || { id: uid(), email: e, name: m.from_name, custom_name: null, last_at: m.received_at, count: 0 }; c.count++; if (m.received_at > c.last_at) c.last_at = m.received_at; seen.set(e, c); }); contacts.push(...[...seen.values()].sort((a, b) => (a.last_at < b.last_at ? 1 : -1))); }
@@ -199,6 +203,7 @@ Object.assign(R.D, {
   async rules() { return rules.map((x) => ({ ...x })); },
   async saveRule(r) { let x = r.id && rules.find((y) => y.id === r.id); if (!x) { x = { id: uid(), enabled: true, hits: 0, created_by: 'user', created_at: nowIso() }; rules.push(x); } Object.assign(x, r, { id: x.id }); return { ...x }; },
   async deleteRule(id) { const i = rules.findIndex((r) => r.id === id); if (i >= 0) rules.splice(i, 1); },
+  async orders() { return EMPTY_STATE ? [] : demoOrders.map((o) => ({ ...o })); },
   async dismissals() { return dismissals.slice(); },
   async dismiss(message_id, kind, answer) { dismissals.push({ message_id, kind, answer }); },
   async contacts() { return contacts.map((x) => ({ ...x })); },

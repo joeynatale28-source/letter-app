@@ -132,6 +132,7 @@ const D = {
   async rules() { return q(sb.from('mail_rules').select('*').order('created_at')); },
   async saveRule(r) { return q(sb.from('mail_rules').upsert({ ...r, user_id: S.me.id }).select('*').single()); },
   async deleteRule(id) { return q(sb.from('mail_rules').delete().eq('id', id)); },
+  async orders() { const r = await sb.from('mail_orders').select('*').order('last_at', { ascending: false }).limit(200); if (r.error) throw r.error; return r.data; },
   async dismissals() { return q(sb.from('mail_dismissals').select('message_id,kind,answer').limit(2000)); },
   async dismiss(message_id, kind, answer) { return q(sb.from('mail_dismissals').upsert({ user_id: S.me.id, message_id, kind, answer }, { onConflict: 'user_id,message_id,kind' })); },
   async contacts() { return q(sb.from('mail_contacts').select('*').is('merged_into', null).order('last_at', { ascending: false }).limit(2000)); },
@@ -298,6 +299,7 @@ async function loadAll() {
   if (R.tintLabels) R.tintLabels();
   await Promise.all([loadCounts(), loadDomains()]);
   S.loaded = true;
+  R.loadOrders();
   R.D.recentPeople().then((rows) => { S.wroteTo = new Set(rows.filter((m) => m.folder === 'sent').flatMap((m) => (m.to_addrs || []).map((a) => String(a.email || '').toLowerCase()))); R.paintBanners && R.paintBanners(); }).catch(() => {});
   R.mailApi('config').then((c) => { S.config = c; }).catch(() => {});
   setTimeout(() => R.prefetchViews(), 1200);
@@ -1501,7 +1503,7 @@ setInterval(() => {
 let chan = null, liveT = 0, healthT = 0, syncT = 0, acctT = 0, autoAt = 0, autoBusy = false;
 function bump() {
   clearTimeout(liveT);
-  liveT = setTimeout(() => { if (MAIL.loading) return bump(); if (R.route.name === 'mail') fetchList(); loadCounts().then(R.renderSide); }, 600);
+  liveT = setTimeout(() => { if (MAIL.loading) return bump(); if (R.route.name === 'mail') fetchList(); loadCounts().then(R.renderSide); R.loadOrders(); }, 600);
 }
 const accountsChanged = () => { clearTimeout(acctT); acctT = setTimeout(() => { R.reloadAccounts().then(() => { if (R.route.name === 'mail') paint(true); }).catch(() => {}); }, 1500); };
 // While Letter is on screen it asks Gmail and Outlook itself, instead of waiting for the 2-minute scheduled run:
