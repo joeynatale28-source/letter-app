@@ -121,7 +121,7 @@ const dismissals = [];
 const iso = (days) => { const d = new Date(now + days * D); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const parcel = rows.find((m) => m.thread_key === 't22') || { id: '' };
 const demoOrders = [{ shipped_at: ago(30 * H), ship_to: 'Arlington, VA 22201', id: 'o1', order_no: '1040', tracking: '1Z999AA10123456784', carrier: 'ups', track_url: 'https://www.ups.com/track?tracknum=1Z999AA10123456784', status: 'out', delayed: false, eta: iso(0), eta_note: 'by 8pm',
-  product: 'United Stream Hoodie (Warmer Fleece)', items: 1, image_url: '', merchant: 'Parcel Post', merchant_email: 'track@parcelpost.example', platform: 'Shopify', message_ids: [parcel.id], source_id: parcel.id, last_at: ago(4 * H) }];
+  product: 'United Stream Hoodie (Warmer Fleece)', items: 1, image_url: '', merchant: 'Parcel Post', merchant_email: 'track@parcelpost.example', platform: 'Shopify', message_ids: [parcel.id], source_id: parcel.id, last_at: ago(4 * H), live_status: 'OutForDelivery', live_detail: 'Out for delivery today', live_location: 'Arlington, VA', live_at: ago(3 * H), checked_at: ago(0.4 * H) }];
 const contacts = [];
 const merged = [];
 { const seen = new Map(); rows.forEach((m) => { const e = m.from_email; if (!e || /joey/.test(e)) return; const c = seen.get(e) || { id: uid(), email: e, name: m.from_name, custom_name: null, last_at: m.received_at, count: 0 }; c.count++; if (m.received_at > c.last_at) c.last_at = m.received_at; seen.set(e, c); }); contacts.push(...[...seen.values()].sort((a, b) => (a.last_at < b.last_at ? 1 : -1))); }

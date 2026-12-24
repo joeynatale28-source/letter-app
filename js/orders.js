@@ -22,13 +22,16 @@ const dateText = (iso) => dayOf(iso).toLocaleDateString([], { weekday: 'short', 
 const whenText = (iso) => `${shortDay(iso)} at ${new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 // Only what the mail said, with real dates (never "tomorrow", which goes stale and can argue with the stage).
 const STAGES = [['ordered', 'Ordered', 'receipt'], ['shipped', 'Shipped', 'package'], ['out', 'Out for delivery', 'truck'], ['delivered', 'Delivered', 'check']];
+const LIVE = { AvailableForPickup: 'Ready for pickup', DeliveryFailure: 'Delivery attempt missed', Exception: 'Problem with delivery' };
 const shortDay = (iso) => new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 function words(o) {
   const note = o.eta_note ? ' ' + o.eta_note : '';
   const at = Math.max(0, STAGES.findIndex((s) => s[0] === o.status));
-  const state = o.delayed ? 'Delayed' : ['Order placed', 'Shipped', 'Out for delivery', 'Delivered'][at];
+  // What the carrier says itself, when Letter has asked it (the server's scheduled check, saved on the order).
+  const live = o.status !== 'delivered' && LIVE[o.live_status];
+  const state = live ? live : o.delayed ? 'Delayed' : ['Order placed', 'Shipped', 'Out for delivery', 'Delivered'][at];
   const n = o.eta ? daysAway(o.eta) : null;
-  const big = o.status === 'delivered' ? 'Delivered'
+  const big = o.status === 'delivered' ? 'Delivered' : live ? live
     : n == null ? (o.status === 'out' ? 'Out for delivery' : o.status === 'shipped' ? 'On the way' : 'Getting your order ready')
       : n < 0 ? `Was expected ${dateText(o.eta)}` : `Arriving ${dateText(o.eta)}${note}`;
   const got = o.status === 'delivered' && (o.delivered_at || o.last_at);
@@ -64,12 +67,13 @@ function card(o, msgs) {
       <div class="oc-grid">
         ${field('Order number', o.order_no)}${field('Tracking number', o.tracking, true)}
         ${fact('Carrier', carrier)}${fact('Shipped', o.shipped_at && shortDay(o.shipped_at))}${fact('Deliver to', o.ship_to)}
+        ${o.live_detail ? `<div class="oc-v oc-item"><span>Latest from ${esc(carrier || 'the carrier')}</span><b>${esc(o.live_detail)}${o.live_location || o.live_at ? ` <em>${esc([o.live_location, o.live_at && whenText(o.live_at)].filter(Boolean).join(', '))}</em>` : ''}</b></div>` : ''}
         <div class="oc-v oc-item"><span>Item${o.items > 1 ? 's' : ''}</span><b>${esc(name)}${o.items > 0 ? ` <em>Qty ${o.items}</em>` : ''}</b></div>
       </div>
       ${src ? `<button type="button" class="link oc-view" data-oc="show" data-id="${esc(src.id)}">View order email</button>` : ''}
     </div></div>
   </section>
-  <div class="oc-meta">${answered ? '' : `<span>Based on your email · Correct?</span><button type="button" class="icon-btn" data-oc="yes" aria-label="Yes, this is right">${ic('thumbUp', 'xs')}</button><button type="button" class="icon-btn" data-oc="no" aria-label="No, hide cards from this sender">${ic('thumbDown', 'xs')}</button>`}<button type="button" class="icon-btn" data-oc="close" aria-label="Dismiss card">${ic('x', 'xs')}</button></div></div>`;
+  <div class="oc-meta">${answered ? '' : `<span>${o.live_status && o.live_status !== 'NotFound' && o.checked_at ? `From ${esc(carrier || 'the carrier')}, checked ${esc(R.fmtAgo(o.checked_at))}` : 'Based on your email'} · Correct?</span><button type="button" class="icon-btn" data-oc="yes" aria-label="Yes, this is right">${ic('thumbUp', 'xs')}</button><button type="button" class="icon-btn" data-oc="no" aria-label="No, hide cards from this sender">${ic('thumbDown', 'xs')}</button>`}<button type="button" class="icon-btn" data-oc="close" aria-label="Dismiss card">${ic('x', 'xs')}</button></div></div>`;
 }
 // The orders this conversation is about.
 R.ordersFor = (msgs) => {

@@ -120,7 +120,7 @@ function plain(e: unknown, host: string): HttpError {
   if (p instanceof ProviderError && (p.auth || p.status === 401)) return new HttpError(401, 'bad_login', `${host} didn’t accept this email and password.${p.body ? ` It said: “${clip(p.body.replace(/\s+/g, ' '), 160)}”` : ''}`)
   return new HttpError(502, 'no_connection', `Letter couldn’t connect to ${host}. ${clip(p instanceof ProviderError ? p.body : 'It didn’t answer.', 200)}`)
 }
-// Which way of sending works from Letter's server. Some hosting blocks 587, so 465 and 2525 on the same server are tried too.
+// Which way of sending works from Letter's server. The usual ports 465, 587 and 2525 on the same server are tried too.
 async function findSmtp(want: Host, tries: [string, string][]): Promise<{ smtp: Host; user: string; pass: string } | { why: string; login?: boolean }> {
   const hosts = [want, ...[465, 587, 2525].filter((p) => p !== want.port).map((port) => ({ host: want.host, port, security: tls(port) }))]
   type Miss = { why: string; login?: boolean }
@@ -159,8 +159,7 @@ export async function connect(db: SupabaseClient, uid: string, b: any, save: boo
   // Sending that worked before stays set up when the outgoing server only failed to answer this once.
   if (old?.server?.smtp && !b.smtp && !('smtp' in out) && !out.login) out = { smtp: old.server.smtp, user, pass }
   const sends = 'smtp' in out
-  const note = sends ? null : (out as any).login ? `Sending didn’t work: ${wanted?.host} didn’t accept the password.` : wanted?.port === 587 && wanted
-    ? `Mail comes in, but sending from this address isn’t possible in Letter: ${wanted.host} only accepts mail on a connection (port 587) that Letter’s server can’t use.`
+  const note = sends ? null : (out as any).login ? `Sending didn’t work: ${wanted?.host} didn’t accept the password.`
     : `Mail comes in, but sending from this address didn’t work: ${clip((out as any).why, 160)}`
   if (!save) return { ok: true, email, folders, imap, smtp: 'smtp' in out ? out.smtp : null, can_send: sends, note }
 

@@ -19,6 +19,7 @@ import { verify, VERSION as CHECK_VERSION } from './verify.ts'
 import * as M from './imap-mail.ts'
 import { connect as imapConnect, detect as imapDetect, reach } from './imap-setup.ts'
 import { toB64 } from './imap.ts'
+import { checkShipments, tracking } from './track.ts'
 import { assistantSend } from './assistant.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
@@ -657,6 +658,7 @@ function config() {
     imap: { ready: !missing('core').length, missing: missing('core') },
     scheduled_sync: { ready: true, missing: [] },
     ai: !!env('ANTHROPIC_API_KEY'),
+    live_tracking: tracking(),
   }
 }
 
@@ -676,6 +678,8 @@ async function cron(db: ReturnType<typeof admin>) {
   let tri: any = { triaged: 0 }
   if ((todo.triage || checking) && Date.now() < stop - 15_000) { try { tri = await triage(db, modifyFor(db)) } catch (e) { console.error('triage', e) } }
   if (todo.vacation && Date.now() < stop - 12_000) { try { await vacationReplies(db, stop - 6_000) } catch (e) { console.error('vacation', e) } }
+  // Parcels: when one is due, and once an hour for new ones.
+  if (tracking() && (todo.shipments || minute < 2) && Date.now() < stop - 25_000) { try { await checkShipments(db) } catch (e) { console.error('shipments', (e as Error).message) } }
   if (minute >= 30 && minute < 32) await pruneRuns(db)
   return { scheduled_sent: sent, triaged: tri.triaged, synced: out.length, results: out.map((r) => ({ id: r.id, ok: r.ok, added: r.added, changed: r.changed, removed: r.removed, error: r.error })) }
 }
