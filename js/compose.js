@@ -288,7 +288,7 @@ function wire() {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
     if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && document.activeElement === body) { e.preventDefault(); R.rich.link(body, markDirty); }
     if ((e.metaKey || e.ctrlKey) && !e.altKey && document.activeElement === body) {
-      const k = e.shiftKey ? { Digit7: 'insertOrderedList', Digit8: 'insertUnorderedList', Digit9: 'quote' }[e.code] : { BracketLeft: 'outdent', BracketRight: 'indent', Backslash: 'clear' }[e.code];
+      const k = e.shiftKey ? { Digit7: 'insertOrderedList', Digit8: 'insertUnorderedList', Digit9: 'quote', KeyX: 'strikeThrough' }[e.code] : { BracketLeft: 'outdent', BracketRight: 'indent', Backslash: 'clear' }[e.code];
       if (k) { e.preventDefault(); e.stopPropagation(); R.rich.press(rt, body, k, markDirty); }
     }
   });

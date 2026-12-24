@@ -25,25 +25,29 @@ const MOD = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const cbtn = (k, tip, inner, cls = '') => `<button type="button" class="rt-b ${cls}" data-rt="${k}" data-tip="${tip}" data-tip-up aria-label="${tip.split('  ')[0]}">${inner}</button>`;
 const composeBar = () => `<div class="rt-bar one" role="toolbar" aria-label="Formatting">
   <div class="rt-g">${cbtn('font', 'Font', `<span class="rt-v" data-rtv="font">Sans serif</span>${ic('chevD', 'xs')}`, 'rt-pick rt-font')}${cbtn('size', 'Text size', `<span class="rt-t rt-size">T<small>T</small></span>${ic('chevD', 'xs')}`, 'rt-pick')}</div>
-  <div class="rt-g">${cbtn('bold', `Bold  ${MOD}B`, ic('bold', 'sm'))}${cbtn('italic', `Italic  ${MOD}I`, ic('italic', 'sm'))}${cbtn('underline', `Underline  ${MOD}U`, '<span class="rt-t" style="text-decoration:underline">U</span>')}${cbtn('color', 'Text color', '<span class="rt-t rt-color">A</span>')}</div>
+  <div class="rt-g">${cbtn('bold', `Bold  ${MOD}B`, ic('bold', 'sm'))}${cbtn('italic', `Italic  ${MOD}I`, ic('italic', 'sm'))}${cbtn('underline', `Underline  ${MOD}U`, '<span class="rt-t" style="text-decoration:underline">U</span>')}${cbtn('strikeThrough', `Strikethrough  ${MOD}Shift+X`, '<span class="rt-t" style="text-decoration:line-through">S</span>')}</div>
+  <div class="rt-g">${cbtn('color', 'Text color', '<span class="rt-t rt-color">A</span>')}${cbtn('highlight', 'Highlight', `<span class="rt-mark">${ic('marker', 'sm')}</span>`)}</div>
   <div class="rt-g">${cbtn('align', 'Alignment', ic('alignLeft', 'sm'))}${cbtn('insertOrderedList', `Numbered list  ${MOD}Shift+7`, ic('olist', 'sm'))}${cbtn('insertUnorderedList', `Bulleted list  ${MOD}Shift+8`, ic('ulist', 'sm'))}</div>
   <div class="rt-g">${cbtn('outdent', `Indent less  ${MOD}[`, ic('outdent', 'sm'))}${cbtn('indent', `Indent more  ${MOD}]`, ic('indent', 'sm'))}${cbtn('quote', `Quote  ${MOD}Shift+9`, ic('quote', 'sm'))}${cbtn('clear', `Remove formatting  ${MOD}\\`, ic('eraser', 'sm'))}</div>
   <div class="rt-g">${cbtn('more', 'More formatting', ic('chevD', 'xs'), 'rt-over')}</div>
 </div>`;
 // What gives way first when the sheet is narrow.
-const GIVE = ['quote', 'outdent', 'indent', 'clear', 'insertOrderedList', 'insertUnorderedList', 'align', 'size', 'color'];
+const GIVE = ['quote', 'outdent', 'indent', 'highlight', 'strikeThrough', 'clear', 'insertOrderedList', 'insertUnorderedList', 'align', 'size', 'color'];
 function fit(bar) {
   if (!bar.clientWidth) return;
   const all = [...bar.querySelectorAll('[data-rt]')];
   all.forEach((b) => { b.hidden = false; });
   bar.querySelectorAll('.rt-g').forEach((g) => { g.hidden = false; });
+  const over = bar.querySelector('.rt-over'); over.parentElement.hidden = true;
+  if (bar.scrollWidth <= bar.clientWidth) return;
+  over.parentElement.hidden = false;
   for (const k of GIVE) {
     if (bar.scrollWidth <= bar.clientWidth) break;
     const b = bar.querySelector(`[data-rt="${k}"]`); if (!b) continue;
     b.hidden = true; if ([...b.parentElement.children].every((x) => x.hidden)) b.parentElement.hidden = true;
   }
 }
-const MORE = [['size', 'Text size…', 'text'], ['color', 'Text color…', 'text'], ['align', 'Alignment…', 'alignLeft'], ['insertOrderedList', 'Numbered list', 'olist'], ['insertUnorderedList', 'Bulleted list', 'ulist'], ['outdent', 'Indent less', 'outdent'], ['indent', 'Indent more', 'indent'], ['quote', 'Quote', 'quote'], ['clear', 'Remove formatting', 'eraser']];
+const MORE = [['strikeThrough', 'Strikethrough', ''], ['highlight', 'Highlight…', 'marker'], ['size', 'Text size…', 'text'], ['color', 'Text color…', 'text'], ['align', 'Alignment…', 'alignLeft'], ['insertOrderedList', 'Numbered list', 'olist'], ['insertUnorderedList', 'Bulleted list', 'ulist'], ['outdent', 'Indent less', 'outdent'], ['indent', 'Indent more', 'indent'], ['quote', 'Quote', 'quote'], ['clear', 'Remove formatting', 'eraser']];
 // The blockquote around the cursor: one of yours (a quote or an indent), never the quoted original.
 function blockAt(editor) {
   const n = getSelection().anchorNode, el = n && (n.nodeType === 1 ? n : n.parentElement), q = el && el.closest('blockquote');
@@ -238,8 +242,7 @@ function run(k, at, editor, changed) {
     const bar = at.closest('.rt-bar'); back();
     const hidden = MORE.filter(([id]) => { const b = bar.querySelector(`[data-rt="${id}"]`); return b && b.hidden; });
     const go = (id) => () => run(id, at, editor, changed);
-    return openMenu(at, [{ label: 'Strikethrough', check: document.queryCommandState('strikeThrough'), run: go('strikeThrough') }, { label: 'Highlight…', icon: 'marker', run: () => setTimeout(go('highlight'), 0) }, hidden.length ? { sep: 1 } : null,
-      ...hidden.map(([id, l, icon]) => ({ label: l, icon, run: () => setTimeout(go(id), 0) }))], { keepFocus: true, up: true });
+    return openMenu(at, hidden.map(([id, l, icon]) => ({ label: l, icon: icon || undefined, check: id === 'strikeThrough' && document.queryCommandState(id), run: () => setTimeout(go(id), 0) })), { keepFocus: true, up: true });
   }
   exec(k); refresh(at.closest('.rt-bar'), editor);
 }
@@ -292,6 +295,11 @@ function refresh(box, editor) {
   STATES.forEach((c) => { const b = box.querySelector(`[data-rt="${c}"]`); if (b) b.setAttribute('aria-pressed', document.queryCommandState(c)); });
   const q = blockAt(editor), qb = box.querySelector('[data-rt="quote"]'); if (qb) qb.setAttribute('aria-pressed', !!q && !isIndent(q));
   const ink = box.querySelector('.rt-color'); if (ink) { const v = String(document.queryCommandValue('foreColor') || ''); ink.style.borderBottomColor = !v || neutral(v) ? 'var(--ink)' : v; }
+  const hb = box.querySelector('[data-rt="highlight"]');
+  if (hb) {
+    const v = String(document.queryCommandValue('backColor') || ''), c = rgb(v), lit = !!c && c[3] !== 0 && HIGHLIGHTS.some(([h]) => String(rgb(h)) === String(c.slice(0, 3)));
+    hb.setAttribute('aria-pressed', lit); hb.querySelector('.rt-mark').style.borderBottomColor = lit ? v : '';
+  }
   label(box, editor);
 }
 document.addEventListener('selectionchange', () => {
