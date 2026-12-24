@@ -185,17 +185,18 @@ function syncSend() {
 }
 function markDirty() { if (!CS) return; syncSend(); CS.dirty = true; setSaved('Saving…'); clearTimeout(saveT); saveT = setTimeout(saveNow, 900); const t = CS.el.querySelector('[data-title]'); t.textContent = titleOf({ ...CS.d, subject: CS.el.querySelector('#cs-subj').value }); }
 function setSaved(t, err) { const s = CS && CS.el.querySelector('.cs-saved'); if (s) { s.textContent = t; s.classList.toggle('err', !!err); } }
-async function saveNow() {
-  if (!CS) return; clearTimeout(saveT);
-  const d = collect();
-  if (isEmpty() && !d.id) { setSaved(''); try { localStorage.removeItem(LOCAL_KEY); } catch (e) {} return; }
-  if (!R.P3) { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(d)); } catch (e) {} CS.dirty = false; setSaved('Saved on this device'); return; }
+// One save at a time, and the draft has its id before the first one leaves: two saves can never make two drafts.
+function saveNow() {
+  if (!CS) return Promise.resolve(null); clearTimeout(saveT);
+  const cs = CS, d = collect();
+  if (isEmpty() && !d.id) { setSaved(''); try { localStorage.removeItem(LOCAL_KEY); } catch (e) {} return Promise.resolve(null); }
+  if (!R.P3) { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(d)); } catch (e) {} cs.dirty = false; setSaved('Saved on this device'); return Promise.resolve(null); }
+  if (!d.id) d.id = crypto.randomUUID();
   const row = rowOf(d, false);
-  const p = (CS.saving = (async () => {
-    try { const r = await R.D.saveDraft(row); if (CS && CS.d === d) { d.id = r.id; d.status = r.status; } CS && (CS.dirty = false); setSaved('Saved'); R.loadCounts && R.loadCounts().then(R.renderSide); return r; }
-    catch (e) { setSaved('Not saved', true); throw e; }
-  })());
-  try { return await p; } catch (e) { return null; } finally { if (CS && CS.saving === p) CS.saving = null; }
+  return (cs.saving = (cs.saving || Promise.resolve()).then(async () => {
+    try { const r = await R.D.saveDraft(row); d.status = r.status; cs.dirty = false; if (CS === cs) setSaved('Saved'); R.loadCounts && R.loadCounts().then(R.renderSide); return r; }
+    catch (e) { if (CS === cs) setSaved('Not saved', true); return null; }
+  }));
 }
 function rowOf(d, withQuote) {
   const html = d.html + (withQuote && d.quoted ? `<br>${d.quoted}` : '');
@@ -325,32 +326,41 @@ function toggleBig() { const el = CS.el; const big = el.classList.toggle('big');
 function restore() { if (!CS) return; CS.el.classList.remove('min'); CS.el.querySelector('.cs-body').focus(); }
 async function closeSheet(silent) {
   if (!CS) return true;
+  const cs = CS;
   hideAc();
-  if (CS.dirty) await saveNow();
-  const kept = !isEmpty();
+  // A draft you emptied out is removed, not kept as a blank one.
+  const empty = isEmpty();
+  if (empty && cs.d.id && R.P3) { clearTimeout(saveT); await cs.saving; try { await R.D.deleteDraft(cs.d.id); } catch (e) {} R.loadCounts && R.loadCounts().then(R.renderSide); }
+  else if (cs.dirty) await saveNow(); else await cs.saving;
+  if (CS !== cs) return true;
   CS.el.remove(); CS.scrim.remove(); CS = null;
-  if (kept && !silent) toast(R.P3 ? 'Saved to Drafts' : 'Draft kept on this device', R.P3 ? { undoLabel: 'Open', undo: () => R.showMail({ folder: 'drafts', account: null, label: null, q: '' }) } : {});
+  if (!empty && !silent) toast(R.P3 ? 'Saved to Drafts' : 'Draft kept on this device', R.P3 ? { undoLabel: 'Open', undo: () => R.showMail({ folder: 'drafts', account: null, label: null, q: '' }) } : {});
   if (R.MAIL && R.MAIL.folder === 'drafts') R.fetchList();
   return true;
 }
 R.closeCompose = closeSheet;
-// Throwing away something you wrote asks first; an empty draft just closes.
-function discard() {
-  collect();
-  // No "are you sure": it goes at once, and the message that says so can bring it back.
-  reallyDiscard();
-}
+// The list moved this draft somewhere else: close it without saving it back.
+R.dropCompose = (id) => { if (!CS || CS.d.id !== id) return; clearTimeout(saveT); CS.el.remove(); CS.scrim.remove(); CS = null; hideAc(); };
+// No "are you sure": what you wrote goes to Trash, a draft with nothing of yours in it is simply deleted, and Undo brings either back.
+function discard() { reallyDiscard(); }
 async function reallyDiscard(quiet) {
   if (!CS) return;
-  const d = CS.d; const snap = { ...collect() };
-  CS.el.remove(); CS.scrim.remove(); CS = null; hideAc();
+  clearTimeout(saveT);
+  const cs = CS, d = cs.d, snap = { ...collect() };
+  const mine = quiet !== true && !untouched();
+  cs.el.remove(); cs.scrim.remove(); CS = null; hideAc();
   try { localStorage.removeItem(LOCAL_KEY); } catch (e) {}
-  let deleted = false;
-  if (d.id && R.P3) { try { await R.D.deleteDraft(d.id); deleted = true; } catch (e) {} }
+  if (R.P3) {
+    await cs.saving;   // a save still on its way must not bring it back afterwards
+    try {
+      if (mine) { d.id = snap.id = d.id || crypto.randomUUID(); await R.D.saveDraft({ ...rowOf(snap, false), status: 'trashed', send_at: null }); }
+      else if (d.id) await R.D.deleteDraft(d.id);
+    } catch (e) { fail(e, 'Couldn’t delete the draft'); build({ ...snap }, {}); return; }
+  }
   R.loadCounts && R.loadCounts().then(R.renderSide);
-  if (R.MAIL && R.MAIL.folder === 'drafts') R.fetchList();
+  if (R.MAIL && ['drafts', 'trash'].includes(R.MAIL.folder)) R.fetchList();
   if (quiet === true) return;
-  toast('Draft discarded', () => { delete snap.id; build({ ...snap }, {}); if (deleted || !R.P3) markDirty(); });
+  toast(mine && R.P3 ? 'Draft moved to Trash' : 'Draft discarded', () => { build({ ...snap, status: 'draft', send_at: null }, {}); markDirty(); });
 }
 
 // ---------- Schedule ----------
