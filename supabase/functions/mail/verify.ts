@@ -7,7 +7,7 @@ import { accessToken, type Account } from './sync.ts'
 import { OFFICIAL, SHOP_SENDERS, orgDomain, lookalike, FREEMAIL_DOMAIN } from './brands.ts'
 
 export type Auth = { dmarc: string; spf: string; dkim: string; domain: string; v?: number; bulk?: boolean; hint?: string | null }
-const VERSION = 4   // bump to read every message's headers again
+export const VERSION = 4   // bump to read every message's headers again
 
 // What else the same headers say: is this list / bulk mail, and can it be unsubscribed from.
 export function parseBulk(headers: { name: string; value: string }[]) {

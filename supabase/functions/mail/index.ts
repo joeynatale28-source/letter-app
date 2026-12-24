@@ -11,11 +11,11 @@ import { letterAi } from './ai.ts'
 import { htmlToText } from './send.ts'
 import { admin, json, CORS, HttpError, ConfigError, ProviderError, env, missing, need, REDIRECT_URI, clip, open } from './util.ts'
 import * as OAuth from './oauth.ts'
-import { syncAccount, accessToken, pruneRuns, type Account } from './sync.ts'
+import { syncAccount, syncMany, accessToken, pruneRuns, type Account } from './sync.ts'
 import * as P from './providers.ts'
 import { sendMail, oneClick, parseListUnsub, type Outgoing } from './send.ts'
 import { triage } from './triage.ts'
-import { verify } from './verify.ts'
+import { verify, VERSION as CHECK_VERSION } from './verify.ts'
 import { assistantSend } from './assistant.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
@@ -26,9 +26,23 @@ async function userOf(req: Request, db: ReturnType<typeof admin>) {
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim()
   if (!token) throw new HttpError(401, 'no_session', 'Sign in to Letter first')
   try { const c = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); if (c.client_id) throw new HttpError(403, 'oauth_client', 'Connected assistants can’t use this endpoint') } catch (e) { if (e instanceof HttpError) throw e }
+  // Checked with Supabase once a minute per session, not on every request.
+  const seen = sessions.get(token)
+  if (seen && seen.until > Date.now()) return seen.uid
   const { data, error } = await db.auth.getUser(token)
-  if (error || !data?.user) throw new HttpError(401, 'bad_session', 'Your session expired. Sign in again.')
+  if (error || !data?.user) { sessions.delete(token); throw new HttpError(401, 'bad_session', 'Your session expired. Sign in again.') }
+  if (sessions.size > 200) sessions.clear()
+  sessions.set(token, { uid: data.user.id, until: Date.now() + 60_000 })
   return data.user.id
+}
+const sessions = new Map<string, { uid: string; until: number }>()
+// The scheduler's secret lives in Vault. It is read once per running copy, and again only when it doesn't match.
+let vault = '', vaultAt = 0
+async function fromScheduler(req: Request, db: ReturnType<typeof admin>) {
+  const sent = req.headers.get('x-letter-cron') || ''
+  if (!sent) return false
+  if (sent !== vault && Date.now() - vaultAt > 5_000) { const { data } = await db.rpc('mail_cron_secret'); vault = typeof data === 'string' ? data : ''; vaultAt = Date.now() }
+  return vault.length >= 32 && sent === vault
 }
 
 async function ownMessage(db: ReturnType<typeof admin>, uid: string, id: string) {
@@ -42,13 +56,40 @@ async function ownMessage(db: ReturnType<typeof admin>, uid: string, id: string)
 
 // ---------- Opening a message: body, attachments, inline images ----------
 const INLINE_BUDGET = 3 * 1024 * 1024
+// A copy saved with the wrong character set is fetched again.
+const garbled = (c: any) => /Â[\s\u00a0©®·»«]|â€|Ã[©¨¢¼¶±]/.test((c.html || '') + (c.text || ''))
 async function body(db: ReturnType<typeof admin>, uid: string, id: string) {
-  let { data: cached } = await db.from('mail_bodies').select('html,text').eq('message_id', id).eq('user_id', uid).maybeSingle()
-  // A copy saved with the wrong character set is fetched again.
-  if (cached && /Â[\s\u00a0©®·»«]|â€|Ã[©¨¢¼¶±]/.test((cached.html || '') + (cached.text || ''))) cached = null
-  const { m, a } = await ownMessage(db, uid, id)
-  if (cached) return { html: cached.html, text: cached.text, attachments: m.attachments }
-  const token = await accessToken(db, a)
+  const [{ data: cached }, { m, a }] = await Promise.all([db.from('mail_bodies').select('html,text').eq('message_id', id).eq('user_id', uid).maybeSingle(), ownMessage(db, uid, id)])
+  if (cached && !garbled(cached)) return { html: cached.html, text: cached.text, attachments: m.attachments }
+  return fetchBody(db, uid, m, a, await accessToken(db, a))
+}
+// Several messages at once, for the ones likely to be opened next: two reads for all the saved copies, and only
+// messages never opened before go to the provider. What can't be read is left out and opens the ordinary way.
+async function bodies(db: ReturnType<typeof admin>, uid: string, list: unknown) {
+  const ids = [...new Set((Array.isArray(list) ? list : []).map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 20)
+  if (!ids.length) return { bodies: {} }
+  const [{ data: rows }, { data: kept }] = await Promise.all([
+    db.from('mail_messages').select('id,account_id,provider_id,attachments,has_attachments,is_invite').eq('user_id', uid).in('id', ids),
+    db.from('mail_bodies').select('message_id,html,text').eq('user_id', uid).in('message_id', ids),
+  ])
+  const have = new Map((kept || []).filter((k) => !garbled(k)).map((k) => [k.message_id, k]))
+  const out: Record<string, unknown> = {}, left: any[] = []
+  for (const m of rows || []) { const k = have.get(m.id); if (k) out[m.id] = { html: k.html, text: k.text, attachments: m.attachments }; else left.push(m) }
+  if (left.length) {
+    const { data: accts } = await db.from('mail_accounts').select(ACCT_COLS).eq('user_id', uid).neq('status', 'reauth').in('id', [...new Set(left.map((m) => m.account_id))])
+    await Promise.all((accts || []).map(async (a: any) => {
+      try {
+        const token = await accessToken(db, a as Account), mine = left.filter((m) => m.account_id === a.id)
+        let i = 0
+        const one = async () => { while (i < mine.length) { const m = mine[i++]; try { out[m.id] = await fetchBody(db, uid, m, a as Account, token) } catch { /* opens the ordinary way */ } } }
+        await Promise.all([one(), one(), one(), one()])
+      } catch { /* this account can't be read now */ }
+    }))
+  }
+  return { bodies: out }
+}
+async function fetchBody(db: ReturnType<typeof admin>, uid: string, m: any, a: Account, token: string) {
+  const id = m.id
   let html = '', text = '', atts: any[] = [], invite = false
   if (a.provider === 'gmail') {
     const full = await P.gmailFull(token, m.provider_id)
@@ -86,7 +127,7 @@ async function body(db: ReturnType<typeof admin>, uid: string, id: string) {
   }
   html = clip(html, 2_000_000); text = clip(text, 500_000)
   await db.from('mail_bodies').upsert({ message_id: id, user_id: uid, html, text }, { onConflict: 'message_id' })
-  await db.from('mail_messages').update({ attachments: atts, has_attachments: atts.length > 0, is_invite: invite }).eq('id', id)
+  if (JSON.stringify(atts) !== JSON.stringify(m.attachments || []) || !!m.has_attachments !== atts.length > 0 || !!m.is_invite !== !!invite) await db.from('mail_messages').update({ attachments: atts, has_attachments: atts.length > 0, is_invite: !!invite }).eq('id', id)
   return { html, text, attachments: atts }
 }
 const fromB64url = (s: string) => { const t = s.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(t + '='.repeat((4 - (t.length % 4)) % 4)), (c) => c.charCodeAt(0)) }
@@ -586,20 +627,23 @@ function config() {
   }
 }
 
+// Every two minutes. A quiet run is three database calls in all: claim and save (syncMany), and one question about
+// what else is waiting (mail_todo).
 async function cron(db: ReturnType<typeof admin>) {
   const stop = Date.now() + 110_000
-  const { data: accts } = await db.from('mail_accounts').select(ACCT_COLS).neq('status', 'reauth').order('last_sync_at', { ascending: true, nullsFirst: true }).limit(50)
-  const out: any[] = []
-  for (const a of accts || []) {
-    if (Date.now() > stop - 5_000) break
-    out.push({ id: a.id, ...(await syncAccount(db, a as Account, 'cron', Math.min(40_000, stop - Date.now()), 25_000)) })
-  }
-  const sent = await sendDue(db, stop - 3_000)
-  if (Date.now() < stop - 30_000) { try { await verify(db, undefined, Math.min(25_000, stop - 20_000 - Date.now())) } catch (e) { console.error('verify', e) } }
+  const out = await syncMany(db, { trigger: 'cron', gapMs: 25_000, budgetMs: 45_000 })
+  const { data: t, error } = await db.rpc('mail_todo', { p_check_version: String(CHECK_VERSION) })
+  // If the question itself fails, do everything rather than nothing.
+  const todo = (error || !t ? { send: true, triage: true, verify: true, vacation: true, shipments: true } : t) as Record<string, boolean>
+  const minute = new Date().getUTCMinutes()
+  const sent = todo.send ? await sendDue(db, stop - 3_000) : 0
+  // Sender domains are looked at with new mail, and once an hour for the ones due again.
+  const checking = todo.verify || minute < 2
+  if (checking && Date.now() < stop - 30_000) { try { await verify(db, undefined, Math.min(25_000, stop - 20_000 - Date.now())) } catch (e) { console.error('verify', e) } }
   let tri: any = { triaged: 0 }
-  if (Date.now() < stop - 15_000) { try { tri = await triage(db, modifyFor(db)) } catch (e) { console.error('triage', e) } }
-  if (Date.now() < stop - 12_000) { try { await vacationReplies(db, stop - 6_000) } catch (e) { console.error('vacation', e) } }
-  if (Math.random() < 0.05) await pruneRuns(db)
+  if ((todo.triage || checking) && Date.now() < stop - 15_000) { try { tri = await triage(db, modifyFor(db)) } catch (e) { console.error('triage', e) } }
+  if (todo.vacation && Date.now() < stop - 12_000) { try { await vacationReplies(db, stop - 6_000) } catch (e) { console.error('vacation', e) } }
+  if (minute >= 30 && minute < 32) await pruneRuns(db)
   return { scheduled_sent: sent, triaged: tri.triaged, synced: out.length, results: out.map((r) => ({ id: r.id, ok: r.ok, added: r.added, changed: r.changed, removed: r.removed, error: r.error })) }
 }
 
@@ -611,11 +655,8 @@ Deno.serve(async (req) => {
   try {
     if (path === '/oauth/callback' && req.method === 'GET') return await OAuth.callback(db, url, waitUntil)
     if (path === '/cron' && req.method === 'POST') {
-      // The scheduled job's secret lives in Vault (generated in the database, never seen by anyone). MAIL_CRON_SECRET,
-      // if set, is accepted too, for calling the job by hand.
-      const sent = req.headers.get('x-letter-cron') || ''
-      const { data: vaultSecret } = await db.rpc('mail_cron_secret')
-      const ok = !!sent && ((typeof vaultSecret === 'string' && vaultSecret.length >= 32 && sent === vaultSecret) || (!!env('MAIL_CRON_SECRET') && sent === env('MAIL_CRON_SECRET')))
+      // MAIL_CRON_SECRET, if set, is accepted too, for calling the job by hand.
+      const ok = (await fromScheduler(req, db)) || (!!env('MAIL_CRON_SECRET') && req.headers.get('x-letter-cron') === env('MAIL_CRON_SECRET'))
       if (!ok) return json({ error: 'forbidden' }, 403)
       need('core')
       return json(await cron(db))
@@ -624,9 +665,7 @@ Deno.serve(async (req) => {
     if (path === '/internal') {
       // Letter's MCP server (mail-mcp) asks for provider work it has already checked against your grant. Same Vault
       // secret as the scheduler. Sending (send_ai) checks the grant again itself, in assistant.ts.
-      const sent = req.headers.get('x-letter-cron') || ''
-      const { data: vaultSecret } = await db.rpc('mail_cron_secret')
-      if (!sent || typeof vaultSecret !== 'string' || vaultSecret.length < 32 || sent !== vaultSecret) return json({ error: 'forbidden' }, 403)
+      if (!(await fromScheduler(req, db))) return json({ error: 'forbidden' }, 403)
       const iu = req.headers.get('x-letter-user') || ''
       if (!/^[0-9a-f-]{36}$/.test(iu)) return json({ error: 'bad_user' }, 400)
       const ib = await req.json().catch(() => ({}))
@@ -656,11 +695,8 @@ Deno.serve(async (req) => {
       case 'config': return json(config())
       case 'sync': {
         need('core')
-        let q = db.from('mail_accounts').select(ACCT_COLS).eq('user_id', uid).neq('status', 'reauth')
-        if (b.account_id) q = q.eq('id', b.account_id)
-        const { data } = await q
         // `auto` is an open tab checking by itself: it skips accounts synced moments ago and does no extra work when nothing came in.
-        const res = await Promise.all((data || []).map((a) => syncAccount(db, a as Account, b.auto ? 'auto' : 'manual', 40_000, b.auto ? 25_000 : 0)))
+        const res = await syncMany(db, { user: uid, account: b.account_id ? String(b.account_id) : undefined, trigger: b.auto ? 'auto' : 'manual', budgetMs: 40_000, gapMs: b.auto ? 25_000 : 0 })
         if (!b.auto || res.some((r) => r.added || r.changed)) {
           try { await triage(db, modifyFor(db), uid, 300) } catch (e) { console.error('triage', e) }
           waitUntil(verify(db, uid, 60_000).catch((e) => console.error('verify', e)))
@@ -668,6 +704,7 @@ Deno.serve(async (req) => {
         return json({ ok: res.every((r) => r.ok), results: res.map((r) => ({ ok: r.ok, error: r.error, added: r.added, changed: r.changed, removed: r.removed })) })
       }
       case 'body': need('core'); return json(await body(db, uid, String(b.id || '')))
+      case 'bodies': need('core'); return json(await bodies(db, uid, b.ids))
       case 'attachment': need('core'); return json(await attachment(db, uid, String(b.id || ''), String(b.att || '')))
       case 'modify': need('core'); return json(await modify(db, uid, b))
       case 'search_remote': need('core'); return json(await searchRemote(db, uid, String(b.q || ''), b.account_id ? String(b.account_id) : null))

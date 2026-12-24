@@ -6,7 +6,7 @@ import { open, seal, ProviderError, clip } from './util.ts'
 import * as P from './providers.ts'
 import { scanOrders } from './order-sync.ts'
 
-export type Account = { id: string; user_id: string; provider: 'gmail' | 'outlook'; email: string; status: string; sync_state: any; scopes: string[] }
+export type Account = { id: string; user_id: string; provider: 'gmail' | 'outlook'; email: string; status: string; sync_state: any; scopes: string[]; created_at?: string; server?: any; token?: any }
 const WINDOW_DAYS = 60          // the first sync brings in the last 60 days of every folder
 const BACKFILL_PAGES = 3        // Gmail: 3 × 100 messages per run until the window is in
 const OUTLOOK_PAGES = 4         // Outlook: 4 × 50 per folder per run
@@ -15,8 +15,13 @@ const OUTLOOK_PAGES = 4         // Outlook: 4 × 50 per folder per run
 // Returns a valid access token, refreshing (and re-sealing a rotated refresh token) when needed. If the provider
 // refuses the refresh token, the account is marked "reauth" with the reason, so it never fails silently.
 export async function accessToken(db: SupabaseClient, acct: Account): Promise<string> {
-  const { data: tok, error } = await db.from('mail_account_tokens').select('*').eq('account_id', acct.id).maybeSingle()
-  if (error) throw error
+  // A claimed account (mail_sync_claim) already carries its saved sign-in.
+  let tok = acct.token
+  if (tok === undefined) {
+    const { data, error } = await db.from('mail_account_tokens').select('*').eq('account_id', acct.id).maybeSingle()
+    if (error) throw error
+    tok = data
+  }
   if (!tok) { await markReauth(db, acct, 'No saved sign-in for this account. Connect it again.'); throw new ProviderError(401, 'no token', true) }
   if (tok.access_enc && tok.access_expires_at && new Date(tok.access_expires_at).getTime() - Date.now() > 90_000) return open(tok.access_enc)
   const refresh = await open(tok.refresh_enc)
@@ -236,18 +241,28 @@ async function checkInbox(db: SupabaseClient, acct: Account, token: string, st: 
   return added
 }
 
-// ---------- One account ----------
-// `gapMs` above zero means "skip if a sync started that recently": the scheduled job and open tabs ask often, and two
-// runs on one account at once would write over each other's position. The update is the claim, so only one wins.
-export async function syncAccount(db: SupabaseClient, acct: Account, trigger: string, budgetMs = 45_000, gapMs = 0) {
-  if (gapMs > 0) {
-    const { data: got, error } = await db.from('mail_accounts').update({ last_sync_at: new Date().toISOString() }).eq('id', acct.id)
-      .or(`last_sync_at.is.null,last_sync_at.lt.${new Date(Date.now() - gapMs).toISOString()}`).select('id')
-    if (!error && !got?.length) return { ok: true, skipped: true, added: 0, changed: 0, removed: 0 }
-  }
-  const deadline = Date.now() + budgetMs
-  const { data: run } = await db.from('mail_sync_runs').insert({ user_id: acct.user_id, account_id: acct.id, trigger }).select('id').single()
-  const finish = (patch: Record<string, unknown>) => run && db.from('mail_sync_runs').update({ finished_at: new Date().toISOString(), ...patch }).eq('id', run.id)
+// ---------- Runs ----------
+// A quiet run costs two database calls for all accounts together: one claims the accounts that are due (with their
+// saved sign-ins), one saves how each went. `gapMs` above zero means "skip if a sync started that recently": the
+// scheduled job and open tabs ask often, and two runs on one account at once would write over each other's position.
+export type Result = { id: string; ok: boolean; added: number; changed: number; removed: number; error?: string; reauth?: boolean; skipped?: boolean }
+export async function syncMany(db: SupabaseClient, o: { user?: string; account?: string; trigger: string; gapMs?: number; budgetMs?: number; limit?: number }): Promise<Result[]> {
+  const { data, error } = await db.rpc('mail_sync_claim', { p_gap_ms: o.gapMs || 0, p_user: o.user || null, p_account: o.account || null, p_limit: o.limit || 50 })
+  if (error) throw error
+  const accts = (data || []) as Account[]
+  if (!accts.length) return []
+  const deadline = Date.now() + (o.budgetMs || 40_000)
+  const runs = await pool(accts, 6, (a) => runOne(db, a, o.trigger, deadline))
+  const { error: e2 } = await db.rpc('mail_sync_finish', { p_runs: runs })
+  if (e2) throw e2
+  return runs.map((r) => ({ id: r.account_id, ok: r.ok, added: r.added, changed: r.changed, removed: r.removed, error: r.error, reauth: r.reauth }))
+}
+export async function syncAccount(db: SupabaseClient, acct: Account, trigger: string, budgetMs = 45_000, gapMs = 0): Promise<Result> {
+  const [r] = await syncMany(db, { account: acct.id, trigger, budgetMs, gapMs, limit: 1 })
+  return r || { id: acct.id, ok: true, skipped: true, added: 0, changed: 0, removed: 0 }
+}
+async function runOne(db: SupabaseClient, acct: Account, trigger: string, deadline: number) {
+  const base = { account_id: acct.id, trigger, started_at: new Date().toISOString() }
   try {
     const token = await accessToken(db, acct)
     const r = acct.provider === 'gmail' ? await syncGmail(db, acct, token, deadline) : await syncOutlook(db, acct, token, deadline)
@@ -258,25 +273,15 @@ export async function syncAccount(db: SupabaseClient, acct: Account, trigger: st
     if (r.added > 0 || r.changed > 0 || (r.st as any).orders !== 'done') {
       try { (r.st as any).orders = await scanOrders(db, acct, token, deadline) } catch (e) { console.warn('orders', acct.id, (e as Error).message) }
     }
-    const now = new Date().toISOString()
-    await db.from('mail_accounts').update({ sync_state: r.st, last_sync_at: now, last_sync_ok_at: now, last_error: null, status: 'active', status_detail: null }).eq('id', acct.id)
-    await finish({ ok: true, added: r.added, changed: r.changed, removed: r.removed })
-    return { ok: true, ...r, st: undefined }
+    return { ...base, ok: true, added: r.added, changed: r.changed, removed: r.removed, state: r.st, error: undefined, reauth: undefined }
   } catch (e) {
-    const msg = clip(e instanceof Error ? e.message : String(e), 500)
-    const reauth = e instanceof ProviderError && e.auth
-    // One hiccup (a rate limit, a provider outage) is retried by the next run. It only counts as failing after
-    // ten minutes without a successful sync.
-    const { data: was } = await db.from('mail_accounts').select('last_sync_ok_at').eq('id', acct.id).maybeSingle()
-    const failing = !reauth && (!was?.last_sync_ok_at || Date.now() - new Date(was.last_sync_ok_at).getTime() > 10 * 60_000)
-    await db.from('mail_accounts').update({ last_sync_at: new Date().toISOString(), last_error: msg, ...(failing ? { status: 'error', status_detail: 'Sync is failing: ' + msg } : {}) }).eq('id', acct.id).neq('status', 'reauth')
-    await finish({ ok: false, error: msg })
-    return { ok: false, error: msg, reauth, added: 0, changed: 0, removed: 0 }
+    return { ...base, ok: false, error: clip(e instanceof Error ? e.message : String(e), 500), reauth: e instanceof ProviderError && e.auth, added: 0, changed: 0, removed: 0 }
   }
 }
 
-// Prune the run log: keep a week.
+// Prune the run log (a week) and the list of deleted messages (30 days: a device away longer starts over).
 export async function pruneRuns(db: SupabaseClient) {
   await db.from('mail_sync_runs').delete().lt('started_at', new Date(Date.now() - 7 * 864e5).toISOString())
+  await db.from('mail_deleted').delete().lt('deleted_at', new Date(Date.now() - 30 * 864e5).toISOString())
   await db.from('mail_oauth_states').delete().lt('created_at', new Date(Date.now() - 3600_000).toISOString())
 }
