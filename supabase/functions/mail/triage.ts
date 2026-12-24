@@ -83,7 +83,9 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
         const A = r.actions || {}
         hits.set(r.id, (hits.get(r.id) || 0) + 1)
         if (A.spam && m.folder !== 'spam') { push({ move: 'spam' }, m.id); break }
-        if (A.archive && m.folder === 'inbox') push({ move: 'archive' }, m.id)
+        // On a mail server a folder is where the message is, so filing it already takes it out of the Inbox.
+        const filed = A.label && (accts || []).find((x) => x.id === m.account_id)?.provider === 'imap' && labelFor(m, String(A.label))
+        if (A.archive && !filed && m.folder === 'inbox') push({ move: 'archive' }, m.id)
         if (A.read && !m.is_read) push({ read: true }, m.id)
         if (A.star && !m.is_starred) push({ starred: true }, m.id)
         if (A.label) { const lid = labelFor(m, String(A.label)); if (lid) push({ add_labels: [lid] }, m.id) }

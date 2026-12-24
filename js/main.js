@@ -194,7 +194,7 @@ R.accInitial = (a) => {
 };
 R.accName = (a) => a.label && a.label !== S.me.name ? a.label : a.email;
 // How an account is named wherever mail is tied to it: its provider and full address.
-R.accFull = (a) => `${a.provider === 'gmail' ? 'Gmail' : 'Outlook'} (${a.email})`;
+R.accFull = (a) => `${R.provName(a)} (${a.email})`;
 R.accAv = (a, cls = '') => `<i class="acc-av ${cls}" style="--c:${a.color}" aria-hidden="true">${esc(R.accInitial(a))}</i>`;
 const num = (n) => (n > 999 ? '999+' : String(n));
 // The sidebar is Daylight's, element for element (css/sidebar.css is copied from its stylesheet); only what's inside differs.

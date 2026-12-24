@@ -7,7 +7,7 @@ import { need, seal, randomToken, pkceChallenge, allowedReturn, HttpError, clip,
 import * as P from './providers.ts'
 import { syncAccount, type Account } from './sync.ts'
 
-const PALETTE = ['#4C8DFF', '#E5534B', '#4DBDB3', '#E0AE57', '#A58BEF', '#E57FA6', '#7CB86A', '#5FB7E5']
+export const PALETTE = ['#4C8DFF', '#E5534B', '#4DBDB3', '#E0AE57', '#A58BEF', '#E57FA6', '#7CB86A', '#5FB7E5']
 const MSA_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad'
 const claims = (jwt?: string) => P.decodeIdToken(jwt)
 

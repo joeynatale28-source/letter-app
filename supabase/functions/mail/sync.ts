@@ -5,8 +5,9 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { open, seal, ProviderError, clip } from './util.ts'
 import * as P from './providers.ts'
 import { scanOrders } from './order-sync.ts'
+import { syncImap, withImap } from './imap-mail.ts'
 
-export type Account = { id: string; user_id: string; provider: 'gmail' | 'outlook'; email: string; status: string; sync_state: any; scopes: string[]; created_at?: string; server?: any; token?: any }
+export type Account = { id: string; user_id: string; provider: 'gmail' | 'outlook' | 'imap'; email: string; status: string; sync_state: any; scopes: string[]; created_at?: string; server?: any; token?: any }
 const WINDOW_DAYS = 60          // the first sync brings in the last 60 days of every folder
 const BACKFILL_PAGES = 3        // Gmail: 3 × 100 messages per run until the window is in
 const OUTLOOK_PAGES = 4         // Outlook: 4 × 50 per folder per run
@@ -23,6 +24,8 @@ export async function accessToken(db: SupabaseClient, acct: Account): Promise<st
     tok = data
   }
   if (!tok) { await markReauth(db, acct, 'No saved sign-in for this account. Connect it again.'); throw new ProviderError(401, 'no token', true) }
+  // An account on its own mail server: the saved sign-in is used as it is, there is nothing to refresh.
+  if (acct.provider === 'imap') return open(tok.refresh_enc)
   if (tok.access_enc && tok.access_expires_at && new Date(tok.access_expires_at).getTime() - Date.now() > 90_000) return open(tok.access_enc)
   const refresh = await open(tok.refresh_enc)
   let t: P.TokenSet
@@ -265,17 +268,23 @@ async function runOne(db: SupabaseClient, acct: Account, trigger: string, deadli
   const base = { account_id: acct.id, trigger, started_at: new Date().toISOString() }
   try {
     const token = await accessToken(db, acct)
+    // One connection for the whole run.
+    if (acct.provider === 'imap') return await withImap(acct, token, async () => done(await syncImap(db, acct, token, deadline)))
     const r = acct.provider === 'gmail' ? await syncGmail(db, acct, token, deadline) : await syncOutlook(db, acct, token, deadline)
     // A problem here never fails the sync itself: it is tried again next time.
     try { r.added += await checkInbox(db, acct, token, r.st, deadline) } catch (e) { console.warn('inbox check', acct.id, (e as Error).message) }
+    return await done(r)
+    async function done(r: { st: any; added: number; changed: number; removed: number }) {
     // Orders and parcels: read new order mail once. New mail after the first sync is counted as a change, so both
     // counts matter; a quiet run looks at nothing.
     if (r.added > 0 || r.changed > 0 || (r.st as any).orders !== 'done') {
       try { (r.st as any).orders = await scanOrders(db, acct, token, deadline) } catch (e) { console.warn('orders', acct.id, (e as Error).message) }
     }
-    return { ...base, ok: true, added: r.added, changed: r.changed, removed: r.removed, state: r.st, error: undefined, reauth: undefined }
+    return { ...base, ok: true, added: r.added, changed: r.changed, removed: r.removed, state: r.st, error: undefined as string | undefined, reauth: undefined as boolean | undefined }
+    }
   } catch (e) {
-    return { ...base, ok: false, error: clip(e instanceof Error ? e.message : String(e), 500), reauth: e instanceof ProviderError && e.auth, added: 0, changed: 0, removed: 0 }
+    if (acct.provider === 'imap' && e instanceof ProviderError && e.auth) await markReauth(db, acct, `${acct.server?.imap?.host || 'The mail server'} no longer accepts the saved password. Sign in again to resume.`)
+    return { ...base, ok: false, error: clip(acct.provider === 'imap' && e instanceof ProviderError ? e.body : e instanceof Error ? e.message : String(e), 500), reauth: e instanceof ProviderError && e.auth, added: 0, changed: 0, removed: 0 }
   }
 }
 

@@ -3,6 +3,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { ProviderError, clip } from './util.ts'
 import * as P from './providers.ts'
 import { parseOrder, RANK, CANDIDATE_SUBJECT, CANDIDATE_SENDER, type Parsed } from './orders.ts'
+import { imapBody } from './imap-mail.ts'
 import type { Account } from './sync.ts'
 
 const BATCH = 12, DAYS = 45
@@ -14,6 +15,7 @@ async function bodyOf(db: SupabaseClient, acct: Account, token: string, m: { id:
     const w = P.gmailWalk((await P.gmailFull(token, m.provider_id)).payload || {})
     return { html: clip(w.html, 600_000), text: clip(w.text, 100_000) }
   }
+  if (acct.provider === 'imap') { const b = await imapBody(acct, token, m.provider_id, 0); return { html: clip(b.html, 600_000), text: clip(b.text, 100_000) } }
   const msg = await P.graphGet(token, `/me/messages/${m.provider_id}?$select=body`)
   const html = /html/i.test(msg.body?.contentType || '')
   return { html: html ? clip(msg.body?.content || '', 600_000) : '', text: html ? '' : clip(msg.body?.content || '', 100_000) }

@@ -4,6 +4,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import * as P from './providers.ts'
 import { accessToken, type Account } from './sync.ts'
+import { imapHeaders, withImap } from './imap-mail.ts'
 import { OFFICIAL, SHOP_SENDERS, orgDomain, lookalike, FREEMAIL_DOMAIN } from './brands.ts'
 
 export type Auth = { dmarc: string; spf: string; dkim: string; domain: string; v?: number; bulk?: boolean; hint?: string | null }
@@ -18,9 +19,12 @@ export function parseBulk(headers: { name: string; value: string }[]) {
 }
 
 // Only the first Authentication-Results header counts: the receiving provider adds it above anything the sender wrote.
-export function parseAuth(headers: { name: string; value: string }[], provider: 'gmail' | 'outlook', fromEmail: string): Auth {
+export function parseAuth(headers: { name: string; value: string }[], provider: 'gmail' | 'outlook' | 'imap', fromEmail: string, trust: string[] = []): Auth {
   const all = (headers || []).filter((h) => h.name.toLowerCase() === 'authentication-results').map((h) => h.value)
-  const top = (provider === 'gmail' ? all.find((v) => /^\s*mx\.google\.com\s*;/i.test(v)) : all[0]) || ''
+  // On other servers a result counts only when the server that wrote it belongs to whoever runs the mailbox. Some
+  // write one header per check, so those are read together.
+  const byOwn = (v: string) => { const who = (v.match(/^\s*([a-z0-9.-]+)/i) || [])[1]?.toLowerCase() || ''; return who.includes('.') && trust.includes(orgDomain(who)) }
+  const top = provider === 'imap' ? all.filter(byOwn).join('; ') : (provider === 'gmail' ? all.find((v) => /^\s*mx\.google\.com\s*;/i.test(v)) : all[0]) || ''
   const get = (k: string) => (top.match(new RegExp('\\b' + k + '=([a-z]+)', 'i')) || [])[1]?.toLowerCase() || ''
   const domain = String(fromEmail || '').toLowerCase().split('@')[1] || ''
   let dmarc = get('dmarc')
@@ -127,6 +131,7 @@ async function headersOf(token: string, a: Account, providerId: string): Promise
     // Gmail's Primary tab is what carries none of its other category labels.
     return { headers: m.payload?.headers || [], hint: l.includes('CATEGORY_PROMOTIONS') ? 'promotions' : l.includes('CATEGORY_UPDATES') ? 'updates' : l.includes('CATEGORY_SOCIAL') ? 'social' : l.includes('CATEGORY_FORUMS') ? 'forums' : 'primary' }
   }
+  if (a.provider === 'imap') return { headers: await imapHeaders(a, token, providerId), hint: null }
   const m = await P.graphGet(token, `/me/messages/${providerId}?$select=internetMessageHeaders,inferenceClassification`)
   return { headers: m.internetMessageHeaders || [], hint: m.inferenceClassification === 'focused' ? 'focused' : null }
 }
@@ -144,10 +149,13 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
   for (let i = 0; i < list.length && Date.now() < stop; i += 8) {
     for (const m of list.slice(i, i + 8)) {
       if (accts.has(m.account_id)) continue
-      const { data: a } = await db.from('mail_accounts').select('id,user_id,provider,email,status,sync_state,scopes').eq('id', m.account_id).single()
+      const { data: a } = await db.from('mail_accounts').select('id,user_id,provider,email,status,sync_state,scopes,server').eq('id', m.account_id).single()
       try { accts.set(m.account_id, a && a.status !== 'reauth' ? { a: a as Account, token: await accessToken(db, a as Account) } : null) } catch { accts.set(m.account_id, null) }
     }
-    await Promise.all(list.slice(i, i + 8).map(async (m) => {
+    // Mail servers get one connection for the whole batch.
+    const own = [...new Set(list.slice(i, i + 8).map((m) => m.account_id))].map((id) => accts.get(id)).filter((c) => c?.a.provider === 'imap')
+    const around = own.reduce((run, c) => () => withImap(c!.a, c!.token, run), () => batch())
+    const batch = () => Promise.all(list.slice(i, i + 8).map(async (m) => {
       const c = accts.get(m.account_id); if (!c) return
       let auth: Auth
       const upd: Record<string, unknown> = {}
@@ -158,7 +166,7 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
         try {
           const h = await headersOf(c.token, c.a, m.provider_id)
           const b = parseBulk(h.headers)
-          auth = { ...parseAuth(h.headers, c.a.provider, m.from_email), v: VERSION, bulk: b.bulk, hint: h.hint }
+          auth = { ...parseAuth(h.headers, c.a.provider, m.from_email, c.a.server?.trust), v: VERSION, bulk: b.bulk, hint: h.hint }
           Object.assign(upd, { list_unsub: b.list_unsub, list_unsub_post: b.list_unsub_post })
         } catch (e) { if ((e as { status?: number }).status !== 404) return; auth = none }
       }
@@ -167,6 +175,7 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
       const { error } = await db.from('mail_messages').update(upd).eq('id', m.id)
       if (!error) checked++
     }))
+    try { await around() } catch (e) { if (!own.length) throw e; own.forEach((c) => accts.set(c!.a.id, null)); i -= 8 }
   }
   // Domains: only those with mail that passed DMARC.
   let looked = 0

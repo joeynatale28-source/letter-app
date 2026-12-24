@@ -118,7 +118,7 @@ const openFolder = (n) => { const l = S.labels.find((y) => y.kind === 'user' && 
 R.labelsSec = () => {
   R.tintLabels();
   const names = userNames();
-  return `<h2>Folders</h2><p class="lede">One set of folders for every account, kept in step with Gmail and Outlook.</p>
+  return `<h2>Folders</h2><p class="lede">One set of folders for every account, kept in step with your mail accounts.</p>
     <div class="set-group">${names.length ? `<div class="list-ed">${names.map((n) => {
       const ls = S.labels.filter((l) => l.kind === 'user' && lkey(l.name) === lkey(n)), c = S.counts['f:' + lkey(n)] || 0;
       const parts = n.split('/'), nested = parts.length > 1 && names.some((x) => lkey(x) === lkey(parts.slice(0, -1).join('/')));
@@ -157,7 +157,7 @@ R.newFolder = (then) => form('New folder', labelFields(''), then ? 'Create and m
 const renameFolder = (n) => form('Rename folder', labelFields(n, n), 'Save', (d) => { const to = fullName(d); if (!to) return false; if (to === n) return; const bad = nameProblem(to, n); if (bad) { toast(bad); return false; } renameLabel(n, to); });
 const deleteFolder = (n) => {
   const inside = userNames().filter((x) => lkey(x).startsWith(lkey(n) + '/')).length;
-  confirmDialog({ title: `Delete “${n.split('/').pop()}”?`, ok: 'Delete folder', text: `The folder goes from Gmail and Outlook too. Its mail is kept: look in Archive or search for it.${inside ? ` The ${inside === 1 ? 'folder' : `${inside} folders`} inside it stay${inside === 1 ? 's' : ''}.` : ''}`, run: async () => {
+  confirmDialog({ title: `Delete “${n.split('/').pop()}”?`, ok: 'Delete folder', text: `The folder goes from your mail accounts too. Its mail is kept: look in Archive or search for it.${inside ? ` The ${inside === 1 ? 'folder' : `${inside} folders`} inside it stay${inside === 1 ? 's' : ''}.` : ''}`, run: async () => {
     const here = R.MAIL.label && lkey(R.folderName()) === lkey(n);
     try { for (const l of S.labels.filter((y) => y.kind === 'user' && lkey(y.name) === lkey(n))) await R.mailApi('edit_label', { label_id: l.id, delete: true }); toast('Folder deleted. Its mail is kept.'); }
     catch (err) { fail(err, 'Couldn’t delete that folder'); }

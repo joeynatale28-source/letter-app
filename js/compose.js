@@ -55,7 +55,7 @@ async function seedFrom(mode, m) {
 R.compose = async function compose(opts = {}) {
   if (CS && !opts.draft && !opts.msg && !opts.to) { restore(); return; }
   if (CS) { if (!(await closeSheet(true))) return; }
-  const accts = S.accounts.filter((a) => a.status === 'active');
+  const accts = S.accounts.filter((a) => a.status === 'active' && R.canSend(a));
   let d;
   if (opts.draft) d = { ...opts.draft, quoted: '' };
   else if (opts.msg) d = await seedFrom(opts.mode || 'reply', opts.msg);
@@ -235,7 +235,7 @@ function pickAc(i) { const p = AC.list[i], k = AC.k, inp = AC.inp; CS.d[k].push(
 function wire() {
   const el = CS.el, d = CS.d, body = el.querySelector('.cs-body');
   el.querySelector('[data-from]').onclick = (e) => {
-    const accts = S.accounts.filter((a) => a.status === 'active');
+    const accts = S.accounts.filter((a) => a.status === 'active' && R.canSend(a));
     openMenu(e.currentTarget, [{ head: 'Send from' }, ...accts.map((a) => ({ label: R.accFull(a), prov: a.provider, check: a.id === CS.d.account_id, run: () => { CS.d.account_id = a.id; paintFrom(); swapSignature(); markDirty(); } }))], { left: true, cls: 'acct-names' });
   };
   ['to', 'cc', 'bcc'].forEach((n) => {
@@ -392,6 +392,7 @@ function validate() {
   const d = CS.d, all = [...d.to_addrs, ...d.cc_addrs, ...d.bcc_addrs];
   const acct = S.accounts.find((a) => a.id === d.account_id);
   if (!acct) { showErr('Choose which account to send from.'); return false; }
+  if (!R.canSend(acct)) { showErr((acct.server || {}).send_note || `${acct.email} can’t send from Letter. Choose another account.`); return false; }
   if (acct.status === 'reauth') { showErr(`${acct.email} needs you to sign in again before it can send.`); return false; }
   if (!all.length) { showErr('Add at least one recipient.'); CS.el.querySelector('#cs-to').focus(); return false; }
   const bad = all.filter((x) => !EMAIL_RE.test(x.email));
@@ -444,7 +445,7 @@ async function deliver(snap) {
         try { const r = await R.q(R.sb.from('mail_drafts').select('status,error').eq('id', snap.id).maybeSingle()); if (r && r.status === 'sent') { toast('Sent', { icon: 'check' }); R.loadCounts && R.loadCounts().then(R.renderSide); return; } if (r && r.status === 'failed') { e = Object.assign(new Error(r.error || 'Sending failed'), { code: 'failed' }); break; } if (!r) { toast('Sent', { icon: 'check' }); return; } } catch (x) {}
       }
     }
-    const msg = e.code === 'timeout' ? 'Gmail or Outlook didn’t answer in time. Your message is safe in Drafts.' : errMsg(e);
+    const msg = e.code === 'timeout' ? 'Your mail service didn’t answer in time. Your message is safe in Drafts.' : errMsg(e);
     toast('Not sent. ' + msg, { err: true, ms: 9000, undoLabel: 'Open', undo: () => R.compose({ draft: { ...snap, status: 'draft' }, error: msg }) });
     R.compose({ draft: { ...snap, status: 'draft' }, error: msg });
   }

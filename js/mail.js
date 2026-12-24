@@ -44,7 +44,7 @@ function parseQuery(raw) {
 R.parseQuery = parseQuery;
 const ilk = (v) => '%' + v.replace(/[%_,()\\]/g, ' ').trim() + '%';
 // Accounts and labels named in the query, matched by label, email or name
-function qAccounts(pq) { return pq.account.length ? S.accounts.filter((a) => pq.account.some((x) => (a.label || '').toLowerCase().includes(x) || a.email.toLowerCase().includes(x) || provName(a.provider).toLowerCase() === x)).map((a) => a.id) : null; }
+function qAccounts(pq) { return pq.account.length ? S.accounts.filter((a) => pq.account.some((x) => (a.label || '').toLowerCase().includes(x) || a.email.toLowerCase().includes(x) || provName(a).toLowerCase() === x)).map((a) => a.id) : null; }
 function qLabels(pq) { return pq.label.map((x) => S.labels.filter((l) => l.name.toLowerCase() === x || l.name.toLowerCase().replace(/\s+/g, '-') === x).map((l) => l.provider_id)); }
 // Words and "phrases" to find anywhere in sender, subject or preview; -word leaves those out. Used to query and to highlight.
 function searchTerms(text) {
@@ -177,7 +177,7 @@ R.acctProblem = (a) => a.status === 'reauth' ? 'Sign in again to keep this inbox
   : R.isStale(a) ? `Not synced since ${R.fmtAgo(a.last_sync_ok_at)}` : '';
 R.syncLine = (a) => a.status === 'reauth' ? 'Needs you to sign in again' : !a.last_sync_ok_at ? (a.last_error ? 'First sync failed' : 'First sync running…') : `Synced ${R.fmtAgo(a.last_sync_ok_at)}`;
 const acctOf = (id) => S.accounts.find((a) => a.id === id);
-const provName = (p) => (p === 'gmail' ? 'Gmail' : 'Outlook');
+const provName = R.provName;
 
 // Counts are of unread conversations, grouped exactly as the list groups them, so a badge never disagrees with what
 // opening it shows. They are worked out here from one copy of the rows, so a change shows at once with nothing to wait for.
@@ -564,7 +564,7 @@ function around(snip) {
   const w = searchTerms(parseQuery(MAIL.q).text).pos[0], found = w ? wordRe(w).exec(snip) : null, i = found ? found.index : -1;
   return i > 50 ? '…' + snip.slice(i - 30) : snip;
 }
-function provList() { const p = [...new Set(S.accounts.filter((a) => a.status !== 'reauth').map((a) => provName(a.provider)))]; return p.join(' and ') || 'your accounts'; }
+function provList() { const p = [...new Set(S.accounts.filter((a) => a.status !== 'reauth').map((a) => provName(a)))]; return p.join(' and ') || 'your accounts'; }
 async function searchRemote() {
   const q0 = MAIL.q, mine = { q: q0, busy: true }; MAIL.remote = mine; paint(true);
   let timer;
@@ -732,7 +732,7 @@ function rowHtml(t, i) {
 }
 const skRows = (n) => Array.from({ length: n }, (_, i) => `<div class="row sk-row" aria-hidden="true"><span class="r-av"><span class="av s36 sk"></span></span><span class="r-main"><span class="r-l1"><span class="sk sk-line" style="width:${38 + (i * 17) % 30}%"></span></span><span class="r-l2"><span class="sk sk-line" style="width:${55 + (i * 23) % 40}%"></span></span><span class="r-l3"><span class="sk sk-line" style="width:${64 + (i * 13) % 30}%"></span></span></span></div>`).join('');
 function listHtml() {
-  if (!S.accounts.length) return `<div class="mx-empty">${R.emptyHtml('mail', 'Connect your first account', 'Add your Gmail and Outlook accounts. Every inbox shows up here, together.', `<button class="btn primary" data-m="add" data-p="gmail">Add Gmail</button><button class="btn outline" data-m="add" data-p="outlook">Add Outlook</button>`)}</div>`;
+  if (!S.accounts.length) return `<div class="mx-empty">${R.emptyHtml('mail', 'Connect your first account', 'Add Gmail, Outlook or any other email. Every inbox shows up here, together.', `<button class="btn primary" data-m="add" data-p="gmail">Add Gmail</button><button class="btn outline" data-m="add" data-p="outlook">Add Outlook</button><button class="btn outline" data-m="add" data-p="imap">Other email</button>`)}</div>`;
   if (MAIL.loading && !MAIL.have && !MAIL.list.length) return skRows(MAIL.q ? 3 : 9);
   if (MAIL.err) return `<div class="mx-empty">${R.emptyHtml('warn', 'Couldn’t load your mail', esc(MAIL.err), '<button class="btn primary" data-m="retry">Try again</button>')}</div>`;
   if (!MAIL.threads.length) {
@@ -1476,7 +1476,7 @@ async function modify(ids, change, opts = {}) {
   } catch (e) {
     settle(0); finished();
     // Put Letter's copy back the way the provider has it.
-    fail(e, 'Couldn’t change that in ' + (S.accounts.length > 1 ? 'your mail account' : provName((S.accounts[0] || {}).provider)));
+    fail(e, 'Couldn’t change that in ' + (S.accounts.length > 1 ? 'your mail account' : provName(S.accounts[0])));
     fetchList(); loadCounts().then(R.renderSide);
   }
 }
@@ -1688,7 +1688,7 @@ async function syncNow(accountId) {
 // ---------- Delete forever and Empty Trash (Trash and Spam only) ----------
 // Gmail only lets an app delete mail forever with full access to the mailbox, which Letter does not ask for.
 // Outlook allows delete-forever with the access Letter already has. Gmail only does once you give that account more.
-const canForever = (a) => !!a && (a.provider === 'outlook' || (a.scopes || []).includes('https://mail.google.com/'));
+const canForever = (a) => !!a && (a.provider === 'outlook' || a.provider === 'imap' || (a.scopes || []).includes('https://mail.google.com/'));
 function gmailForever(accts) {
   const many = accts.length > 1;
   openDialog({ title: 'Gmail needs one more permission', body: `<p>To delete mail forever, Google makes Letter ask for full access to the mailbox (“read, compose, send, and permanently delete”). Letter only uses it when you press Delete forever or Empty Trash, and assistants can’t use it.</p><p class="dlg-note">You’ll sign in to Google and can say no there. Each Gmail account is allowed separately. Without it, Gmail empties Trash and Spam by itself after 30 days.</p>`,

@@ -1589,3 +1589,25 @@ select.inp:hover { background-color: var(--field-hover); }
 .toolbar:has([data-cx]) .tb-search { max-width: 460px; }
 @media (max-width: 860px) { .dialog.settings, .settings { grid-template-columns: 62px minmax(0, 1fr); } .settings-rail { padding: 14px 8px; align-items: center; } .settings-rail .sr-title, .settings-rail .nav .lbl { display: none; } .settings-rail .nav { width: 44px; height: 44px; padding: 0; justify-content: center; } }
 @media (max-width: 640px) { .theme-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .theme-card { padding: 6px; font-size: 12.5px; } .theme-card.on::after { top: 10px; right: 10px; width: 16px; height: 16px; font-size: 10px; } .pv-pane { margin: 0 0 14px; } }
+
+/* Adding an account by address and password */
+.plogo.own { color: var(--ink2); }
+.other-dlg #of { display: grid; gap: 14px; }
+.of { display: grid; gap: 6px; min-width: 0; }
+.of label { font-size: 13px; font-weight: 500; color: var(--ink2); }
+.of .inp { width: 100%; }
+.of select.inp { padding-right: 8px; }
+.of-tip { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--fill); font-size: 13px; color: var(--ink2); }
+.of-tip[hidden], .of-srv[hidden], .other-dlg .err[hidden] { display: none; }
+.of-tip > span { flex: 1; min-width: 0; }
+.of-tip .btn { flex: none; }
+.of-more { justify-self: start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.of-more .svg { transition: transform .16s; }
+.of-more[aria-expanded=true] .svg { transform: rotate(90deg); }
+.of-srv { display: grid; gap: 16px; }
+.of-sv { display: grid; gap: 12px; }
+.of-sv > b { font-size: 13.5px; font-weight: 600; }
+.of-host { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 10px; }
+.other-dlg .dlg-note, .other-dlg .err { margin: 0; }
+@media (max-width: 480px) { .of-tip { flex-direction: column; align-items: stretch; } }
+.pick-dlg .dlg-b { padding-bottom: 20px; }

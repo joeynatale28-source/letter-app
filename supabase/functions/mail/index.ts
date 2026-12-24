@@ -16,11 +16,14 @@ import * as P from './providers.ts'
 import { sendMail, oneClick, parseListUnsub, type Outgoing } from './send.ts'
 import { triage } from './triage.ts'
 import { verify, VERSION as CHECK_VERSION } from './verify.ts'
+import * as M from './imap-mail.ts'
+import { connect as imapConnect, detect as imapDetect, reach } from './imap-setup.ts'
+import { toB64 } from './imap.ts'
 import { assistantSend } from './assistant.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
 const waitUntil = (p: Promise<unknown>) => { try { EdgeRuntime.waitUntil(p) } catch { /* local */ } }
-const ACCT_COLS = 'id,user_id,provider,email,status,sync_state,scopes,created_at'
+const ACCT_COLS = 'id,user_id,provider,email,status,sync_state,scopes,created_at,server'
 
 async function userOf(req: Request, db: ReturnType<typeof admin>) {
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim()
@@ -81,8 +84,9 @@ async function bodies(db: ReturnType<typeof admin>, uid: string, list: unknown) 
       try {
         const token = await accessToken(db, a as Account), mine = left.filter((m) => m.account_id === a.id)
         let i = 0
+        const all = () => Promise.all([one(), one(), one(), one()])
         const one = async () => { while (i < mine.length) { const m = mine[i++]; try { out[m.id] = await fetchBody(db, uid, m, a as Account, token) } catch { /* opens the ordinary way */ } } }
-        await Promise.all([one(), one(), one(), one()])
+        await (a.provider === 'imap' ? M.withImap(a as Account, token, all) : all())
       } catch { /* this account can't be read now */ }
     }))
   }
@@ -109,6 +113,8 @@ async function fetchBody(db: ReturnType<typeof admin>, uid: string, m: any, a: A
     }
     atts = w.atts.filter((x: any) => !x.bodyPart && !(x.inline && x.cid && html.includes('data:' + x.mime))).map((x: any) => ({ id: x.id, name: x.name, mime: x.mime, size: x.size, calendar: !!x.calendar }))
     invite = !!w.ics || atts.some((x) => x.calendar)
+  } else if (a.provider === 'imap') {
+    ({ html, text, atts, invite } = await M.imapBody(a, token, m.provider_id, INLINE_BUDGET))
   } else {
     const msg = await P.graphGet(token, `/me/messages/${m.provider_id}?$select=body,hasAttachments`)
     if (/html/i.test(msg.body?.contentType || '')) html = msg.body?.content || ''; else text = msg.body?.content || ''
@@ -139,6 +145,7 @@ async function attachment(db: ReturnType<typeof admin>, uid: string, id: string,
   if (meta.size > 25 * 1024 * 1024) throw new HttpError(413, 'too_big', 'Attachments over 25 MB open in Gmail or Outlook for now')
   const token = await accessToken(db, a)
   if (a.provider === 'gmail') { const d = await P.gmailAttachment(token, m.provider_id, attId); return { name: meta.name, mime: meta.mime, data: String(d.data || '').replace(/-/g, '+').replace(/_/g, '/') } }
+  if (a.provider === 'imap') return { name: meta.name, mime: meta.mime, data: toB64(await M.imapAttachment(a, token, m.provider_id, attId)) }
   const d = await P.graphGet(token, `/me/messages/${m.provider_id}/attachments/${attId}`)
   return { name: meta.name, mime: meta.mime, data: d.contentBytes || '' }
 }
@@ -151,7 +158,7 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
   if (b.move && !MOVES.includes(b.move)) throw new HttpError(400, 'bad_move', 'move must be inbox, archive, trash or spam')
   const addL: string[] = Array.isArray(b.add_labels) ? b.add_labels.map(String).slice(0, 20) : []
   const remL: string[] = Array.isArray(b.remove_labels) ? b.remove_labels.map(String).slice(0, 20) : []
-  const { data: rows } = await db.from('mail_messages').select('id,account_id,provider_id,folder,is_read,is_starred,labels').eq('user_id', uid).in('id', ids)
+  const { data: rows } = await db.from('mail_messages').select('id,account_id,provider_id,folder,is_read,is_starred,labels,internet_id,from_email').eq('user_id', uid).in('id', ids)
   const byAcct = new Map<string, any[]>(); for (const r of rows || []) byAcct.set(r.account_id, [...(byAcct.get(r.account_id) || []), r])
   const done: string[] = [], failed: { id: string; error: string }[] = []
   for (const [aid, list] of byAcct) {
@@ -159,6 +166,7 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
     if (!a) continue
     let token: string
     try { token = await accessToken(db, a as Account) } catch (e) { list.forEach((r) => failed.push({ id: r.id, error: a.status === 'reauth' ? 'reauth' : String((e as Error).message) })); continue }
+    if (a.provider === 'imap') { try { await M.imapModify(db, a as Account, token, list, b, done, failed) } catch (e) { if (e instanceof ProviderError && e.auth) await needsSignIn(db, a as Account); list.forEach((r) => { if (!done.includes(r.id) && !failed.some((f) => f.id === r.id)) failed.push({ id: r.id, error: e instanceof ProviderError && e.auth ? 'reauth' : clip((e as Error).message, 200) }) }) } continue }
     // Six at a time: a large selection finishes quickly without crowding the provider.
     let next = 0
     const one = async () => { while (next < list.length) { const r = list[next++]
@@ -230,7 +238,7 @@ async function searchRemote(db: ReturnType<typeof admin>, uid: string, query: st
       const token = await accessToken(db, a as Account)
       // "Older" means before what the first sync copied: 60 days before the account was connected.
       const since = new Date(Date.parse(a.created_at) - 60 * 864e5)
-      const rows = a.provider === 'gmail' ? await searchGmail(token, qtext, since) : await searchOutlook(db, a, token, qtext, since)
+      const rows = a.provider === 'imap' ? await M.imapSearch(a as Account, token, qtext, since) : a.provider === 'gmail' ? await searchGmail(token, qtext, since) : await searchOutlook(db, a, token, qtext, since)
       // Only messages Letter doesn't have yet are added, marked older so the mailboxes themselves stay current.
       const have = new Set<string>()
       for (let i = 0; i < rows.length; i += 100) {
@@ -298,6 +306,11 @@ async function gmailGone(db: ReturnType<typeof admin>, uid: string, accountId: s
   if (!(a.scopes || []).includes(P.GOOGLE_FULL)) throw new HttpError(403, 'need_full_scope', `${a.email} hasn’t given Letter permission to delete mail forever.`)
   return await accessToken(db, a as Account)
 }
+async function imapAccount(db: ReturnType<typeof admin>, uid: string, accountId: string) {
+  const { data: a } = await db.from('mail_accounts').select(ACCT_COLS).eq('id', accountId).eq('user_id', uid).eq('provider', 'imap').maybeSingle()
+  return a ? { a: a as Account, token: await accessToken(db, a as Account) } : null
+}
+const needsSignIn = (db: ReturnType<typeof admin>, a: Account) => { const why = `${a.server?.imap?.host || 'The mail server'} no longer accepts the saved password. Sign in again to resume.`; return db.from('mail_accounts').update({ status: 'reauth', status_detail: why, last_error: why }).eq('id', a.id) }
 async function deleteForever(db: ReturnType<typeof admin>, uid: string, b: any) {
   const ids: string[] = Array.isArray(b.ids) ? b.ids.slice(0, 200) : []
   if (!ids.length) throw new HttpError(400, 'no_ids', 'ids is required')
@@ -306,6 +319,13 @@ async function deleteForever(db: ReturnType<typeof admin>, uid: string, b: any) 
   let deleted = 0, failed = 0
   for (const [aid, list] of by) {
     try {
+      const im = await imapAccount(db, uid, aid)
+      if (im) {
+        const { gone } = await M.imapErase(im.a, im.token, list)
+        if (gone.length) await db.from('mail_messages').delete().eq('user_id', uid).in('id', gone)
+        deleted += gone.length; failed += list.length - gone.length
+        continue
+      }
       const g = await gmailGone(db, uid, aid)
       if (g) {
         const gone: any[] = []
@@ -338,6 +358,12 @@ async function deleteForever(db: ReturnType<typeof admin>, uid: string, b: any) 
   return { deleted, failed }
 }
 async function emptyTrash(db: ReturnType<typeof admin>, uid: string, accountId: string) {
+  const im = await imapAccount(db, uid, accountId)
+  if (im) {
+    const { n, more } = await M.imapErase(im.a, im.token)
+    if (!more) await db.from('mail_messages').delete().eq('user_id', uid).eq('account_id', accountId).eq('folder', 'trash')
+    return { deleted: n, more }
+  }
   const g = await gmailGone(db, uid, accountId)
   if (g) {
     const res: any = await P.gmailTrashPage(g)
@@ -370,6 +396,10 @@ async function createLabel(db: ReturnType<typeof admin>, uid: string, accountId:
     const l = await P.gmailCreateLabel(token, nm)
     providerId = l.id; color = l.color?.backgroundColor || null
   }
+  if (a.provider === 'imap') {
+    const r = await M.imapCreate(a as Account, await accessToken(db, a as Account), nm)
+    await M.saveList(db, a as Account, r.st); providerId = r.box.name
+  }
   const { data, error } = await db.from('mail_labels').upsert({ user_id: uid, account_id: a.id, provider_id: providerId, name: nm, color, kind: 'user' }, { onConflict: 'account_id,provider_id' }).select('id,account_id,provider_id,name,color,kind').single()
   if (error) throw error
   return data
@@ -384,6 +414,7 @@ async function editLabel(db: ReturnType<typeof admin>, uid: string, b: any) {
   if (!b.delete && !name) throw new HttpError(400, 'no_name', 'Give the label a name')
   const { data: a } = await db.from('mail_accounts').select(ACCT_COLS).eq('id', l.account_id).eq('user_id', uid).single()
   const token = await accessToken(db, a as Account)
+  if (a!.provider === 'imap') { await M.saveList(db, a as Account, await M.imapEditFolder(db, a as Account, token, l.provider_id, b.delete ? null : name)); return { ok: true } }
   const gmail = a!.provider === 'gmail'
   if (gmail) await P.gmailLabelEdit(token, l.provider_id, b.delete ? null : { name })
   const next = gmail ? l.provider_id : name
@@ -401,7 +432,8 @@ async function editLabel(db: ReturnType<typeof admin>, uid: string, b: any) {
 }
 async function rawMail(db: ReturnType<typeof admin>, uid: string, id: string) {
   const { m, a } = await ownMessage(db, uid, id)
-  return { raw: await P.rawMessage(await accessToken(db, a), a.provider, m.provider_id) }
+  const token = await accessToken(db, a)
+  return { raw: a.provider === 'imap' ? await M.imapRaw(a, token, m.provider_id) : await P.rawMessage(token, a.provider, m.provider_id) }
 }
 
 async function removeAccount(db: ReturnType<typeof admin>, uid: string, id: string) {
@@ -433,7 +465,7 @@ async function sendDraft(db: ReturnType<typeof admin>, uid: string, draftId: str
     waitUntil(syncAccount(db, r.account, 'send', 30_000).then(() => triage(db, modifyFor(db), uid)).catch(() => null))
     return { ok: true, id: r.id, thread: r.thread }
   } catch (e) {
-    const msg = e instanceof HttpError ? e.message : e instanceof ProviderError ? (e.auth ? 'The account asked for a new sign-in. Sign in again, then send.' : 'Gmail or Outlook refused the message: ' + clip(e.message.replace(/\s+/g, ' '), 240)) : clip((e as Error).message, 240)
+    const msg = e instanceof HttpError ? e.message : e instanceof ProviderError ? (e.auth ? 'The account asked for a new sign-in. Sign in again, then send.' : 'Your mail service refused the message: ' + clip(e.message.replace(/^Provider error \d+: /, '').replace(/\s+/g, ' '), 240)) : clip((e as Error).message, 240)
     await db.from('mail_drafts').update({ status: 'failed', error: msg }).eq('id', d.id)
     throw e
   }
@@ -622,6 +654,7 @@ function config() {
     redirect_uri: REDIRECT_URI,
     gmail: { ready: !missing('core').length && !missing('gmail').length, missing: [...missing('core'), ...missing('gmail')] },
     outlook: { ready: !missing('core').length && !missing('outlook').length, missing: [...missing('core'), ...missing('outlook')] },
+    imap: { ready: !missing('core').length, missing: missing('core') },
     scheduled_sync: { ready: true, missing: [] },
     ai: !!env('ANTHROPIC_API_KEY'),
   }
@@ -673,6 +706,7 @@ Deno.serve(async (req) => {
       switch (ib.action) {
         case 'body': return json(await body(db, iu, String(ib.id || '')))
         case 'modify': return json(await modify(db, iu, ib))
+        case 'reach': return json(await reach(ib))
         case 'create_label': return json(await createLabel(db, iu, String(ib.account_id || ''), String(ib.name || '')))
         case 'block_sender': return json(await blockSender(db, iu, ib))
         case 'unblock_sender': return json(await unblockSender(db, iu, String(ib.address || '')))
@@ -714,6 +748,15 @@ Deno.serve(async (req) => {
       case 'ai': need('core'); return json(await letterAi(db, uid, b, async (id) => { const x: any = await body(db, uid, id); return x.text || htmlToText(x.html || '') }))
       case 'delete_forever': need('core'); return json(await deleteForever(db, uid, b))
       case 'empty_trash': need('core'); return json(await emptyTrash(db, uid, String(b.account_id || '')))
+      // Accounts on any other mail server: find its servers, try the sign-in, save it. imap_connect with account_id signs in again.
+      case 'imap_detect': { const f = await imapDetect(String(b.email || '')); const { trust: _t, ...d } = f; return json(d) }
+      case 'imap_test': need('core'); return json(await imapConnect(db, uid, b, false))
+      case 'imap_connect': {
+        need('core')
+        const r = await imapConnect(db, uid, b, true)
+        waitUntil(syncMany(db, { user: uid, account: r.account_id, trigger: 'connect', budgetMs: 100_000 }).then(() => triage(db, modifyFor(db), uid)).then(() => verify(db, uid, 30_000)).then(() => triage(db, modifyFor(db), uid)).catch((e) => console.error('first sync', (e as Error).message)))
+        return json(r)
+      }
       case 'remove_account': return json(await removeAccount(db, uid, String(b.account_id || '')))
       case 'send': need('core'); return json(await sendDraft(db, uid, String(b.draft_id || '')))
       case 'unsubscribe': need('core'); return json(await unsubscribe(db, uid, b))

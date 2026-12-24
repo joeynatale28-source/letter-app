@@ -6,8 +6,10 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { HttpError, ProviderError, clip, fetchJson, type Addr } from './util.ts'
 import { accessToken, type Account } from './sync.ts'
 import * as P from './providers.ts'
+import { imapAttachment, imapFileSent, secretOf } from './imap-mail.ts'
+import { smtpSend } from './smtp.ts'
 
-const ACCT_COLS = 'id,user_id,provider,email,status,sync_state,scopes,display_name,label'
+const ACCT_COLS = 'id,user_id,provider,email,status,sync_state,scopes,display_name,label,server'
 const MAX_TOTAL = 25 * 1024 * 1024
 const enc = new TextEncoder()
 
@@ -44,7 +46,7 @@ export function inlinePictures(html: string, out: Att[]) {
     return `${head}cid:${cid}"`
   })
 }
-export function buildMime(o: { from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; text: string; inReplyTo?: string | null; references?: string | null; atts: Att[]; auto?: boolean }) {
+export function buildMime(o: { from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; text: string; inReplyTo?: string | null; references?: string | null; atts: Att[]; auto?: boolean; id?: string }) {
   const alt = 'alt_' + crypto.randomUUID().replace(/-/g, ''), mix = 'mix_' + crypto.randomUUID().replace(/-/g, '')
   const domain = (o.from.email.split('@')[1] || 'letter.local').replace(/[^a-z0-9.-]/gi, '')
   const H: string[] = [
@@ -54,7 +56,7 @@ export function buildMime(o: { from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[]; 
     o.bcc.length ? `Bcc: ${addrHeader(o.bcc)}` : '',
     `Subject: ${encWord(clean(o.subject))}`,
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
-    `Message-ID: <${crypto.randomUUID()}@${domain}>`,
+    `Message-ID: ${o.id || `<${crypto.randomUUID()}@${domain}>`}`,
     o.inReplyTo ? `In-Reply-To: ${clean(o.inReplyTo)}` : '',
     o.references ? `References: ${clean(o.references).slice(0, 3900)}` : '',
     o.auto ? 'Auto-Submitted: auto-replied' : '',
@@ -103,6 +105,7 @@ export async function loadAttachments(db: SupabaseClient, uid: string, list: any
       if (!a0) throw new HttpError(404, 'no_account', 'The account that received this attachment was removed')
       const a = a0
       const token = await accessToken(db, a as Account)
+      if (a.provider === 'imap') { add({ name: meta.name, mime: meta.mime || 'application/octet-stream', bytes: await imapAttachment(a as Account, token, m.provider_id, meta.id) }); continue }
       const data = a.provider === 'gmail' ? (await P.gmailAttachment(token, m.provider_id, meta.id)).data : (await P.graphGet(token, `/me/messages/${m.provider_id}/attachments/${meta.id}`)).contentBytes
       add({ name: meta.name, mime: meta.mime || 'application/octet-stream', bytes: fromB64(data || '') })
     } else if (x?.kind === 'upload') {
@@ -140,8 +143,12 @@ export async function sendMail(db: SupabaseClient, uid: string, o: Outgoing) {
   const { data: a } = await db.from('mail_accounts').select(ACCT_COLS).eq('id', o.account_id).eq('user_id', uid).maybeSingle()
   if (!a) throw new HttpError(404, 'no_account', 'Choose which account to send from')
   if (a.status === 'reauth') throw new HttpError(409, 'reauth', `${a.email} needs you to sign in again before it can send.`)
+  if (a.provider === 'imap') {
+    if (!a.server?.smtp) throw new HttpError(409, 'no_send', a.server?.send_note || `${a.email} can’t send from Letter.`)
+  } else {
   const needScope = a.provider === 'gmail' ? 'https://www.googleapis.com/auth/gmail.send' : 'mail.send'
   if (!(a.scopes || []).some((s: string) => s.toLowerCase().endsWith(needScope.toLowerCase()))) throw new HttpError(409, 'no_send_scope', `${a.email} was connected without permission to send. Remove it and connect it again.`)
+  }
   let ref: any = null
   if (o.ref_message_id) {
     const { data } = await db.from('mail_messages').select('id,account_id,provider_id,thread_key,internet_id,refs').eq('id', o.ref_message_id).eq('user_id', uid).maybeSingle()
@@ -154,6 +161,17 @@ export async function sendMail(db: SupabaseClient, uid: string, o: Outgoing) {
   const token = await accessToken(db, a as Account)
   const from = { name: a.display_name || '', email: a.email }
   const mode = o.mode || 'new'
+  if (a.provider === 'imap') {
+    const threaded = ref && mode !== 'forward', id = `<${crypto.randomUUID()}@${a.email.split('@')[1]}>`, s = secretOf(token)
+    const raw = buildMime({ from, to, cc, bcc: [], subject, html, text, inReplyTo: threaded ? ref.internet_id : null, references: threaded ? [ref.refs, ref.internet_id].filter(Boolean).join(' ') : null, atts, auto: o.auto, id })
+    await smtpSend(a.server.smtp, s.smtp_user || s.user, s.smtp_pass || s.pass, a.email, [...new Set([...to, ...cc, ...bcc].map((x) => clean(x.email)))], raw)
+    // It is sent from here on: a problem with the copy in Sent must not make it look failed.
+    try {
+      const hidden = bcc.length ? enc.encode(`Bcc: ${addrHeader(bcc)}\r\n`) : new Uint8Array(), copy = new Uint8Array(hidden.length + raw.length); copy.set(hidden); copy.set(raw, hidden.length)
+      await imapFileSent(a as Account, token, copy, id)
+    } catch (e) { console.warn('sent copy', a.id, (e as Error).message) }
+    return { provider: 'imap', id, thread: null, account: a as Account }
+  }
   if (a.provider === 'gmail') {
     const sameAcct = ref && ref.account_id === a.id
     const threaded = ref && mode !== 'forward'

@@ -5,7 +5,7 @@ const R = window.R;
 const { $, $$, esc, ic, S, sb, q, toast, fail, openDialog, confirmDialog, errMsg } = R;
 const BASE = window.LETTER_BASE || '/';
 const COLORS = ['#4C8DFF', '#E5534B', '#4DBDB3', '#E0AE57', '#A58BEF', '#E57FA6', '#7CB86A', '#5FB7E5', '#8C8C8C'];
-const provName = (p) => (p === 'gmail' ? 'Gmail' : 'Outlook');
+const provName = R.provName;
 
 // ---------- Connecting an account ----------
 // Exactly what happens, said before it happens. Letter never connects anything in the background.
@@ -15,6 +15,7 @@ const STEPS = {
 };
 async function config() { if (S.config) return S.config; try { S.config = await R.mailApi('config'); } catch (e) { S.config = null; } return S.config; }
 R.connectAccount = async (provider, reconnectId) => {
+  if (provider === 'imap') return connectOther(reconnectId);
   const cfg = await config();
   const pc = cfg && cfg[provider];
   if (pc && !pc.ready) {
@@ -39,9 +40,68 @@ R.connectAccount = async (provider, reconnectId) => {
       };
     } });
 };
+// Any other mail service: an address and its password. Letter finds the servers itself; they can also be typed in.
+function connectOther(reconnectId) {
+  const acct = reconnectId && S.accounts.find((a) => a.id === reconnectId), srv = (acct && acct.server) || {};
+  const f = (id, label, input, note = '') => `<div class="of"><label for="of-${id}">${label}</label>${input}${note}</div>`;
+  const inp = (id, o = {}) => `<input class="inp" id="of-${id}" ${o.type ? `type="${o.type}"` : ''} value="${esc(o.value || '')}" placeholder="${esc(o.ph || '')}" autocomplete="${o.ac || 'off'}" autocapitalize="off" spellcheck="false" maxlength="300">`;
+  const port = (id, list, on) => `<select class="inp" id="of-${id}" aria-label="Port">${list.map((p) => `<option value="${p}" ${p === on ? 'selected' : ''}>${p}</option>`).join('')}</select>`;
+  const box = (k, title, h, ports) => `<div class="of-sv"><b>${title}</b><div class="of-host">${f(k + 'h', 'Server', inp(k + 'h', { value: h.host, ph: k === 'i' ? 'imap.example.com' : 'smtp.example.com' }))}${f(k + 'p', 'Port', port(k + 'p', ports, h.port || ports[0]))}</div>${f(k + 'u', 'User name', inp(k + 'u', { value: k === 'i' ? srv.user : '', ph: k === 'i' ? 'Your email address' : 'Same as incoming' }))}${k === 's' ? f('sw', 'Password', inp('sw', { type: 'password', ph: 'Same as incoming', ac: 'new-password' })) : ''}</div>`;
+  openDialog({ title: acct ? `Sign in again to ${acct.email}` : 'Add another email', cls: 'connect-dlg other-dlg',
+    body: `<form id="of" novalidate>
+      ${f('email', 'Email address', `<input class="inp" id="of-email" type="email" value="${esc(acct ? acct.email : '')}" ${acct ? 'readonly' : ''} placeholder="name@example.com" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="300">`)}
+      <div class="of-tip" hidden role="status"></div>
+      ${f('pass', 'Password', inp('pass', { type: 'password', ac: 'current-password' }))}
+      ${acct ? '' : f('name', 'Your name', inp('name', { value: S.me.name, ac: 'name' }))}
+      <button type="button" class="link of-more" aria-expanded="false">${ic('chevR', 'xs')}Server settings</button>
+      <div class="of-srv" hidden>${box('i', 'Incoming mail (IMAP)', srv.imap || {}, [993, 143])}${box('s', 'Outgoing mail (SMTP)', srv.smtp || srv.smtp_wanted || {}, [465, 587, 2525])}<p class="dlg-note">Leave the servers empty and Letter finds them from the address.</p></div>
+      <p class="dlg-note">The password is encrypted on Letter’s server and used only to reach this mailbox. Letter copies the last 60 days of mail. Nothing is sent and nothing is deleted.</p>
+      <p class="err" role="alert" hidden></p><input type="submit" hidden></form>`,
+    foot: `<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-go>${acct ? 'Sign in' : 'Add account'}</button>`,
+    onMount: (d, close) => {
+      const g = (id) => d.querySelector('#of-' + id), v = (id) => (g(id) ? g(id).value.trim() : ''), go = d.querySelector('[data-go]'), err = d.querySelector('.err'), tip = d.querySelector('.of-tip'), more = d.querySelector('.of-more'), srvEl = d.querySelector('.of-srv');
+      const show = (m) => { err.textContent = m || ''; err.hidden = !m; };
+      const unfold = (on) => { srvEl.hidden = !on; more.setAttribute('aria-expanded', on); };
+      more.onclick = () => unfold(srvEl.hidden);
+      let asked = '', oauth = null;
+      // As soon as the address is typed: who runs it, and whether it needs a special password.
+      const look = async () => {
+        const email = v('email'); if (acct || email === asked || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return; asked = email; oauth = null; tip.hidden = true; go.disabled = false;
+        const r = await R.mailApi('imap_detect', { email }).catch(() => null); if (!r || v('email') !== email || !d.isConnected) return;
+        if (r.oauth) { oauth = r.oauth; tip.innerHTML = `<span>This is a ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'} account, so it signs in on ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'}’s own page. No password needed here.</span><button type="button" class="btn sm primary" data-oauth>Continue with ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'}</button>`; go.disabled = true; }
+        else if (r.note) tip.innerHTML = `<span>${esc(r.note)}</span>${/^https:/.test(r.help || '') ? `<a class="btn sm outline" href="${esc(r.help)}" target="_blank" rel="noopener noreferrer">${ic('ext', 'sm')}Make one</a>` : ''}`;
+        else if (r.imap) tip.innerHTML = `<span>Found ${esc(r.imap.host)}</span>`;
+        tip.hidden = !tip.innerHTML;
+        if (!r.oauth && !r.found) unfold(true);
+      };
+      g('email').addEventListener('blur', look); g('pass').addEventListener('focus', look);
+      tip.onclick = (e) => { if (e.target.closest('[data-oauth]')) { const p = oauth; close(); setTimeout(() => R.connectAccount(p), 180); } };
+      const submit = async () => {
+        show(''); if (oauth) return;
+        const email = v('email'), password = g('pass').value;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { show('Enter the full email address, like name@example.com.'); return g('email').focus(); }
+        if (!password) { show('Enter the password for this account.'); return g('pass').focus(); }
+        const typed = !srvEl.hidden && v('ih');
+        go.disabled = true; go.textContent = 'Signing in…';
+        try {
+          const r = await R.mailApi('imap_connect', { email, password, name: v('name'), account_id: reconnectId || undefined,
+            ...(typed ? { imap: { host: v('ih'), port: +v('ip'), user: v('iu') }, ...(v('sh') ? { smtp: { host: v('sh'), port: +v('sp'), user: v('su'), password: g('sw').value } } : {}) } : {}) });
+          close(); toast(r.note || (acct ? `${email} is connected again` : `${email} added. Its mail is on the way.`));
+          await R.reloadAccounts(); if (SET) draw(); R.renderSide();
+          [3000, 9000, 20000].forEach((ms) => setTimeout(() => R.reloadAccounts().then(() => { if (SET) draw(); R.refreshList && R.refreshList(); }), ms));
+        } catch (e) {
+          go.disabled = false; go.textContent = acct ? 'Sign in' : 'Add account'; show(errMsg(e));
+          if (['not_found', 'no_host', 'no_connection', 'bad_port'].includes(e.code)) unfold(true);
+        }
+      };
+      go.onclick = submit; d.querySelector('form').onsubmit = (e) => { e.preventDefault(); submit(); };
+      setTimeout(() => g(acct ? 'pass' : 'email').focus(), 60);
+    } });
+}
 R.addAccountDialog = () => openDialog({ title: 'Add an account', cls: 'pick-dlg',
   body: `<div class="pick-prov"><button class="prov" data-p="gmail"><span class="prov-ic">${R.provLogo('gmail')}</span><span><b>Gmail</b><small>Personal Gmail or Google Workspace</small></span>${ic('chevR', 'sm')}</button>
-    <button class="prov" data-p="outlook"><span class="prov-ic">${R.provLogo('outlook')}</span><span><b>Outlook</b><small>Outlook.com, Hotmail, Live, work or school</small></span>${ic('chevR', 'sm')}</button></div>`,
+    <button class="prov" data-p="outlook"><span class="prov-ic">${R.provLogo('outlook')}</span><span><b>Outlook</b><small>Outlook.com, Hotmail, Live, work or school</small></span>${ic('chevR', 'sm')}</button>
+    <button class="prov" data-p="imap"><span class="prov-ic">${R.provLogo('imap')}</span><span><b>Other email</b><small>iCloud, Yahoo, Fastmail, your own domain (IMAP)</small></span>${ic('chevR', 'sm')}</button></div>`,
   onMount: (d, close) => { $$('[data-p]', d).forEach((b) => { b.onclick = () => { close(); setTimeout(() => R.connectAccount(b.dataset.p), 180); }; }); } });
 
 // ---------- Settings ----------
@@ -82,14 +142,15 @@ function preview() { R.applyTheme(); R.renderSide(); }
 function acctCard(a) {
   const bad = a.status !== 'active' || R.isStale(a);
   return `<div class="set-group acct-card" data-acct="${a.id}">
-    <div class="set-row acct-head"><span class="prov-ic sm">${R.provLogo(a.provider)}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a.provider)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
+    <div class="set-row acct-head"><span class="prov-ic sm">${R.provLogo(a.provider)}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
       ${a.status === 'reauth' ? `<button class="btn sm primary" data-s="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm outline" data-s="sync" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>
     ${bad ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('warn', 'sm')}</span><div class="k"><span>${esc(R.acctProblem(a))}${a.last_error && a.status !== 'reauth' ? ' · ' + esc(a.last_error) : ''}</span></div></div>` : ''}
+    ${a.provider === 'imap' && !R.canSend(a) ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('info', 'sm')}</span><div class="k"><span>${esc((a.server || {}).send_note || 'This account receives mail in Letter but can’t send.')}</span></div><button class="btn sm outline" data-s="reconnect" data-id="${a.id}">Change</button></div>` : ''}
     <div class="set-row"><div class="k"><b>Name in Letter</b></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || '')}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
     <div class="set-row"><div class="k"><b>Color</b></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
     <div class="set-row sig-row"><div class="k"><b>Signature</b><span>Added to new messages, replies and forwards from this account. Saves as you type.</span></div>
       <div class="sig-ed">${R.rich.toolbar()}<div class="sig-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Signature for ${esc(a.email)}" data-sig="${a.id}" data-ph="Your name, title, links…">${R.rich.clean(a.signature_html)}</div></div></div>
-    <div class="set-row"><div class="k"><b>Remove from Letter</b><span>Deletes Letter’s copy. Nothing changes in ${provName(a.provider)}.</span></div><button class="link subtle-danger" data-s="remove" data-id="${a.id}">Remove</button></div>
+    <div class="set-row"><div class="k"><b>Remove from Letter</b><span>Deletes Letter’s copy. Nothing changes in ${provName(a)}.</span></div><button class="link subtle-danger" data-s="remove" data-id="${a.id}">Remove</button></div>
   </div>`;
 }
 const tc = (v) => v === 'system' ? `<div class="tc system"><div class="tc light"><div class="tc-s"><i class="a"></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i></div></div><div class="tc dark"><div class="tc-s"><i class="a"></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i></div></div></div>` : `<div class="tc ${v}"><div class="tc-s"><i class="a"></i><i></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i><i class="r"></i></div></div>`;
@@ -203,9 +264,9 @@ const SEC = {
       </div>
     <div class="set-group"><div class="set-group-title">Privacy</div>
       <div class="set-row"><div class="k"><b>Remote pictures</b><span>Unfamiliar: hidden for spam, suspicious mail and people you’ve never written to</span></div>${R.seg('remoteImages', DRAFT.cfg.remoteImages || 'safe', [['safe', 'Unfamiliar'], ['ask', 'Always ask'], ['always', 'Always load']])}</div></div>`,
-  accounts: () => `<h2>Accounts</h2><p class="lede">Gmail and Outlook accounts in your unified inbox. Sign-ins stay encrypted on Letter’s server, never in this browser.</p>
+  accounts: () => `<h2>Accounts</h2><p class="lede">Every account in your unified inbox: Gmail, Outlook and any other email (IMAP). Sign-ins stay encrypted on Letter’s server, never in this browser.</p>
     ${S.accounts.map(acctCard).join('')}
-    <div class="set-group"><div class="set-row"><span class="prov-ic sm">${ic('plus', 'sm')}</span><div class="k"><b>Add an account</b><span>Gmail, Google Workspace, Outlook.com, work or school</span></div><button class="btn sm outline" data-s="add" data-p="gmail">Gmail</button><button class="btn sm outline" data-s="add" data-p="outlook">Outlook</button></div></div>`,
+    <div class="set-group"><div class="set-row"><span class="prov-ic sm">${ic('plus', 'sm')}</span><div class="k"><b>Add an account</b><span>Gmail, Outlook, or any other email address</span></div><button class="btn sm outline" data-s="add" data-p="gmail">Gmail</button><button class="btn sm outline" data-s="add" data-p="outlook">Outlook</button><button class="btn sm outline" data-s="add" data-p="imap">Other</button></div></div>`,
   labels: () => R.labelsSec(),
   rules: () => { if (!R.P3) return '<h2>Rules</h2><p class="lede">Sort new mail automatically.</p>' + p3Note; const l = loading('rules', R.D.rules); const rules = LOAD.rules && LOAD.rules.v || [];
     const desc = (r) => { const m = [r.match.from && `from ${r.match.from}`, r.match.subject && `subject has “${r.match.subject}”`, r.match.to && `to ${r.match.to}`].filter(Boolean).join(' and '); const a = [r.actions.label && `move to the folder “${r.actions.label}”`, r.actions.archive && 'skip the Inbox', r.actions.read && 'mark read', r.actions.star && 'star', r.actions.spam && 'send to Spam'].filter(Boolean).join(', '); return `If ${m}: ${a}`; };
@@ -374,7 +435,7 @@ async function act(a, b) {
   }
   if (a === 'remove') {
     const acct = S.accounts.find((x) => x.id === b.dataset.id);
-    return confirmDialog({ title: `Remove ${acct.email}?`, text: `Letter signs out of this ${provName(acct.provider)} account and deletes its copy of the mail. Your mail in ${provName(acct.provider)} is not touched. You can add it again later.`, ok: 'Remove', run: async () => {
+    return confirmDialog({ title: `Remove ${acct.email}?`, text: `Letter signs out of this ${provName(acct)} account and deletes its copy of the mail. Your mail in ${provName(acct)} is not touched. You can add it again later.`, ok: 'Remove', run: async () => {
       try { await R.mailApi('remove_account', { account_id: acct.id }); toast(`${acct.email} removed`); await R.reloadAccounts(); draw(); R.refreshList && R.refreshList(); } catch (e) { fail(e, 'Couldn’t remove the account'); }
     } });
   }
