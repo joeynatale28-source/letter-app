@@ -51,7 +51,8 @@ X.allow = async (address, ids) => {
 };
 
 // ---------- Contacts ----------
-async function loadContacts() {
+// kept: contacts read here earlier today will do.
+async function loadContacts(kept) {
   if (!R.P3) {
     // Before the server update: build the list from mail, using exactly the names providers send
     const rows = await R.D.recentPeople().catch(() => []);
@@ -61,7 +62,11 @@ async function loadContacts() {
       for (const [e0, n] of list) { const e = String(e0 || '').toLowerCase(); if (!e || S.accounts.some((a) => a.email.toLowerCase() === e)) continue; const c = map.get(e) || { email: e, name: '', messages: 0, last_at: m.received_at }; if (n && !c.name) c.name = n; c.messages++; map.set(e, c); }
     }
     S.contacts = [...map.values()];
-  } else S.contacts = await R.D.contacts().catch(() => S.contacts || []);
+  } else {
+    const had = kept && (await R.store.contacts());
+    if (had && Date.now() - had.at < 864e5) S.contacts = had.rows;
+    else { const rows = await R.D.contacts().catch(() => null); if (rows) R.store.keepContacts(rows); S.contacts = rows || S.contacts || []; }
+  }
   S.contactMap = Object.fromEntries((S.contacts || []).map((c) => [c.email, c]));
   return S.contacts;
 }

@@ -4,11 +4,10 @@
 const R = window.R;
 const { esc, ic, S, toast } = R;
 const CARRIER = { fedex: 'FedEx', ups: 'UPS', usps: 'USPS', dhl: 'DHL', amazon: 'Amazon' };
-let loading = null;
-R.loadOrders = () => loading || (loading = R.D.orders().then((rows) => {
-  const was = JSON.stringify(S.orders || []); S.orders = rows || []; loading = null;
+R.setOrders = (rows) => {
+  const was = JSON.stringify(S.orders || []); S.orders = rows || [];
   if (JSON.stringify(S.orders) !== was && R.paintBanners) R.paintBanners();
-}).catch(() => { loading = null; }));
+};
 
 const domain = (e) => String(e || '').toLowerCase().split('@')[1] || '';
 const muteKey = (o) => String(o.merchant_email || o.carrier || '').toLowerCase();

@@ -97,7 +97,8 @@ let LOAD_N = 0;   // goes up when a section's data arrives, so search looks agai
 const LOAD = {};   // section data loaded from the server: rules, senders, grants, audit
 async function need(k, fn) { if (LOAD[k] && LOAD[k].at > Date.now() - 15000) return LOAD[k].v; try { LOAD[k] = { v: await fn(), at: Date.now() }; LOAD_N++; } catch (e) { LOAD[k] = { v: null, err: errMsg(e), at: Date.now() }; } return LOAD[k].v; }
 const reload = (k) => { delete LOAD[k]; draw(); };
-const loading = (k, fn) => { if (!LOAD[k]) { need(k, fn).then(() => SET && !document.querySelector('.rt-pop') && draw(true)); return '<div class="list-ed"><div class="empty"><span class="spin sm"></span></div></div>'; } return null; };
+const asking = {};
+const loading = (k, fn) => { if (!LOAD[k]) { (asking[k] = asking[k] || need(k, fn).finally(() => { delete asking[k]; })).then(() => SET && !document.querySelector('.rt-pop') && draw(true)); return '<div class="list-ed"><div class="empty"><span class="spin sm"></span></div></div>'; } return null; };
 const p3Note = '<div class="set-group"><div class="set-row"><span class="n-ic" style="color:var(--warn)">' + ic('info', 'sm') + '</span><div class="k"><b>Waiting for the server update</b><span>This turns on once Letter’s December database update is applied in Supabase.</span></div></div></div>';
 const sameAi = (g) => (LOAD.grants.v || []).filter((x) => !x.revoked_at && String(x.client_name || 'Assistant').toLowerCase() === String(g.client_name || 'Assistant').toLowerCase());
 const MCP_URL = () => `${R.SB_URL}/functions/v1/mail-mcp`;

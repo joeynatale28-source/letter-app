@@ -291,13 +291,14 @@ function readVacation() {
 R.setExtra = { about: aboutExtra, ai: aiExtra, writing: writingExtra };
 
 // New-mail notices: a light check of what arrived since the last look.
-let since = new Date().toISOString(), vips = null, vipAt = 0;
+let since = new Date().toISOString();
 const told = new Set();
-async function checkNew() {
+function checkNew() {
   if (R.demo || !S.loaded || typeof Notification === 'undefined' || Notification.permission !== 'granted' || !S.accounts.some((a) => notifyOn(a.id))) return;
   try {
-    if (!vips || Date.now() - vipAt > 300_000) { vips = new Set((await R.D.contacts().catch(() => [])).filter((c) => c.vip).map((c) => String(c.email).toLowerCase())); vipAt = Date.now(); }
-    const rows = await q(sb.from('mail_messages').select('id,account_id,thread_key,subject,from_name,from_email,category,received_at').eq('folder', 'inbox').eq('is_read', false).gt('received_at', since).order('received_at', { ascending: true }).limit(20));
+    const vips = new Set((S.contacts || []).filter((c) => c.vip).map((c) => String(c.email).toLowerCase()));
+    // Read from the rows kept here, oldest first.
+    const rows = R.store.all().filter((m) => m.folder === 'inbox' && !m.is_read && !m.older && m.received_at > since).slice(0, 20).reverse();
     for (const m of rows) {
       since = m.received_at;
       const vip = vips.has(String(m.from_email || '').toLowerCase());
@@ -308,6 +309,7 @@ async function checkNew() {
     }
   } catch (e) {}
 }
+R.checkNew = checkNew;
 setInterval(checkNew, 30_000);
 
 // ---------- Buttons ----------

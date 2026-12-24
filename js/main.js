@@ -91,7 +91,7 @@ function renderToolbar(title, actions = '', opts = {}) {
   let t = 0;
   
   const onQ = opts.onSearch || ((v) => R.search && R.search(v));
-  const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : 240); };
+  const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : R.store && R.store.complete ? 110 : 240); };
   // The suggestions step aside as you type, so the results can be seen filtering.
   qi.oninput = () => { setQ(qi.value); if (opts.popup && !qi.value) openPop(qi, setQ); else closePop(); };
   qi.addEventListener('search', () => { if (!qi.value) { setQ('', true); closePop(); } });
@@ -641,9 +641,8 @@ async function enterApp(user) {
   if (location.search && !/[?&](a|l|q)=/.test(location.search)) history.replaceState(null, '', location.pathname);
   if (after) history.replaceState(null, '', BASE + after);
   // What was on screen last time shows at once; fresh mail replaces it as it arrives.
-  await R.warmDomains(user.id);
+  const [cached] = await Promise.all([!recovering() && !R.demo && R.restoreMail(user.id), R.warmDomains(user.id)]);
   if (S.me.id !== user.id) return;
-  const cached = !recovering() && R.restoreSnapshot(user.id);
   if (R.warmBodies) R.warmBodies(user.id);
   if (cached) { route(); hideAuth(); hideBoot(); }
   try { await R.loadAll(); }
@@ -663,7 +662,7 @@ async function enterApp(user) {
   connectResult();
 }
 // The profile (name, photo, email) and the look (theme, accent) are the shared account's. A change made in Daylight or Shelf shows up here as soon as
-// you come back to Letter: the account is read fresh from the server whenever the tab is shown again, and every minute.
+// you come back to Letter: the account is read fresh from the server whenever the tab is shown again, and every five minutes.
 let profT = 0;
 async function refreshProfile() {
   if (!S.me.id || Date.now() - profT < 5000) return; profT = Date.now();
@@ -677,12 +676,12 @@ async function refreshProfile() {
 R.refreshProfile = refreshProfile;
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshProfile(); });
 addEventListener('focus', refreshProfile);
-setInterval(() => { if (document.visibilityState === 'visible') refreshProfile(); }, 60 * 1000);
+setInterval(() => { if (document.visibilityState === 'visible') refreshProfile(); }, 5 * 60 * 1000);
 function onAuth(ev, session) {
   if (ev === 'PASSWORD_RECOVERY') { hideBoot(); return showAuth('newpw'); }
   if (session && session.user) { if (ev !== 'TOKEN_REFRESHED') enterApp(session.user); return; }
   if (ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') {
-    if (ev === 'SIGNED_OUT' && R.dropSnapshot) { R.dropSnapshot(); if (R.dropBodies) R.dropBodies(); R.dropLogos(); S.wroteTo = null; }
+    if (ev === 'SIGNED_OUT') { R.store.drop(); if (R.dropBodies) R.dropBodies(); R.dropLogos(); S.wroteTo = null; }
     const wasIn = !!S.me.id;
     JNLook.signedOut(); showAuth('in'); clearData(); hideBoot(); R.updateTitle();
     if (wasIn) { history.replaceState(null, '', BASE); toast('Signed out'); }

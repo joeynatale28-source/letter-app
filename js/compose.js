@@ -194,7 +194,7 @@ function saveNow() {
   if (!d.id) d.id = crypto.randomUUID();
   const row = rowOf(d, false);
   return (cs.saving = (cs.saving || Promise.resolve()).then(async () => {
-    try { const r = await R.D.saveDraft(row); d.status = r.status; cs.dirty = false; if (CS === cs) setSaved('Saved'); R.loadCounts && R.loadCounts().then(R.renderSide); return r; }
+    try { const r = await R.D.saveDraft(row); d.status = r.status; cs.dirty = false; if (CS === cs) setSaved('Saved'); if (!cs.counted && R.loadCounts) { cs.counted = true; R.loadCounts().then(R.renderSide); } return r; }
     catch (e) { if (CS === cs) setSaved('Not saved', true); return null; }
   }));
 }

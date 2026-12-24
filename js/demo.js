@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 const R = window.R;
-R.demo = true;
+R.demo = true; R.store.on = false;
 R.demoSignedOut = new URLSearchParams(location.search).get('demo') === 'signin';
 R.demoUser = { id: '00000000-0000-4000-8000-000000000001', email: 'joey@letter.example', user_metadata: { full_name: 'Joey Natale' } };
 const H = 3600e3, D = 864e5, now = Date.now();

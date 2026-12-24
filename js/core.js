@@ -440,9 +440,10 @@ function stopProfileSync() { clearInterval(profPoll); profPoll = 0; profUid = nu
 function startProfileSync() {
   const uid = S.me.id; if (!uid || (profUid === uid && profChan)) return;
   stopProfileSync(); profUid = uid;
-  const refetch = () => { if (S.me.id !== uid) return; fetchAccountProfile().then(applyAccountProfile, () => {}); };
+  let askedAt = 0;   // changes arrive over Realtime; this catches one that was missed
+  const refetch = () => { if (S.me.id !== uid || Date.now() - askedAt < 30000) return; askedAt = Date.now(); fetchAccountProfile().then(applyAccountProfile, () => {}); };
   try { profChan = sb.channel('account-profile-' + uid).on('postgres_changes', { event: '*', schema: 'public', table: 'account_profiles', filter: 'id=eq.' + uid }, (m) => applyAccountProfile(m && m.new)).subscribe(); } catch (e) { profChan = null; }
-  profPoll = setInterval(() => { if (!document.hidden) refetch(); }, 30000);
+  profPoll = setInterval(() => { if (!document.hidden) refetch(); }, 5 * 60000);
   if (!profListening) { profListening = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && profUid) refetch(); }); window.addEventListener('focus', () => { if (profUid) refetch(); }); }
   refetch();
 }

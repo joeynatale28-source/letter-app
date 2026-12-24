@@ -1,5 +1,6 @@
 /* Letter — mail: data, the unified list, conversations, the reading pane, triage, shortcuts, live updates.
-   Reads come straight from Supabase (RLS: your rows only). Anything that must change Gmail or Outlook goes through
+   Lists, counts and search are answered from the rows this browser keeps (js/store.js), which ask Supabase only for what
+   changed (RLS: your rows only). Anything that must change Gmail or Outlook goes through
    the `mail` Edge Function (R.mailApi), which updates the provider first and then Letter's copy. */
 (() => {
 'use strict';
@@ -11,11 +12,6 @@ const BASE = window.LETTER_BASE || '/';
 R.FOLDERS = [['inbox', 'Inbox', 'inbox'], ['starred', 'Starred', 'star'], ['snoozed', 'Snoozed', 'snooze'],
   ['sent', 'Sent', 'send'], ['drafts', 'Drafts', 'draft'], ['archive', 'Archive', 'archive'], ['spam', 'Spam', 'spam'], ['trash', 'Trash', 'trash']];
 const FOLDER_NAME = Object.fromEntries(R.FOLDERS.map(([k, l]) => [k, l])); FOLDER_NAME.all = 'All mail';
-const LIST_BASE = 'id,account_id,thread_key,folder,labels,subject,from_name,from_email,to_addrs,cc_addrs,snippet,received_at,is_read,is_starred,has_attachments,is_invite,snoozed_until';
-// Columns from the December server update (spam signals, categories, unsubscribe). Letter checks once that they exist,
-// so the inbox keeps working before the update is applied.
-const LIST_P3 = ',category,risk,list_unsub,list_unsub_post';
-const listCols = () => LIST_BASE + (R.P3 ? LIST_P3 : '') + (R.P4 ? ',auth' : '');
 const STALE_MS = 10 * 60 * 1000; // the scheduled sync runs every 2 minutes; 10 minutes without a good sync is a problem
 const nowIso = () => new Date().toISOString();
 
@@ -60,11 +56,9 @@ function searchTerms(text) {
   return { pos, neg };
 }
 R.searchTerms = searchTerms;
-// A word matches where a word begins: in the database pattern, and the same way in the browser.
-const wordPattern = (t) => (/^[a-z0-9]/i.test(t) ? '(^|[^[:alnum:]])' : '') + t.replace(/[\^\[\]]/g, '').replace(/[.+?$|{}]/g, '[$&]');
+// A word matches where a word begins: here, and the same way in the database (mail_search).
 const wordRe = (t, flags = 'i') => new RegExp((/^[a-z0-9]/i.test(t) ? '(?<![\\p{L}\\p{N}])' : '') + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags + 'u');
 R.hasWord = (hay, t) => wordRe(t).test(hay);
-const SEARCH_COLS = ['subject', 'from_name', 'from_email', 'snippet'];
 const addrText = (m) => [...(m.to_addrs || []), ...(m.cc_addrs || [])].map((x) => typeof x === 'string' ? x : (x.name || '') + ' ' + (x.email || x.address || '')).join(' ').toLowerCase();
 // Checks one row against the parts of a query the database can't (to:/cc: live in JSON). demo.js uses it for everything.
 R.matchesQuery = (m, pq, full) => {
@@ -90,44 +84,47 @@ R.matchesQuery = (m, pq, full) => {
 const searchFolder = (pq) => pq.in || (pq.is.includes('starred') ? 'starred' : pq.is.includes('snoozed') ? 'snoozed' : 'all');
 R.searchFolder = searchFolder;
 
+// ---------- One mailbox or search, out of the rows kept here ----------
+const labelPids = (id) => { const l = S.labels.find((y) => y.id === id); return l ? S.labels.filter((y) => y.kind === 'user' && y.name.toLowerCase() === l.name.toLowerCase()).map((y) => y.provider_id) : null; };
+const inFolder = (f) => {
+  const now = nowIso();
+  return f === 'inbox' ? (m) => m.folder === 'inbox' && !(m.snoozed_until && m.snoozed_until >= now)
+    : f === 'starred' ? (m) => m.is_starred && m.folder !== 'trash' && m.folder !== 'spam'
+    : f === 'snoozed' ? (m) => !!m.snoozed_until && m.snoozed_until > now
+    : f === 'all' ? (m) => m.folder !== 'trash' && m.folder !== 'spam'
+    : f === 'any' ? () => true : (m) => m.folder === f;
+};
+function queryTest(pq) {
+  const { pos, neg } = searchTerms(pq.text), yes = pos.map((t) => wordRe(t)), no = neg.map((t) => wordRe(t));
+  const at = (re, m) => re.test(m.subject || '') || re.test(m.from_name || '') || re.test(m.from_email || '') || re.test(m.snippet || '');
+  const has = (v, x) => String(v || '').toLowerCase().includes(x);
+  const rest = { ...pq, text: '', from: [], subject: [], is: pq.is.filter((x) => x !== 'snoozed') };
+  return (m) => yes.every((re) => at(re, m)) && !no.some((re) => at(re, m)) && pq.from.every((x) => has(m.from_email, x) || has(m.from_name, x)) && pq.subject.every((x) => has(m.subject, x)) && R.matchesQuery(m, rest, true);
+}
+// The rows of a view, or null when only the server can answer (a search that has to look past what is kept here).
+function localRows(v, folder) {
+  if (!R.store.on || !R.store.ready || (v.q && !R.store.complete)) return null;
+  const pq = v.q ? parseQuery(v.q) : null, olderToo = pq && MAIL.remote && MAIL.remote.q === v.q;
+  const pids = v.label ? labelPids(v.label) : null, inF = inFolder(folder || (pq ? searchFolder(pq) : v.folder)), ok = pq ? queryTest(pq) : null;
+  const edge = v.q || folder ? null : R.store.edge(v);
+  return R.store.all().filter((m) => !(edge && (m.received_at < edge.at || (m.received_at === edge.at && m.id < edge.id))) && (olderToo || !m.older) && (!v.account || m.account_id === v.account) && inF(m) && (!pids || (m.labels || []).some((l) => pids.includes(l))) && (!ok || ok(m))).map((m) => ({ ...m }));
+}
+const searchArgs = (v) => {
+  const pq = parseQuery(v.q), t = searchTerms(pq.text), ac = qAccounts(pq), labels = qLabels(pq), is = (x) => pq.is.includes(x);
+  if (v.label) labels.push(labelPids(v.label) || []);
+  return { p_words: t.pos, p_without: t.neg, p_from: pq.from, p_subject: pq.subject, p_to: pq.to, p_folder: searchFolder(pq), p_accounts: v.account ? (ac && !ac.includes(v.account) ? [] : [v.account]) : ac, p_labels: labels,
+    p_read: is('unread') ? false : is('read') ? true : null, p_starred: is('starred') || null, p_attachments: pq.has.includes('attachment') || null, p_invite: pq.has.includes('invite') || null,
+    p_after: pq.after ? pq.after.toISOString() : null, p_until: pq.before ? pq.before.toISOString() : null, p_older: !!(MAIL.remote && MAIL.remote.q === v.q), p_limit: v.all ? 300 : 100 };
+};
+
 // ---------- Data (Supabase). js/demo.js swaps this for sample data on localhost. ----------
 const D = {
-  async accounts() { return q(sb.from('mail_accounts').select('id,provider,email,display_name,label,color,position,status,status_detail,account_kind,last_sync_at,last_sync_ok_at,last_error,signature_html,created_at,sync_state,scopes').order('position').order('created_at')); },
-  async labels() { return q(sb.from('mail_labels').select('id,account_id,provider_id,name,color,kind').order('name')); },
-  async settings() { return q(sb.from('mail_settings').select('prefs').maybeSingle()); },
-  async unread(accountId) {
-    let x = sb.from('mail_messages').select('id', { count: 'exact', head: true }).eq('folder', 'inbox').eq('is_read', false).or(`snoozed_until.is.null,snoozed_until.lt.${nowIso()}`);
-    if (accountId) x = x.eq('account_id', accountId);
-    const { count, error } = await x; if (error) throw error; return count || 0;
-  },
-  async drafts(accountId) {
-    let x = R.P3 ? sb.from('mail_drafts').select('id', { count: 'exact', head: true }).in('status', ['draft', 'scheduled', 'failed']) : sb.from('mail_messages').select('id', { count: 'exact', head: true }).eq('folder', 'drafts');
-    if (accountId) x = x.eq('account_id', accountId);
-    const { count } = await x; return count || 0;
-  },
-  // Sender checks and logos, and per-account counts, arrive with the database update; before it, Letter carries on without them.
-  async p4() { const a = await sb.from('mail_messages').select('auth').limit(1); if (a.error) return false; const b = await sb.from('mail_domains').select('domain').limit(1); return !b.error; },
   // Logos are read for the senders named; with none named, for every sender. domainIndex is the same list without the pictures.
   async domains(only) { let x = sb.from('mail_domains').select('domain,official,logo,logo_source,dmarc,logo_key'); if (only) x = x.in('domain', only); return q(x.limit(2000)); },
   async domainIndex() { return q(sb.from('mail_domains').select('domain,official,logo_source,dmarc,logo_key').limit(2000)); },
-  // Everything a count badge can be about, in one small read: the Inbox, unread Spam, Trash and folder mail, starred and snoozed mail.
-  async countRows() {
-    const rows = [];
-    for (let from = 0; from < 5000; from += 1000) {
-      let x = sb.from('mail_messages').select('id,account_id,thread_key,folder,category,is_read,is_starred,from_email,subject,received_at,snoozed_until,labels');
-      if (R.P5) x = x.eq('older', false);
-      const page = await q(x.or(`folder.eq.inbox,and(folder.in.(spam,trash),is_read.eq.false),is_starred.is.true,snoozed_until.gt.${nowIso()},and(labels.neq.{},is_read.eq.false)`).order('received_at', { ascending: false }).order('id').range(from, from + 999));
-      rows.push(...page); if (page.length < 1000) break;
-    }
-    return rows;
-  },
-  async draftAccounts() {
-    const r = await q(R.P3 ? sb.from('mail_drafts').select('account_id').in('status', ['draft', 'scheduled', 'failed']).limit(500) : sb.from('mail_messages').select('account_id').eq('folder', 'drafts').limit(500));
-    return r.map((d) => d.account_id);
-  },
+  // Everything a count badge can be about: the Inbox, unread Spam, Trash and folder mail, starred and snoozed mail.
+  async countRows() { const now = nowIso(); return R.store.all().filter((m) => !m.older && (m.folder === 'inbox' || (!m.is_read && (m.folder === 'spam' || m.folder === 'trash' || (m.labels || []).length)) || m.is_starred || m.snoozed_until > now)).map((m) => ({ ...m })); },
   async accountEmails(id) { const r = await q(sb.rpc('mail_account_emails', { p_account: id })); return r.map((x) => typeof x === 'string' ? x : x.mail_account_emails); },
-  async p5() { const { error } = await sb.from('mail_messages').select('older').limit(1); return !error; },
-  async p3() { const { error } = await sb.from('mail_messages').select('id,category,risk,list_unsub').limit(1); if (error) return false; const r = await sb.from('mail_drafts').select('id').limit(1); return !r.error; },
   async letterDrafts() { return q(sb.from('mail_drafts').select('*').in('status', ['draft', 'scheduled', 'failed', 'sending', 'trashed', 'archived']).order('updated_at', { ascending: false }).limit(200)); },
   async saveDraft(d) { const row = { ...d, user_id: S.me.id, updated_at: new Date().toISOString() }; return q(sb.from('mail_drafts').upsert(row).select('*').single()); },
   async deleteDraft(id) { return q(sb.from('mail_drafts').delete().eq('id', id)); },
@@ -136,8 +133,6 @@ const D = {
   async rules() { return q(sb.from('mail_rules').select('*').order('created_at')); },
   async saveRule(r) { return q(sb.from('mail_rules').upsert({ ...r, user_id: S.me.id }).select('*').single()); },
   async deleteRule(id) { return q(sb.from('mail_rules').delete().eq('id', id)); },
-  async orders() { const r = await sb.from('mail_orders').select('*').order('last_at', { ascending: false }).limit(200); if (r.error) throw r.error; return r.data; },
-  async dismissals() { return q(sb.from('mail_dismissals').select('message_id,kind,answer').limit(2000)); },
   async dismiss(message_id, kind, answer) { return q(sb.from('mail_dismissals').upsert({ user_id: S.me.id, message_id, kind, answer }, { onConflict: 'user_id,message_id,kind' })); },
   async contacts() { return q(sb.from('mail_contacts').select('*').is('merged_into', null).order('last_at', { ascending: false }).limit(2000)); },
   async mergeContact(id, into) { return q(sb.from('mail_contacts').update({ merged_into: into }).eq('id', id)); },
@@ -147,55 +142,20 @@ const D = {
   async calendars() { return q(sb.rpc('mail_daylight_calendars')); },
   async addEvent(a) { return q(sb.rpc('mail_add_daylight_event', { p_args: a })); },
   async shelfFiles(qs) { let x = sb.from('shelf_files').select('id,name,mime,size,library,updated_at,owner').is('trashed_at', null).eq('ready', true).order('updated_at', { ascending: false }).limit(120); if (qs) x = x.ilike('name', '%' + qs.replace(/[%,]/g, '') + '%'); return q(x); },
-  async recentPeople() { return q(sb.from('mail_messages').select('from_name,from_email,to_addrs,folder,received_at').order('received_at', { ascending: false }).limit(600)); },
+  async recentPeople() { return R.store.all().slice(0, 600); },
   async list(v) {
-    let x = sb.from('mail_messages').select(listCols());
-    const pq = v.q ? parseQuery(v.q) : null;
-    if (pq) {
-      const terms = searchTerms(pq.text);
-      for (const t of terms.pos) x = x.or(SEARCH_COLS.map((c) => `${c}.imatch."${wordPattern(t)}"`).join(','));
-      for (const t of terms.neg) for (const c of SEARCH_COLS) x = x.not(c, 'imatch', wordPattern(t));
-      for (const f of pq.from) x = x.or(`from_email.ilike.${ilk(f)},from_name.ilike.${ilk(f)}`);
-      for (const f of pq.subject) x = x.ilike('subject', ilk(f));
-      if (pq.has.includes('attachment')) x = x.eq('has_attachments', true);
-      if (pq.has.includes('invite')) x = x.eq('is_invite', true);
-      if (pq.is.includes('unread')) x = x.eq('is_read', false);
-      if (pq.is.includes('read')) x = x.eq('is_read', true);
-      if (pq.is.includes('starred')) x = x.eq('is_starred', true);
-      const ac = qAccounts(pq); if (ac) x = x.in('account_id', ac.length ? ac : ['00000000-0000-0000-0000-000000000000']);
-      for (const ids of qLabels(pq)) x = x.overlaps('labels', ids.length ? ids : ['\u0000none']);
-      if (pq.before) x = x.lt('received_at', pq.before.toISOString());
-      if (pq.after) x = x.gte('received_at', pq.after.toISOString());
-    }
-    if (R.P5 && !(pq && MAIL.remote && MAIL.remote.q === v.q)) x = x.eq('older', false);
-    if (v.account) x = x.eq('account_id', v.account);
-    if (v.label) { const l = S.labels.find((y) => y.id === v.label); if (l) { const pids = S.labels.filter((y) => y.kind === 'user' && y.name.toLowerCase() === l.name.toLowerCase()).map((y) => y.provider_id); x = x.overlaps('labels', pids); } }
-    const f = pq ? searchFolder(pq) : v.folder;
-    if (f === 'inbox') x = x.eq('folder', 'inbox').or(`snoozed_until.is.null,snoozed_until.lt.${nowIso()}`);
-    else if (f === 'starred') x = x.eq('is_starred', true).not('folder', 'in', '(trash,spam)');
-    else if (f === 'snoozed') x = x.gt('snoozed_until', nowIso());
-    else if (f === 'all') x = x.not('folder', 'in', '(trash,spam)');
-    else if (f !== 'any') x = x.eq('folder', f);
-    // The Inbox is read in full: the category tabs filter what was loaded, so a cut-off list hid older Primary mail.
-    x = x.order('received_at', { ascending: false }).order('id');
-    let rows;
-    if (f === 'inbox' && !pq) {
-      rows = [];
-      for (let from = 0; from < 5000; from += 1000) { const page = await q(x.range(from, from + 999)); rows.push(...page); if (page.length < 1000) break; }
-    } else if (v.all) {
-      rows = [];
-      for (let from = 0; from < 5000; from += 1000) { const page = await q(x.range(from, from + 999)); rows.push(...page); if (page.length < 1000) break; }
-    } else rows = await q(x.limit(400));
-    return pq && pq.to.length ? rows.filter((m) => R.matchesQuery(m, pq)) : rows;
+    const here = localRows(v); if (here) return here;
+    let rows = [], args = searchArgs(v), r;
+    do { r = await q(sb.rpc('mail_search', args)); rows = rows.concat(r.rows); if (r.next) args = { ...args, p_before: r.next.at, p_before_id: r.next.id }; } while (v.all && r.next && rows.length < 5000);
+    v.elsewhere = r.elsewhere; v.cut = !!r.next; return rows;
   },
-  async thread(accountId, key, inTrash) {
-    let x = sb.from('mail_messages').select(listCols() + ',reply_to,internet_id,attachments').eq('account_id', accountId).eq('thread_key', key);
-    if (!inTrash) x = x.neq('folder', 'trash');
-    return q(x.order('received_at', { ascending: true }).limit(100));
+  async thread(accountId, key, inTrash) { return (await D.threads([key])).filter((m) => m.account_id === accountId && (inTrash || m.folder !== 'trash')).slice(-100); },
+  async threads(keys) {
+    if (R.store.complete) { const want = new Set(keys); return R.store.all().filter((m) => want.has(m.thread_key)).reverse().map((m) => ({ ...m })); }
+    return q(sb.from('mail_list').select('*').in('thread_key', keys).order('received_at', { ascending: true }).limit(1000));
   },
-  async threads(keys) { return q(sb.from('mail_messages').select(listCols() + ',reply_to,internet_id,attachments').in('thread_key', keys).order('received_at', { ascending: true }).limit(1000)); },
-  async message(id) { return q(sb.from('mail_messages').select('id,account_id,thread_key,folder').eq('id', id).maybeSingle()); },
-  async snooze(ids, until) { return q(sb.from('mail_messages').update({ snoozed_until: until }).in('id', ids)); },
+  async message(id) { return R.store.rows.get(id) || q(sb.from('mail_messages').select('id,account_id,thread_key,folder').eq('id', id).maybeSingle()); },
+  async snooze(ids, until) { await q(sb.from('mail_messages').update({ snoozed_until: until }).in('id', ids)); R.store.patch(ids, (m) => ({ ...m, snoozed_until: until })); },
   async exportList(accountId) {
     const rows = [];
     for (let from = 0; from < 20000; from += 1000) {
@@ -207,12 +167,11 @@ const D = {
     return rows;
   },
   async storage() { return q(sb.rpc('mail_storage')); },
-  async nextWake() { const r = await q(sb.from('mail_messages').select('snoozed_until').gt('snoozed_until', nowIso()).order('snoozed_until').limit(1)); return r && r[0] ? r[0].snoozed_until : null; },
 };
-R.D = D;
+R.D = D; R.P3 = R.P4 = R.P5 = true;
 
 // ---------- Accounts: health in plain words ----------
-R.isStale = (a) => a.status === 'active' && !!a.last_sync_ok_at && !!S.acctAt && Date.now() - S.acctAt < 150_000 && S.acctAt - new Date(a.last_sync_ok_at).getTime() > STALE_MS;
+R.isStale = (a) => a.status === 'active' && !!a.last_sync_ok_at && !!S.acctAt && Date.now() - S.acctAt < 330_000 && S.acctAt - new Date(a.last_sync_ok_at).getTime() > STALE_MS;
 R.acctProblem = (a) => a.status === 'reauth' ? 'Sign in again to keep this inbox up to date'
   : a.status === 'error' ? (a.status_detail || 'Sync is failing')
   : R.isStale(a) ? `Not synced since ${R.fmtAgo(a.last_sync_ok_at)}` : '';
@@ -249,11 +208,13 @@ let countSeq = 0, draftIds = [];
 function recount() { S.per = countsFrom(S.idx || [], draftIds); sumCounts(); }
 async function loadCounts() {
   const seq = ++countSeq;
-  const [rows, drafts] = await Promise.all([R.D.countRows().catch(() => null), R.D.draftAccounts().catch(() => null)]);
+  await R.pull().catch(() => {});   // a read that failed keeps the counts already shown
+  if (seq === countSeq) await countNow();
+}
+async function countNow() {
+  const seq = countSeq, [rows, drafts] = await Promise.all([R.D.countRows(), R.D.draftAccounts ? R.D.draftAccounts() : draftIds]);
   if (seq !== countSeq) return;
-  if (drafts) draftIds = drafts;
-  // A read that failed keeps the counts already shown.
-  if (!rows) return;
+  draftIds = drafts;
   S.idx = pending(rows);
   S.nextWake = S.idx.map((m) => m.snoozed_until).filter((x) => x && x > nowIso()).sort()[0] || null;
   recount();
@@ -338,42 +299,45 @@ function applyAiChange(prefs) {
   if (R.redrawSettings) R.redrawSettings();
   if (S.loaded && R.paintMail && R.route.name === 'mail') R.paintMail();
 }
+// Each answer about what changed also says how the accounts, folders, drafts, orders and settings stand.
+let tookPrefs = false;
+R.store.took = (x) => {
+  S.accounts = x.accounts; if (!x.saved) S.acctAt = Date.now();
+  if (JSON.stringify(S.labels) !== JSON.stringify(x.labels)) { S.labels = x.labels; if (R.tintLabels) R.tintLabels(); }
+  draftIds = x.drafts;
+  if (x.senders && (x.full || !S.senders)) S.senders = x.senders;
+  if (x.dismissals && (x.full || !S.dismissed)) { S.dismissed = x.dismissals; R.paintBanners && R.paintBanners(); }
+  if (x.prefs && !x.saved) { if (!tookPrefs) { S.cfg = { ...R.DEF, ...S.cfg, ...x.prefs, theme: S.cfg.theme, accent: S.cfg.accent }; R.saveLocal(); } tookPrefs = true; applyAiChange(x.prefs); }
+  R.setOrders(x.orders || []);
+};
 async function loadAll() {
-  R.P3 = await R.D.p3().catch(() => false);
   const held = Object.keys(S.domains || {}).length > 0;
-  R.P4 = held || await R.D.p4().catch(() => false);
-  R.P5 = R.D.p5 ? await R.D.p5().catch(() => false) : false;
-  const [accounts, labels, set] = await Promise.all([R.D.accounts(), R.D.labels().catch(() => []), R.D.settings().catch(() => null)]);
-  if (R.P3) { R.D.senders().then((x) => { S.senders = x; }).catch(() => {}); R.D.dismissals().then((x) => { S.dismissed = x; R.paintBanners && R.paintBanners(); }).catch(() => {}); }
-  S.accounts = accounts; S.acctAt = Date.now(); S.labels = labels; S.stale = false;
-  if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme, accent: S.cfg.accent }; R.saveLocal(); applyAiChange(set.prefs); }
-  if (R.tintLabels) R.tintLabels();
+  tookPrefs = false;
+  if (R.demo) {
+    const [accounts, labels] = await Promise.all([R.D.accounts(), R.D.labels()]);
+    S.accounts = accounts; S.labels = labels; S.acctAt = Date.now(); R.D.senders().then((x) => { S.senders = x; }); R.D.dismissals().then((x) => { S.dismissed = x; R.paintBanners && R.paintBanners(); }); R.D.orders().then(R.setOrders);
+    if (R.tintLabels) R.tintLabels();
+  } else await R.pull(true);
+  S.stale = false;
   // Logos already kept here are on screen; only a first visit waits for them.
-  await Promise.all([loadCounts(), held ? null : loadDomains()]);
+  await Promise.all([countNow(), held ? null : loadDomains()]);
   S.loaded = true;
   if (held) refreshDomains();
-  R.loadOrders();
-  R.D.recentPeople().then((rows) => { S.wroteTo = new Set(rows.filter((m) => m.folder === 'sent').flatMap((m) => (m.to_addrs || []).map((a) => String(a.email || '').toLowerCase()))); R.paintBanners && R.paintBanners(); }).catch(() => {});
+  knownPeople();
   R.mailApi('config').then((c) => { S.config = c; }).catch(() => {});
-  setTimeout(() => R.prefetchViews(), 1200);
-  setTimeout(() => { if (!S.contacts && R.loadContacts) R.loadContacts().catch(() => {}); }, 2500);
+  if (R.store.on) R.store.fill().then((n) => { if (n) { countNow().then(R.renderSide); knownPeople(); if (R.route.name === 'mail') showList(); } }).catch(() => {});
+  setTimeout(() => { if (S.me.id && !S.contacts && R.loadContacts) R.loadContacts(true).catch(() => {}); }, 1500);
 }
 R.loadAll = loadAll;
-const SNAP = 'letter.snapshot';
-function saveSnapshot() {
-  if (R.demo || !S.me.id || !S.loaded || MAIL.folder !== 'inbox' || MAIL.account || MAIL.label || MAIL.q || MAIL.filter !== 'all') return;
-  const snap = { uid: S.me.id, P3: R.P3, P4: R.P4, P5: R.P5, accounts: S.accounts, labels: S.labels, counts: S.counts, per: S.per, list: MAIL.list.slice(0, 150) };
-  try { localStorage.setItem(SNAP, JSON.stringify(snap)); } catch (e) {}
-}
-R.restoreSnapshot = (uid) => {
-  try {
-    const s = JSON.parse(localStorage.getItem(SNAP) || 'null'); if (!s || s.uid !== uid || !s.accounts.length) return false;
-    R.P3 = s.P3; R.P4 = s.P4; R.P5 = s.P5; Object.assign(S, { accounts: s.accounts, labels: s.labels, counts: {}, per: {}, loaded: true, stale: true });
-    MAIL.list = s.list; MAIL.threads = threadsOf(s.list); CACHE.set(viewKeyOf({ folder: 'inbox' }), s.list); return true;
-  } catch (e) { return false; }
+const knownPeople = () => R.D.recentPeople().then((rows) => { S.wroteTo = new Set(rows.filter((m) => m.folder === 'sent').flatMap((m) => (m.to_addrs || []).map((a) => String(a.email || '').toLowerCase()))); R.paintBanners && R.paintBanners(); }).catch(() => {});
+// The mail this browser already has goes on screen at once; what changed since replaces it as it arrives.
+R.restoreMail = async (uid) => {
+  try { localStorage.removeItem('letter.snapshot'); } catch (e) {}
+  const x = await R.store.open(uid); if (!x || S.me.id !== uid) return false;
+  R.store.took({ ...x, saved: true }); S.loaded = true; S.stale = true;
+  await countNow(); knownPeople(); return S.me.id === uid;
 };
-R.dropSnapshot = () => { try { localStorage.removeItem(SNAP); } catch (e) {} };
-R.reloadAccounts = async () => { S.accounts = await R.D.accounts(); S.acctAt = Date.now(); S.labels = await R.D.labels().catch(() => S.labels); if (R.tintLabels) R.tintLabels(); refreshDomains(); await loadCounts(); R.renderSide(); };
+R.reloadAccounts = async () => { await R.pull(); if (R.demo) { S.accounts = await R.D.accounts(); S.labels = await R.D.labels(); if (R.tintLabels) R.tintLabels(); } S.acctAt = Date.now(); refreshDomains(); await countNow(); R.renderSide(); };
 
 // ---------- View state ----------
 const MAIL = (R.MAIL = { folder: 'inbox', account: null, label: null, q: '', filter: 'all', cat: 'primary', open: null, list: [], threads: [], loading: false, have: false, sel: 0, err: '', limit: 100, hidden: 0 });
@@ -381,15 +345,15 @@ const CACHE = new Map(), PAGE = 40;
 const viewKeyOf = (v) => [v.folder, v.account || '', v.label || '', v.q || ''].join('|');
 // Put what is already known about this view on screen. Only a view never read before shows the placeholder rows.
 function showCached() {
-  let c = CACHE.get(viewKeyOf(MAIL));
+  let c = R.store.on ? rowsNow(MAIL) : CACHE.get(viewKeyOf(MAIL));
   if (c && MAIL.label && !MAIL.q) c = c.filter(keepsIn);
-  if (!c && MAIL.account && !MAIL.q) { const all = CACHE.get(viewKeyOf({ ...MAIL, account: null })); if (all) c = all.filter((m) => m.account_id === MAIL.account); }
-  if (!c && MAIL.label && !MAIL.q) {
+  if (!c && !R.store.on && MAIL.account && !MAIL.q) { const all = CACHE.get(viewKeyOf({ ...MAIL, account: null })); if (all) c = all.filter((m) => m.account_id === MAIL.account); }
+  if (!c && !R.store.on && MAIL.label && !MAIL.q) {
     const l = S.labels.find((y) => y.id === MAIL.label), held = new Map();
     if (l) { const pids = new Set(S.labels.filter((y) => y.name.toLowerCase() === l.name.toLowerCase()).map((y) => y.provider_id)); for (const rows of CACHE.values()) for (const m of rows) if ((m.labels || []).some((x) => pids.has(x)) && m.folder !== 'trash' && m.folder !== 'spam' && (!MAIL.account || m.account_id === MAIL.account)) held.set(m.id, m); }
     if (held.size) c = [...held.values()].sort((x, y) => (x.received_at < y.received_at ? 1 : -1));
   }
-  MAIL.have = !!c; MAIL.list = c ? pending(c) : []; MAIL.threads = threadsOf(MAIL.list); MAIL.loading = !c; MAIL.err = ''; MAIL.limit = PAGE; MAIL.hidden = 0;
+  MAIL.have = !!c; MAIL.list = c ? settled(c) : []; MAIL.threads = threadsOf(MAIL.list); MAIL.loading = !c; MAIL.err = ''; MAIL.limit = PAGE; MAIL.hidden = 0;
 }
 function urlFor(v, openId) {
   const p = new URLSearchParams(); if (v.account) p.set('a', v.account); if (v.label) p.set('l', v.label); if (v.q) p.set('q', v.q);
@@ -403,7 +367,7 @@ R.search = (text) => {
   MAIL.q = t; MAIL.open = null; MAIL.sel = 0; SEL.clear(); MAIL.viewKey = viewKeyOf(MAIL); R.title = title(); showCached(); R.renderSide();
   history.replaceState(null, '', BASE + urlFor(MAIL));
   if (R.route.name !== 'mail') return R.go(urlFor(MAIL));
-  paint(true); fetchList();
+  paint(true); showList();
 };
 
 // ---------- Threads ----------
@@ -544,7 +508,7 @@ const SEL = (MAIL.picked = new Set());
 let lastPick = null;
 function bulkHtml() {
   const n = SEL.size, shown = MAIL.threads.slice(0, MAIL.limit), all = shown.length && shown.every((t) => SEL.has(t.key));
-  const moreToPick = all && (MAIL.threads.length > n || (MAIL.list.length >= 400 && MAIL.allKey !== viewKeyOf(MAIL) && !(MAIL.folder === 'inbox' && !MAIL.q)));
+  const moreToPick = all && (MAIL.threads.length > n || moreOnServer());
   const ts = MAIL.threads.filter((t) => SEL.has(t.key)), anyUnread = ts.some((t) => t.unread), allStar = ts.length && ts.every((t) => t.starred);
   const inArch = !MAIL.q && (MAIL.folder === 'archive' || (!!MAIL.label && ts.every((t) => !(t.folders || []).includes('inbox')))), gone = (MAIL.folder === 'trash' || MAIL.folder === 'spam') && !MAIL.q;
   const b = (m, icn, l) => `<button class="icon-btn sm" data-m="${m}" data-tip="${l}" data-tip-up aria-label="${l}" title="">${ic(icn, 'sm')}</button>`;
@@ -552,7 +516,7 @@ function bulkHtml() {
   if (ts.length && ts.every((t) => t.last._draft)) return `<div class="mx-bulk" role="toolbar" aria-label="Selected drafts"><span class="n">${n} selected</span>
     ${gone ? b('bulk-inbox', 'draft', 'Move back to Drafts') + b('bulk-forever', 'x', 'Delete forever') : b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'draft' : 'archive', inArch ? 'Move back to Drafts' : 'Archive') + b('bulk-trash', 'trash', 'Move to Trash')}
     <span class="sp"></span><button class="btn sm ghost" data-m="pick-none">Clear</button></div>`;
-  return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><span class="n">${n} selected</span>${moreToPick ? `<button class="link" data-m="pick-every">Select all${MAIL.threads.length > n && MAIL.list.length < 400 ? ' ' + MAIL.threads.length : ' matching'}</button>` : ''}
+  return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><span class="n">${n} selected</span>${moreToPick ? `<button class="link" data-m="pick-every">Select all${MAIL.threads.length > n && !moreOnServer() ? ' ' + MAIL.threads.length : ' matching'}</button>` : ''}
     ${gone ? (MAIL.folder === 'spam' ? b('bulk-notspam', 'shieldOk', 'Not spam') : b('bulk-inbox', 'inbox', 'Restore to Inbox')) + b('bulk-forever', 'x', 'Delete forever') : (sent ? '' : b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'inbox' : 'archive', inArch ? 'Move to Inbox' : 'Archive')) + b('bulk-trash', 'trash', 'Move to Trash')}${b('bulk-read', anyUnread ? 'mailOpen' : 'unread', anyUnread ? 'Mark as read' : 'Mark as unread')}${gone ? '' : b('bulk-star', 'star', allStar ? 'Unstar' : 'Star') + (sent ? '' : b('bulk-snooze', 'snooze', 'Snooze')) + b('bulk-move', 'moveTo', 'Move to') + b('bulk-more', 'more', 'More')}
     <span class="sp"></span><button class="btn sm ghost" data-m="pick-none">Clear</button></div>`;
 }
@@ -824,7 +788,7 @@ function paint(listOnly) {
     c.innerHTML = `<div class="mx"><div class="mx-list"><div class="mx-head lx"></div><div class="mx-notes"></div><div class="mx-scroll" role="listbox" aria-label="Conversations" aria-multiselectable="true"></div><div class="mx-bulkbox"></div></div><section class="mx-read" aria-label="Conversation"></section></div>`;
     shell = c.querySelector('.mx');
     const sc = shell.querySelector('.mx-scroll');
-    sc.addEventListener('scroll', () => { if (MAIL.threads.length > MAIL.limit && sc.scrollTop + sc.clientHeight > sc.scrollHeight - 600) { MAIL.limit += PAGE; paint(true); } }, { passive: true });
+    sc.addEventListener('scroll', () => { if (sc.scrollTop + sc.clientHeight < sc.scrollHeight - 600) return; if (MAIL.threads.length > MAIL.limit) { MAIL.limit += PAGE; paint(true); } else readOlder(); }, { passive: true });
   }
   if (fresh) toolbar();
   shell.classList.toggle('full', !paneOn());
@@ -845,21 +809,48 @@ R.paintMail = paint;
 
 // ---------- Loading the list ----------
 let listSeq = 0;
-// The rows of one view, from the database (and Letter's own drafts for Drafts).
-async function loadRows(v) {
-  let rows = await R.D.list(MAIL.allKey === viewKeyOf(v) ? { ...v, all: true } : v);
-  // Drafts: Letter's own drafts (yours and Muse's) open back in compose; provider drafts show below them.
-  // The ones you deleted or archived sit in Trash and Archive with the rest of your mail.
-  if (R.P3 && ['drafts', 'trash', 'archive'].includes(v.folder) && !v.q && !v.label) {
-    const ds = await R.D.letterDrafts().catch(() => []);
-    const strip = (h) => String(h || '').replace(/<blockquote[\s\S]*$/i, '').replace(/<div[^>]*class="sig"[\s\S]*$/i, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
-    const in_ = { drafts: ['draft', 'scheduled', 'failed', 'sending'], trash: ['trashed'], archive: ['archived'] }[v.folder];
-    rows = [...ds.filter((d) => in_.includes(d.status) && (!v.account || d.account_id === v.account)).map((d) => ({ id: 'd:' + d.id, account_id: d.account_id, thread_key: 'draft:' + d.id, folder: v.folder, labels: [], subject: d.subject, from_name: '', from_email: '', to_addrs: d.to_addrs || [], cc_addrs: d.cc_addrs || [], snippet: strip(d.html), received_at: d.status === 'scheduled' && d.send_at ? d.send_at : d.updated_at, is_read: true, is_starred: false, has_attachments: !!(d.attachments || []).length, _draft: d })), ...rows];
-    if (v.folder !== 'drafts') rows.sort((x, y) => (x.received_at < y.received_at ? 1 : -1));
-  }
+// Letter's own drafts (yours and Muse's): read when Drafts opens, and again after a change to one.
+let ownDrafts = null, draftSig = '';
+const letterDrafts = async () => { const sig = draftIds.join(); const ds = await R.D.letterDrafts(); ownDrafts = ds; draftSig = sig; return ds; };
+for (const k of ['saveDraft', 'deleteDraft', 'setDraftStatus']) R.D[k] = ((f) => (...a) => { draftSig = null; return f(...a); })(R.D[k]);
+const holdsDrafts = (v) => ['drafts', 'trash', 'archive'].includes(v.folder) && !v.q && !v.label;
+// Drafts: Letter's own drafts open back in compose; provider drafts show below them.
+// The ones you deleted or archived sit in Trash and Archive with the rest of your mail.
+function withDrafts(rows, v, ds) {
+  const strip = (h) => String(h || '').replace(/<blockquote[\s\S]*$/i, '').replace(/<div[^>]*class="sig"[\s\S]*$/i, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const in_ = { drafts: ['draft', 'scheduled', 'failed', 'sending'], trash: ['trashed'], archive: ['archived'] }[v.folder];
+  rows = [...ds.filter((d) => in_.includes(d.status) && (!v.account || d.account_id === v.account)).map((d) => ({ id: 'd:' + d.id, account_id: d.account_id, thread_key: 'draft:' + d.id, folder: v.folder, labels: [], subject: d.subject, from_name: '', from_email: '', to_addrs: d.to_addrs || [], cc_addrs: d.cc_addrs || [], snippet: strip(d.html), received_at: d.status === 'scheduled' && d.send_at ? d.send_at : d.updated_at, is_read: true, is_starred: false, has_attachments: !!(d.attachments || []).length, _draft: d })), ...rows];
+  if (v.folder !== 'drafts') rows.sort((x, y) => (x.received_at < y.received_at ? 1 : -1));
   return rows;
 }
+// What this browser already has for a view, at once. Null when it has to be asked for.
+function rowsNow(v) {
+  const rows = localRows(v); if (!rows || !holdsDrafts(v)) return rows;
+  return ownDrafts ? withDrafts(rows, v, ownDrafts) : v.folder === 'drafts' ? null : rows;
+}
+async function loadRows(v) {
+  const rows = await R.D.list(MAIL.allKey === viewKeyOf(v) ? Object.assign(v, { all: true }) : v);
+  if (!holdsDrafts(v)) return rows;
+  const fresh = ownDrafts && draftSig === draftIds.join() && v.folder !== 'drafts' && !R.demo;
+  return withDrafts(rows, v, fresh ? ownDrafts : await letterDrafts().catch(() => ownDrafts || []));
+}
+// Rows with your changes that are still on their way to Gmail or Outlook laid over them.
+const settled = (rows) => (PENDING.size ? pending(rows).filter((m) => !PENDING.has(m.id) || !PENDING.get(m.id).some((p) => p.move) || keepsIn(m)) : rows);
+// Mail in this view that is still on the server only.
+const moreOnServer = () => MAIL.allKey !== viewKeyOf(MAIL) && (MAIL.q ? !!MAIL.cut : R.store.more(MAIL));
+let reading = false;
+async function readOlder() {
+  if (reading || MAIL.q || !R.store.more(MAIL)) return; reading = true;
+  const view = { folder: MAIL.folder, account: MAIL.account, label: MAIL.label, q: '' };
+  try { const n = await R.store.older(view, view.label ? labelPids(view.label) : null); if (viewKeyOf(MAIL) === viewKeyOf(view)) { MAIL.limit += PAGE; await showList(); reading = false; if (!n) readOlder(); } }
+  catch (e) { fail(e, 'Couldn’t load older mail', readOlder); } finally { reading = false; }
+}
+// Reads what changed, then shows it. showList only draws what is already here.
 async function fetchList() {
+  if (R.store.on) { MAIL.loading = true; try { await R.pull(); } catch (e) { MAIL.loading = false; if (!MAIL.have || !R.store.ready) { MAIL.err = errMsg(e); return paint(true); } } }
+  return showList();
+}
+async function showList() {
   const seq = ++listSeq;
   if (!S.accounts.length) { MAIL.list = []; MAIL.threads = []; MAIL.loading = false; return paint(true); }
   MAIL.loading = true; MAIL.err = '';
@@ -868,45 +859,41 @@ async function fetchList() {
     let rows = await loadRows(view);
     CACHE.set(viewKeyOf(view), rows);
     if (seq !== listSeq) return;
-    if (PENDING.size) rows = pending(rows).filter((m) => !PENDING.has(m.id) || !PENDING.get(m.id).some((p) => p.move) || keepsIn(m));
-    MAIL.list = rows; MAIL.threads = threadsOf(rows); MAIL.have = true;
+    rows = settled(rows);
+    MAIL.cut = !!view.cut; MAIL.list = rows; MAIL.threads = threadsOf(rows); MAIL.have = true;
     if (MAIL.open) { const t = MAIL.threads.find((x) => x.key === MAIL.open.key); if (t) MAIL.sel = MAIL.threads.indexOf(t); }
     MAIL.sel = Math.min(MAIL.sel, Math.max(0, MAIL.threads.length - 1));
     // A search leaves Trash and Spam out; say when they hold matches too.
     if (view.q && searchFolder(parseQuery(view.q)) === 'all') {
-      R.D.list({ ...view, q: view.q + ' in:anywhere' }).then((all) => {
-        if (viewKeyOf(MAIL) !== viewKeyOf(view)) return;
-        MAIL.hidden = new Set(all.filter((m) => m.folder === 'trash' || m.folder === 'spam').map((m) => m.account_id + '|' + m.thread_key)).size; paint(true);
-      }).catch(() => {});
+      if ('elsewhere' in view) MAIL.hidden = view.elsewhere;
+      else {
+        const count = (all) => new Set(all.filter((m) => m.folder === 'trash' || m.folder === 'spam').map((m) => m.account_id + '|' + m.thread_key)).size, all = localRows(view, 'any');
+        if (all) MAIL.hidden = count(all); else R.D.list({ ...view, q: view.q + ' in:anywhere' }).then((x) => { if (viewKeyOf(MAIL) === viewKeyOf(view)) { MAIL.hidden = count(x); paint(true); } }).catch(() => {});
+      }
     } else MAIL.hidden = 0;
   } catch (e) { if (seq !== listSeq) return; MAIL.err = errMsg(e); }
   MAIL.loading = false; paint(true);
-  if (!MAIL.err) { saveSnapshot(); prefetchBodies(); refreshDomains(); }
+  if (!MAIL.err) { prefetchBodies(); refreshDomains(); if (MAIL.threads.length < PAGE) readOlder(); }
 }
-// The other mailboxes are read once ahead of time, so switching to one is immediate.
-async function prefetchViews() {
-  for (const folder of ['sent', 'archive', 'drafts', 'starred', 'spam', 'trash', 'snoozed']) {
-    const v = { folder, account: null, label: null, q: '' };
-    if (CACHE.has(viewKeyOf(v))) continue;
-    try { const rows = await loadRows(v); if (!CACHE.has(viewKeyOf(v))) CACHE.set(viewKeyOf(v), rows); } catch (e) { return; }
-  }
-}
-R.prefetchViews = prefetchViews;
-// The messages you are likely to open next are fetched ahead, so they open with their text already there.
+// The messages you are likely to open next are fetched ahead, all in one request, so they open with their text already there.
 let prefetching = false;
 async function prefetchBodies() {
-  if (prefetching || R.demo) return; prefetching = true;
-  for (const t of MAIL.threads.slice(0, 20)) {
+  if (prefetching || R.demo || navigator.onLine === false) return;
+  prefetching = true; await warm;   // what is already kept here needs no request
+  const ids = [];
+  for (const t of MAIL.threads.slice(0, 12)) {
     if (t.last._draft) continue;
     const all = cachedThread(t.account_id, tkeys(t), false), latest = all && all.length ? all[all.length - 1] : t.last;
-    if (BODY.has(latest.id)) continue;
-    try { await R.getBody(latest); } catch (e) { break; }
+    if (!BODY.has(latest.id)) ids.push(latest.id);
   }
-  prefetching = false;
+  if (!ids.length) { prefetching = false; return; }
+  const got = R.mailApi('bodies', { ids }), one = new Map(ids.map((id) => [id, got.then((r) => { const b = r.bodies[id]; if (!b) throw new Error('Not loaded'); R.BRES.set(id, b); keepBody(id, b); return b; })]));
+  for (const [id, p] of one) { BODY.set(id, p); p.catch(() => { if (BODY.get(id) === p) BODY.delete(id); }); }
+  await Promise.allSettled([...one.values()]); prefetching = false;
 }
 R.refreshList = fetchList;
 R.regroup = () => { MAIL.threads = threadsOf(MAIL.list); if (R.route.name === 'mail') paint(); };
-R.dropCached = () => { CACHE.clear(); THREADS.clear(); TRIED.clear(); };
+R.dropCached = () => { ownDrafts = null; CACHE.clear(); THREADS.clear(); TRIED.clear(); };
 
 // ---------- The reading pane ----------
 const BODY = new Map();   // message id -> {html, text, attachments} | Promise
@@ -1154,7 +1141,8 @@ function keepBody(id, res) {
   if (R.demo || !S.me || !res || (res.html || '').length + (res.text || '').length > 400000) return;
   bodyDb().then((db) => db.transaction('b', 'readwrite').objectStore('b').put({ id, uid: S.me.id, at: Date.now(), res })).catch(() => {});
 }
-R.warmBodies = (uid) => bodyDb().then((db) => new Promise((ok) => {
+let warm = null;
+R.warmBodies = (uid) => (warm = bodyDb().then((db) => new Promise((ok) => {
   const rq = db.transaction('b', 'readonly').objectStore('b').getAll();
   rq.onerror = () => ok();
   rq.onsuccess = () => {
@@ -1163,7 +1151,7 @@ R.warmBodies = (uid) => bodyDb().then((db) => new Promise((ok) => {
     const old = db.transaction('b', 'readwrite').objectStore('b'); rows.slice(150).forEach((x) => old.delete(x.id));
     ok();
   };
-})).catch(() => {});
+})).catch(() => {}));
 R.dropBodies = () => { BODY.clear(); R.BRES.clear(); THREADS.clear(); TRIED.clear(); try { if (store) store.then((db) => db.close()); store = null; indexedDB.deleteDatabase('letter-bodies'); } catch (e) {} };
 R.getBody = (m) => {
   let b = BODY.get(m.id);
@@ -1482,6 +1470,7 @@ async function modify(ids, change, opts = {}) {
       toast(reauth ? 'An account needs you to sign in again before Letter can change its mail.' : `${r.failed.length} message${r.failed.length === 1 ? '' : 's'} couldn’t be changed. Letter will re-sync them.`);
       fetchList(); loadCounts().then(R.renderSide);
     }
+    const bad = new Set(r.failed.map((f) => f.id)); R.store.patch(ids.filter((id) => !bad.has(id)), (m) => changed(m, change));
     settle(r.failed && r.failed.length ? 0 : 4000);
     finished();
   } catch (e) {
@@ -1636,7 +1625,9 @@ function bulkMenu(b) {
 // Everything in this view, including what hasn't been loaded yet.
 async function pickEvery(b) {
   b.textContent = 'Selecting…';
-  if (MAIL.list.length >= 400 && !(MAIL.folder === 'inbox' && !MAIL.q)) { MAIL.allKey = viewKeyOf(MAIL); await fetchList(); }
+  while (!MAIL.q && moreOnServer()) await R.store.older(MAIL, MAIL.label ? labelPids(MAIL.label) : null);
+  if (moreOnServer()) MAIL.allKey = viewKeyOf(MAIL);
+  await showList();
   MAIL.threads.forEach((t) => SEL.add(t.key)); paint(true);
 }
 function bulk(act, at) {
@@ -1918,17 +1909,34 @@ document.addEventListener('keydown', (e) => {
 setInterval(() => {
   if (!S.loaded || !S.nextWake || S.nextWake > nowIso() || document.hidden) return;
   S.nextWake = null;
-  loadCounts().then(R.renderSide);
-  if (R.route.name === 'mail' && MAIL.folder === 'inbox' && !MAIL.q) { fetchList(); toast('A snoozed conversation is back in your Inbox'); }
+  countNow().then(R.renderSide);
+  if (R.route.name === 'mail' && MAIL.folder === 'inbox' && !MAIL.q) { showList(); toast('A snoozed conversation is back in your Inbox'); }
 }, 20000);
 
 // ---------- Live: new mail and changes appear without a reload ----------
-let chan = null, liveT = 0, healthT = 0, syncT = 0, acctT = 0, autoAt = 0, autoBusy = false;
+const joined = () => !!chan && chan.state === 'joined';
+let chan = null, liveT = 0, healthT = 0, syncT = 0, autoAt = 0, autoBusy = false;
+// Something changed: one read of what, then the list and counts are drawn from it.
 function bump() {
   clearTimeout(liveT);
-  liveT = setTimeout(() => { if (MAIL.loading) return bump(); if (R.route.name === 'mail') fetchList(); loadCounts().then(R.renderSide); R.loadOrders(); }, 600);
+  liveT = setTimeout(() => {
+    if (MAIL.loading) return bump();
+    R.pull().then(({ changed }) => {
+      if (changed || R.demo) { if (R.route.name === 'mail') showList(); if (R.checkNew) R.checkNew(); } else if (R.route.name === 'mail') paint(true);
+      return countNow().then(R.renderSide);
+    }).catch(() => {});
+  }, 600);
 }
-const accountsChanged = () => { clearTimeout(acctT); acctT = setTimeout(() => { R.reloadAccounts().then(() => { if (R.route.name === 'mail') paint(true); }).catch(() => {}); }, 1500); };
+// How an account is doing comes with the event itself, so there is nothing to ask.
+const HEALTH = ['status', 'status_detail', 'last_sync_at', 'last_sync_ok_at', 'last_error', 'scopes', 'server'];
+function accountChanged(e) {
+  const x = e.new || {}, a = e.eventType === 'UPDATE' && acctOf(x.id); if (!a) return bump();
+  const was = a.status + a.status_detail + !a.last_sync_ok_at;
+  for (const k of HEALTH) if (k in x) a[k] = x[k];
+  S.acctAt = Date.now();
+  if (was === a.status + a.status_detail + !a.last_sync_ok_at) return paintSync();
+  R.renderSide(); if (R.route.name === 'mail') paint(true);
+}
 // While Letter is on screen it asks Gmail and Outlook itself, instead of waiting for the 2-minute scheduled run:
 // every 30 seconds, and at once when you come back to the tab or the connection returns. New mail then arrives over Realtime.
 async function autoSync() {
@@ -1943,23 +1951,21 @@ R.startLive = () => {
   R.stopLive();
   if (!R.demo && S.me.id) {
     try {
-      let joined = false;
+      let again = false;
       chan = sb.channel('letter-mail-' + S.me.id)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'mail_messages', filter: 'user_id=eq.' + S.me.id }, bump)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'mail_accounts', filter: 'user_id=eq.' + S.me.id }, accountsChanged)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'mail_accounts', filter: 'user_id=eq.' + S.me.id }, accountChanged)
         // Joining again after a dropped connection: read what was missed while it was down.
-        .subscribe((status) => { if (status === 'SUBSCRIBED') { if (joined) bump(); joined = true; } });
+        .subscribe((status) => { if (status === 'SUBSCRIBED') { if (again) bump(); again = true; } });
     } catch (e) { chan = null; }
   }
-  // A safety net under Realtime. Changes arrive by themselves, so each minute only the accounts' health is read;
-  // the list is read again when Realtime is down, and every five minutes in case something was missed.
+  // A safety net under Realtime: changes arrive by themselves, so what changed is asked for every five minutes in case
+  // something was missed, and every minute while Realtime is down.
   let beat = 0;
   healthT = setInterval(() => {
     if (document.visibilityState !== 'visible' || !S.loaded) return;
-    const full = ++beat % 5 === 0 || !chan || chan.state !== 'joined';
-    R.D.accounts().then((a) => { S.accounts = a; S.acctAt = Date.now(); R.renderSide(); if (R.route.name === 'mail') { if (full && !MAIL.loading) { fetchList(); loadCounts().then(R.renderSide); } else paint(true); } }).catch(() => {});
+    if (++beat % 5 === 0 || !joined()) bump(); else if (R.route.name === 'mail') paint(true);
     refreshDomains();
-    R.D.settings().then((s) => applyAiChange(s && s.prefs)).catch(() => {});
   }, 60_000);
   syncT = setInterval(autoSync, 30_000);
   autoSync();
@@ -1967,7 +1973,7 @@ R.startLive = () => {
 R.stopLive = () => { clearInterval(healthT); clearInterval(syncT); if (chan) { try { sb.removeChannel(chan); } catch (e) {} chan = null; } };
 addEventListener('offline', paintSync);
 setInterval(() => { if (document.visibilityState === 'visible' && S.loaded) paintSync(); }, 15_000);
-const wake = () => { if (document.visibilityState === 'visible' && S.loaded) { bump(); autoSync(); } };
+const wake = () => { if (document.visibilityState === 'visible' && S.loaded) { if (!joined() || Date.now() - (R.store.at || 0) > 60_000) bump(); autoSync(); } };
 document.addEventListener('visibilitychange', wake);
 addEventListener('focus', wake);
 addEventListener('online', wake);
@@ -1987,7 +1993,7 @@ R.addRoute(/^(?:(inbox|starred|snoozed|sent|drafts|archive|spam|trash|all))?(?:\
   c.onclick = onClick;
   if (changed || !MAIL.list.length) { MAIL.open = null; MAIL.sel = 0; SEL.clear(); showCached(); }
   paint();
-  if (changed || !MAIL.threads.length) fetchList().then(() => { if (openId) openById(openId); });
+  if (changed || !MAIL.threads.length) showList().then(() => { if (openId) openById(openId); });
   else if (openId && (!MAIL.open || !MAIL.open.msgs || !MAIL.open.msgs.some((m) => m.id === openId))) openById(openId);
 });
 async function openById(id) {
