@@ -85,7 +85,8 @@ async function pageIcons(org: string): Promise<string[]> {
 // A shop's own domain, when it has no icon, wears its organization's.
 const PARENT: Record<string, string> = { 'shop-worldaquatics.com': 'worldaquatics.com', 'umusic-online.com': 'universalmusic.com' }
 
-export async function lookupDomain(domain: string) {
+// `keep`: this domain's logo is already saved, so only its policy is read and no picture is fetched.
+export async function lookupDomain(domain: string, keep = false) {
   const org = orgDomain(domain)
   const out = { domain, dmarc: null as string | null, bimi: false, official: isOfficial(domain), logo: null as string | null, logo_source: null as string | null }
   if (!safeHost(domain) || FREEMAIL_DOMAIN.test(domain)) return out      // a person at gmail.com is not Google
@@ -93,7 +94,7 @@ export async function lookupDomain(domain: string) {
   let dm = await rec(domain), sub = false
   if (!dm && org !== domain) { dm = await rec(org); sub = true }
   if (dm) out.dmarc = ((sub && dm.match(/;\s*sp=(\w+)/i)) || dm.match(/;\s*p=(\w+)/i) || [])[1]?.toLowerCase() || null
-  if (lookalike(domain)) return out                                        // e.g. amazon-support.example: never a logo
+  if (lookalike(domain) || keep) return out                                // e.g. amazon-support.example: never a logo
   // The sender's official logo (BIMI) comes first, for every domain. It is only ever shown on mail that passes DMARC.
   {
     let b = (await dnsTxt('default._bimi.' + domain)).find((t) => /^v=BIMI1/i.test(t))
@@ -189,12 +190,14 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
     if (known.length) await db.from('mail_domains').update({ official: true }).eq('user_id', uid).in('domain', known)
     const fresh = new Set((have || []).filter((d) => { const at = new Date(d.checked_at).getTime(); return Date.now() - at < 7 * 864e5 && (d.logo_source === 'bimi' || at > RECHECK_BEFORE) }).map((d) => d.domain))
     const todo = [...set].filter((d) => !fresh.has(d))
+    // A logo is fetched once, the first time a sender is seen. After that only a new RECHECK_BEFORE fetches it again.
+    const saved = new Set((have || []).filter((d) => d.logo_source && (d.logo_source === 'bimi' || new Date(d.checked_at).getTime() > RECHECK_BEFORE)).map((d) => d.domain))
     for (let i = 0; i < todo.length && Date.now() < stop; i += 6) {
       await Promise.all(todo.slice(i, i + 6).map(async (d) => {
-        try { const r = await lookupDomain(d)
+        try { const r = await lookupDomain(d, saved.has(d))
           // A logo that could not be fetched this time never erases the one already saved (a look-alike domain loses it).
           const row: Record<string, unknown> = { user_id: uid, ...r, checked_at: new Date().toISOString() }
-          if (!r.logo && !lookalike(d)) { delete row.logo; delete row.logo_source }
+          if (!r.logo && !lookalike(d)) { delete row.logo; delete row.logo_source; if (saved.has(d)) delete row.bimi }
           await db.from('mail_domains').upsert(row, { onConflict: 'user_id,domain' }); looked++ }
         catch (e) { console.warn('domain', d, (e as Error).message) }
       }))

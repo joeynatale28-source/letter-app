@@ -1013,7 +1013,7 @@ textarea.inp { height: auto; }
 .row.picked .r-chk .bx .svg { width: 22px; height: 22px; stroke-width: 2.4; }
 /* pictures are plain circles: no ring, outline or border on any of them */
 .av, .av.pav, .av.logo, .av.pav.logo, .av.pic { box-shadow: none; border: 0; }
-.av.pav.logo img[src^="assets/muse"] { padding: 0; object-fit: cover; }
+.av.pav.logo.muse img { padding: 0; object-fit: cover; }
 
 .chip.acct { gap: 6px; max-width: 100%; }
 .chip.acct svg, .chip.acct img, .mx-head .scope.one > svg, .cs-from > svg { width: 14px; height: 14px; flex: none; }
@@ -1306,8 +1306,8 @@ html.side-rail .bs-side { padding: 84px 14px; }
 .r-stamp .r-prov .plogo, .m-head .plogo { width: 13px; height: 13px; }
 .nm-sk { display: inline-block; width: 120px; max-width: 60%; height: 10px; vertical-align: middle; }
 /* Muse's picture sits in the same circle as every other avatar */
-.av.pav.logo:has(img[src^="assets/muse"]) { background: #ece5d6; }
-.av.pav.logo img[src^="assets/muse"] { mix-blend-mode: multiply; border-radius: 50%; }
+.av.pav.logo.muse { background: #ece5d6; }
+.av.pav.logo.muse img { mix-blend-mode: multiply; border-radius: 50%; }
 
 /* ---------- Order card ---------- */
 .oc-wrap { container-type: inline-size; min-width: 0; }

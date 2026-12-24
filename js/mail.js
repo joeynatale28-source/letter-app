@@ -106,7 +106,9 @@ const D = {
   },
   // Sender checks and logos, and per-account counts, arrive with the database update; before it, Letter carries on without them.
   async p4() { const a = await sb.from('mail_messages').select('auth').limit(1); if (a.error) return false; const b = await sb.from('mail_domains').select('domain').limit(1); return !b.error; },
-  async domains() { return q(sb.from('mail_domains').select('domain,official,logo,logo_source,dmarc').limit(2000)); },
+  // Logos are read for the senders named; with none named, for every sender. domainIndex is the same list without the pictures.
+  async domains(only) { let x = sb.from('mail_domains').select('domain,official,logo,logo_source,dmarc,logo_key'); if (only) x = x.in('domain', only); return q(x.limit(2000)); },
+  async domainIndex() { return q(sb.from('mail_domains').select('domain,official,logo_source,dmarc,logo_key').limit(2000)); },
   // Everything a count badge can be about, in one small read: the Inbox, unread Spam and Trash, starred and snoozed mail.
   async countRows() {
     const rows = [];
@@ -270,14 +272,53 @@ function sumCounts() {
   S.counts = out;
 }
 R.sumCounts = sumCounts;
-let domainsAt = 0;
-async function loadDomains() {
-  // Logos are the heaviest read and change rarely: at most every ten minutes.
-  if (!R.P4 || (domainsAt && Date.now() - domainsAt < 600_000 && Object.keys(S.domains || {}).length)) return;
-  domainsAt = Date.now();
-  const rows = await R.D.domains().catch(() => []);
-  S.domains = Object.fromEntries(rows.map((d) => [d.domain, d]));
+// Sender logos and checks are kept in this browser (js/logos.js). Supabase is asked only for a sender not seen before,
+// and once a day for a small list without pictures, to pick up a logo or check that changed.
+const DAY = 864e5, ASKED = new Map();   // ASKED: a new sender's domain -> when to ask again, while the server is still looking it up
+let domainsAt = 0, domainsBusy = null;
+R.warmDomains = async (uid) => { S.domains = {}; domainsAt = 0; ASKED.clear(); const k = await R.warmLogos(uid); if (S.me.id === uid) { S.domains = k.domains; domainsAt = k.at; } };
+function newSenders() {
+  const out = new Set(), now = Date.now();
+  for (const rows of [MAIL.list, ...CACHE.values()]) for (const m of rows) {
+    if (!m.auth || m.auth.dmarc !== 'pass') continue;
+    const addr = String(m.from_email || '').toLowerCase(), d = SHOP_SENDERS[addr] || (MUSE_RE.test(addr) || platformOf(addr) ? '' : addr.split('@')[1]);
+    if (!d || S.domains[d]) continue;
+    const a = ASKED.get(d); if (!a || (a.n < 6 && a.next <= now)) out.add(d);
+  }
+  return [...out].slice(0, 100);
 }
+async function readDomains() {
+  const uid = S.me.id, take = (rows) => { if (S.me.id !== uid) return false; for (const d of rows) S.domains[d.domain] = d; R.keepLogos(rows); return rows.length > 0; };
+  if (!domainsAt || !Object.keys(S.domains).length) {
+    const rows = await R.D.domains(); if (S.me.id !== uid) return false;
+    const got = take(rows); domainsAt = Date.now(); R.logosChecked(domainsAt); return got;
+  }
+  let changed = false;
+  if (Date.now() - domainsAt > DAY) {
+    const index = await R.D.domainIndex(); if (S.me.id !== uid) return false;
+    const names = new Set(index.map((d) => d.domain)), gone = Object.keys(S.domains).filter((d) => !names.has(d));
+    gone.forEach((d) => delete S.domains[d]); if (gone.length) R.forgetLogos(gone);
+    const same = (d) => S.domains[d.domain] && (S.domains[d.domain].logo_key || null) === (d.logo_key || null);
+    changed = take(index.filter((d) => same(d) && ['official', 'dmarc', 'logo_source'].some((k) => S.domains[d.domain][k] !== d[k])).map((d) => ({ ...S.domains[d.domain], ...d }))) || gone.length > 0;
+    const want = index.filter((d) => !same(d)).map((d) => d.domain);
+    for (let i = 0; i < want.length; i += 100) changed = take(await R.D.domains(want.slice(i, i + 100))) || changed;
+    if (S.me.id !== uid) return false;
+    domainsAt = Date.now(); R.logosChecked(domainsAt);
+  }
+  const fresh = newSenders();
+  if (fresh.length) {
+    // The server looks a new sender up within a couple of minutes: asked again after 1, 2, 4… minutes, then left to the daily check.
+    for (const d of fresh) { const n = ((ASKED.get(d) || {}).n || 0) + 1; ASKED.set(d, { n, next: Date.now() + 55_000 * 2 ** (n - 1) }); }
+    changed = take(await R.D.domains(fresh)) || changed;
+  }
+  return changed;
+}
+// True when something new arrived and the list should be drawn again.
+function loadDomains() {
+  if (!R.P4 || !S.me.id) return Promise.resolve(false);
+  return domainsBusy || (domainsBusy = readDomains().catch(() => false).finally(() => { domainsBusy = null; }));
+}
+const refreshDomains = () => loadDomains().then((changed) => { if (changed && S.loaded && R.route.name === 'mail') paint(true); });
 // A setting an assistant changed (with your permission) is applied here once. A theme it picked counts like one you
 // picked: Daylight and Shelf follow.
 function applyAiChange(prefs) {
@@ -293,15 +334,18 @@ function applyAiChange(prefs) {
 }
 async function loadAll() {
   R.P3 = await R.D.p3().catch(() => false);
-  R.P4 = await R.D.p4().catch(() => false);
+  const held = Object.keys(S.domains || {}).length > 0;
+  R.P4 = held || await R.D.p4().catch(() => false);
   R.P5 = R.D.p5 ? await R.D.p5().catch(() => false) : false;
   const [accounts, labels, set] = await Promise.all([R.D.accounts(), R.D.labels().catch(() => []), R.D.settings().catch(() => null)]);
   if (R.P3) { R.D.senders().then((x) => { S.senders = x; }).catch(() => {}); R.D.dismissals().then((x) => { S.dismissed = x; R.paintBanners && R.paintBanners(); }).catch(() => {}); }
   S.accounts = accounts; S.acctAt = Date.now(); S.labels = labels; S.stale = false;
   if (set && set.prefs) { S.cfg = { ...R.DEF, ...S.cfg, ...set.prefs, theme: S.cfg.theme, accent: S.cfg.accent }; R.saveLocal(); applyAiChange(set.prefs); }
   if (R.tintLabels) R.tintLabels();
-  await Promise.all([loadCounts(), loadDomains()]);
+  // Logos already kept here are on screen; only a first visit waits for them.
+  await Promise.all([loadCounts(), held ? null : loadDomains()]);
   S.loaded = true;
+  if (held) refreshDomains();
   R.loadOrders();
   R.D.recentPeople().then((rows) => { S.wroteTo = new Set(rows.filter((m) => m.folder === 'sent').flatMap((m) => (m.to_addrs || []).map((a) => String(a.email || '').toLowerCase()))); R.paintBanners && R.paintBanners(); }).catch(() => {});
   R.mailApi('config').then((c) => { S.config = c; }).catch(() => {});
@@ -312,19 +356,18 @@ R.loadAll = loadAll;
 const SNAP = 'letter.snapshot';
 function saveSnapshot() {
   if (R.demo || !S.me.id || !S.loaded || MAIL.folder !== 'inbox' || MAIL.account || MAIL.label || MAIL.q || MAIL.filter !== 'all') return;
-  const snap = { uid: S.me.id, P3: R.P3, P4: R.P4, P5: R.P5, accounts: S.accounts, labels: S.labels, counts: S.counts, per: S.per, list: MAIL.list.slice(0, 150), domains: S.domains };
-  try { localStorage.setItem(SNAP, JSON.stringify(snap)); }
-  catch (e) { try { localStorage.setItem(SNAP, JSON.stringify({ ...snap, domains: {} })); } catch (e2) {} }
+  const snap = { uid: S.me.id, P3: R.P3, P4: R.P4, P5: R.P5, accounts: S.accounts, labels: S.labels, counts: S.counts, per: S.per, list: MAIL.list.slice(0, 150) };
+  try { localStorage.setItem(SNAP, JSON.stringify(snap)); } catch (e) {}
 }
 R.restoreSnapshot = (uid) => {
   try {
     const s = JSON.parse(localStorage.getItem(SNAP) || 'null'); if (!s || s.uid !== uid || !s.accounts.length) return false;
-    R.P3 = s.P3; R.P4 = s.P4; R.P5 = s.P5; Object.assign(S, { accounts: s.accounts, labels: s.labels, counts: {}, per: {}, domains: s.domains, loaded: true, stale: true });
+    R.P3 = s.P3; R.P4 = s.P4; R.P5 = s.P5; Object.assign(S, { accounts: s.accounts, labels: s.labels, counts: {}, per: {}, loaded: true, stale: true });
     MAIL.list = s.list; MAIL.threads = threadsOf(s.list); CACHE.set(viewKeyOf({ folder: 'inbox' }), s.list); return true;
   } catch (e) { return false; }
 };
 R.dropSnapshot = () => { try { localStorage.removeItem(SNAP); } catch (e) {} };
-R.reloadAccounts = async () => { S.accounts = await R.D.accounts(); S.acctAt = Date.now(); S.labels = await R.D.labels().catch(() => S.labels); if (R.tintLabels) R.tintLabels(); await Promise.all([loadCounts(), loadDomains()]); R.renderSide(); };
+R.reloadAccounts = async () => { S.accounts = await R.D.accounts(); S.acctAt = Date.now(); S.labels = await R.D.labels().catch(() => S.labels); if (R.tintLabels) R.tintLabels(); refreshDomains(); await loadCounts(); R.renderSide(); };
 
 // ---------- View state ----------
 const MAIL = (R.MAIL = { folder: 'inbox', account: null, label: null, q: '', filter: 'all', cat: 'primary', open: null, list: [], threads: [], loading: false, have: false, sel: 0, err: '', limit: 100, hidden: 0 });
@@ -620,8 +663,8 @@ function personAv(name, email, cls = 's36', msg) {
   const b = brandOf(email, msg, name);
   const letter = (String(name || email || '?').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
   if (b && b.logo) {
-    const fitted = b.domain === 'muse.ai' || !/^data:/.test(b.logo) ? { src: b.logo, ready: true } : R.logoImg(b.logo);
-    if (!fitted.none) return `<span class="av ${cls} pav logo${fitted.ready ? ' full' : ''}" style="--pc:${HUES[h % HUES.length]}" data-l="${esc(letter)}"${b.bimi ? ' data-bimi="1"' : ''} aria-hidden="true"><img src="${esc(fitted.src)}" alt=""></span>`;
+    const fitted = b.domain === 'muse.ai' || !/^data:/.test(b.logo) ? { src: R.markSrc(b.logo), ready: true } : R.logoImg(b.logo);
+    if (!fitted.none) return `<span class="av ${cls} pav logo${fitted.ready ? ' full' : ''}${b.domain === 'muse.ai' ? ' muse' : ''}" style="--pc:${HUES[h % HUES.length]}" data-l="${esc(letter)}"${b.bimi ? ' data-bimi="1"' : ''} aria-hidden="true"><img src="${esc(fitted.src)}" alt=""></span>`;
   }
   return `<span class="av ${cls} pav" style="--pc:${HUES[h % HUES.length]}" aria-hidden="true">${esc(letter)}</span>`;
 }
@@ -818,7 +861,7 @@ async function fetchList() {
     } else MAIL.hidden = 0;
   } catch (e) { if (seq !== listSeq) return; MAIL.err = errMsg(e); }
   MAIL.loading = false; paint(true);
-  if (!MAIL.err) { saveSnapshot(); prefetchBodies(); }
+  if (!MAIL.err) { saveSnapshot(); prefetchBodies(); refreshDomains(); }
 }
 // The other mailboxes are read once ahead of time, so switching to one is immediate.
 async function prefetchViews() {
@@ -1868,7 +1911,7 @@ R.startLive = () => {
     if (document.visibilityState !== 'visible' || !S.loaded) return;
     const full = ++beat % 5 === 0 || !chan || chan.state !== 'joined';
     R.D.accounts().then((a) => { S.accounts = a; S.acctAt = Date.now(); R.renderSide(); if (R.route.name === 'mail') { if (full && !MAIL.loading) { fetchList(); loadCounts().then(R.renderSide); } else paint(true); } }).catch(() => {});
-    loadDomains();
+    refreshDomains();
     R.D.settings().then((s) => applyAiChange(s && s.prefs)).catch(() => {});
   }, 60_000);
   syncT = setInterval(autoSync, 30_000);

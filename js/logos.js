@@ -161,10 +161,64 @@ document.addEventListener('load', (e) => {
   const url = img.getAttribute('src');
   let out = null;
   try { out = fit(img, !!box.dataset.bimi); } catch (er) {}
-  if (out === '') { done.set(url, ''); box.classList.remove('logo'); box.textContent = box.dataset.l || ''; return; }
+  if (out === '') { done.set(url, ''); keepFit(url); box.classList.remove('logo'); box.textContent = box.dataset.l || ''; return; }
   if (!out) return box.classList.add('raw');
-  done.set(url, out); box.classList.add('full'); img.src = out;
+  done.set(url, out); keepFit(url); box.classList.add('full'); img.src = out;
 }, true);
 document.addEventListener('error', (e) => { const box = e.target && e.target.parentElement; if (e.target.tagName === 'IMG' && box && box.classList.contains('logo')) box.classList.add('raw'); }, true);
 R.fitLogo = fit;
+
+// ---------- Logos kept in this browser ----------
+// Each sender's logo is read from Supabase once, then kept here together with its fitted picture, so every later visit
+// draws it straight away. For the signed-in account only, cleared on sign out. mail.js decides when to ask for more.
+let store = null;
+const db = () => store || (store = new Promise((ok, no) => {
+  const rq = indexedDB.open('letter-logos', 1);
+  rq.onupgradeneeded = () => { rq.result.createObjectStore('domains', { keyPath: ['uid', 'domain'] }); rq.result.createObjectStore('marks', { keyPath: 'path' }); rq.result.createObjectStore('checked', { keyPath: 'uid' }); };
+  rq.onsuccess = () => ok(rq.result); rq.onerror = () => no(rq.error);
+}));
+const read = (name) => db().then((d) => new Promise((ok, no) => { const rq = d.transaction(name, 'readonly').objectStore(name).getAll(); rq.onsuccess = () => ok(rq.result); rq.onerror = () => no(rq.error); }));
+const write = (name, fn) => { if (!R.demo) db().then((d) => fn(d.transaction(name, 'readwrite').objectStore(name))).catch(() => {}); };
+// A fitted picture is good for one screen density and one version of the fitting code; anything else is fitted again.
+let made = 0; for (const ch of fit.toString()) made = (made * 31 + ch.charCodeAt(0)) >>> 0;
+const FIT = S + '.' + made;
+const held = new Map();   // domain -> the row kept for it
+let owner = null;
+function keepFit(url) { for (const r of held.values()) if (r.logo === url && (r.fitKey !== FIT || r.fit !== done.get(url))) { r.fit = done.get(url); r.fitKey = FIT; write('domains', (s) => s.put(r)); } }
+
+// Muse, Claude and PlayStation wear pictures that ship with Letter: kept too, and refreshed after each release.
+const MARKS = ['assets/muse-circle.png', 'assets/claude-avatar.svg', 'assets/playstation.png'], marks = new Map();
+const RELEASE = (document.currentScript && (document.currentScript.src.match(/[?&]v=(\w+)/) || [])[1]) || '';
+R.markSrc = (path) => marks.get(path) || path;
+async function warmMarks() {
+  const have = new Map((await read('marks')).map((m) => [m.path, m]));
+  for (const m of have.values()) if (MARKS.includes(m.path)) marks.set(m.path, URL.createObjectURL(m.blob));
+  for (const path of MARKS) if (!have.has(path) || have.get(path).v !== RELEASE) {
+    fetch(path + '?v=' + RELEASE).then((r) => (r.ok ? r.blob() : null)).then((blob) => { if (blob && /^image\//.test(blob.type)) write('marks', (s) => s.put({ path, v: RELEASE, blob })); }).catch(() => {});
+  }
+}
+// Reading starts with the page, before the sign-in is known, so the first list is drawn with its logos in place.
+const started = 'indexedDB' in window ? Promise.all([read('domains').catch(() => []), read('checked').catch(() => []), warmMarks().catch(() => {})]) : Promise.resolve([[], []]);
+started.catch(() => {});
+let first = true;
+R.warmLogos = async (uid) => {
+  owner = uid; held.clear();
+  const none = { domains: {}, at: 0 };
+  if (R.demo) return none;
+  // A slow or blocked store never holds the inbox back: the logos are then read as if for the first time.
+  const [rows, checked] = first ? await Promise.race([started, new Promise((ok) => setTimeout(ok, 1000, [[], []]))]) : await Promise.all([read('domains'), read('checked')]).catch(() => [[], []]);
+  first = false;
+  if (owner !== uid) return none;
+  for (const r of rows) if (r.uid === uid) { held.set(r.domain, r); if (r.logo && r.fitKey === FIT) done.set(r.logo, r.fit); }
+  return { domains: Object.fromEntries(held), at: (checked.find((c) => c.uid === uid) || {}).at || 0 };
+};
+// Rows just read from Supabase. A logo already fitted keeps its fitted picture.
+R.keepLogos = (rows) => {
+  if (!owner) return;
+  const put = rows.map((d) => { const r = { ...d, uid: owner }; if (d.logo && done.has(d.logo)) { r.fit = done.get(d.logo); r.fitKey = FIT; } held.set(d.domain, r); return r; });
+  write('domains', (s) => put.forEach((r) => s.put(r)));
+};
+R.forgetLogos = (domains) => { const uid = owner; domains.forEach((d) => held.delete(d)); write('domains', (s) => domains.forEach((d) => s.delete([uid, d]))); };
+R.logosChecked = (at) => { const uid = owner; if (uid) write('checked', (s) => s.put({ uid, at })); };
+R.dropLogos = () => { owner = null; held.clear(); done.clear(); write('domains', (s) => s.clear()); write('checked', (s) => s.clear()); };
 })();

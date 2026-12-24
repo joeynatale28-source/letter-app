@@ -404,8 +404,8 @@ const AIS = [
 ];
 const aiFor = (name) => AIS.find((a) => a.re.test(name || '')) || null;
 // The small round picture beside "Drafted by …".
-R.aiMark = (name) => aiFor(name)?.id === 'muse' ? '<span class="muse-mark" aria-hidden="true"><img src="assets/muse-circle.png" alt=""></span>' : ic('sparkle', 'xs');
-const aiTile = (ai, small, label) => ai ? `<span class="ai-tile ${ai.id}${small ? ' sm' : ''}" aria-hidden="true"><img src="${ai.logo}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${ic('plug', 'sm')}</span>`;
+R.aiMark = (name) => aiFor(name)?.id === 'muse' ? '<span class="muse-mark" aria-hidden="true"><img src="' + R.markSrc('assets/muse-circle.png') + '" alt=""></span>' : ic('sparkle', 'xs');
+const aiTile = (ai, small, label) => ai ? `<span class="ai-tile ${ai.id}${small ? ' sm' : ''}" aria-hidden="true"><img src="${R.markSrc(ai.logo)}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${ic('plug', 'sm')}</span>`;
 const LETTER_TILE = '<span class="ai-tile shelf" aria-label="Letter"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>';
 R.aiFor = aiFor; R.aiTile = aiTile;
 function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
@@ -653,6 +653,8 @@ async function enterApp(user) {
   if (location.search && !/[?&](a|l|q)=/.test(location.search)) history.replaceState(null, '', location.pathname);
   if (after) history.replaceState(null, '', BASE + after);
   // What was on screen last time shows at once; fresh mail replaces it as it arrives.
+  await R.warmDomains(user.id);
+  if (S.me.id !== user.id) return;
   const cached = !recovering() && R.restoreSnapshot(user.id);
   if (R.warmBodies) R.warmBodies(user.id);
   if (cached) { route(); hideAuth(); hideBoot(); }
@@ -692,7 +694,7 @@ function onAuth(ev, session) {
   if (ev === 'PASSWORD_RECOVERY') { hideBoot(); return showAuth('newpw'); }
   if (session && session.user) { if (ev !== 'TOKEN_REFRESHED') enterApp(session.user); return; }
   if (ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') {
-    if (ev === 'SIGNED_OUT' && R.dropSnapshot) { R.dropSnapshot(); if (R.dropBodies) R.dropBodies(); S.wroteTo = null; }
+    if (ev === 'SIGNED_OUT' && R.dropSnapshot) { R.dropSnapshot(); if (R.dropBodies) R.dropBodies(); R.dropLogos(); S.wroteTo = null; }
     const wasIn = !!S.me.id;
     JNLook.signedOut(); showAuth('in'); clearData(); hideBoot(); R.updateTitle();
     if (wasIn) { history.replaceState(null, '', BASE); toast('Signed out'); }
