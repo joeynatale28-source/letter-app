@@ -5,11 +5,11 @@
 /* ======================================================================= tokens */
 :root {
   color-scheme: dark;
-  --side: #000000; --bg: #000000; --panel: #111112; --panel-2: #161617; --field: #1c1c1e; --field-hover: #242426;
-  --raised: #111112; --menu-bg: #111112; --sheet: #111112;
+  --side: #0f1011; --bg: #121212; --panel: #1e1e1e; --panel-2: #232323; --field: #282828; --field-hover: #2e2e2e;
+  --raised: #1e1e1e; --menu-bg: #1e1e1e; --sheet: #1a1a1a;
   --ink: #e0e0e0; --ink2: #a0a0a0; --ink3: #767676; --ink4: #5a5a5a;
-  --line: #262628; --line2: #262628; --line3: #3d3d41;
-  --hover: rgba(255,255,255,.045); --press: rgba(255,255,255,.08); --sel: #111112; --sel-side: #111112;
+  --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.12); --line3: rgba(255,255,255,.18);
+  --hover: rgba(255,255,255,.045); --press: rgba(255,255,255,.08); --sel: #1e1e1e; --sel-side: #1e1e1e;
   --fill: rgba(255,255,255,.06); --sunken: rgba(255,255,255,.025);
   --accent: #e07a52; --accent-ink: #f0a07f; --accent-soft: rgba(224,122,82,.14); --on-accent: #1a0f0a;
   --primary: #e0e0e0; --on-primary: #121212; --primary-hover: #ffffff;
@@ -23,14 +23,14 @@
   --side-w: 264px; --rail-w: 64px; --bar-h: 56px; --row-h: 40px;
   --ease: cubic-bezier(.2,.8,.2,1); --fast: 140ms; --mid: 180ms;
   --skel: rgba(255,255,255,.05); --skel-hi: rgba(255,255,255,.09);
-  --av-ring: #000000;
+  --av-ring: #121212;
 }
 :root[data-theme="light"] {
   color-scheme: light;
   --side: #f0efeb; --bg: #f6f5f1; --panel: #ffffff; --panel-2: #fbfaf7; --field: #ebe9e3; --field-hover: #e4e2db;
   --raised: #ffffff; --menu-bg: #ffffff; --sheet: #ffffff;
   --ink: #1d1c1a; --ink2: #5d5b55; --ink3: #8a877f; --ink4: #b0ada5;
-  --line: #e4e1da; --line2: #e4e1da; --line3: #cdcac1;
+  --line: rgba(40,36,28,.08); --line2: rgba(40,36,28,.13); --line3: rgba(40,36,28,.2);
   --hover: rgba(40,36,28,.045); --press: rgba(40,36,28,.08); --sel: #dedcd5; --sel-side: #dedcd5;
   --fill: rgba(40,36,28,.055); --sunken: rgba(40,36,28,.03);
   --accent: #c25a32; --accent-ink: #a84a26; --accent-soft: rgba(194,90,50,.11); --on-accent: #fff;
@@ -523,7 +523,7 @@ textarea.inp { height: auto; padding: 10px 12px; line-height: 1.5; resize: verti
 .tc .tc-m { padding: 10px 9px; display: grid; gap: 6px; align-content: start; }
 .tc i { display: block; height: 5px; border-radius: 3px; }
 .tc.light .tc-s { background: #f0efeb; } .tc.light .tc-m { background: #f6f5f1; } .tc.light i { background: #d9d6cd; } .tc.light i.a { background: #1d1c1a; width: 70%; height: 8px; border-radius: 4px; } .tc.light i.r { background: #fff; height: 12px; border-radius: 4px; box-shadow: 0 0 0 1px #e6e3dc; }
-.tc.dark .tc-s { background: #000000; } .tc.dark .tc-m { background: #000000; } .tc.dark i { background: #262628; } .tc.dark i.a { background: #e0e0e0; width: 70%; height: 8px; border-radius: 4px; } .tc.dark i.r { background: #111112; height: 12px; border-radius: 4px; }
+.tc.dark .tc-s { background: #0f1011; } .tc.dark .tc-m { background: #121212; } .tc.dark i { background: #2a2a2a; } .tc.dark i.a { background: #e0e0e0; width: 70%; height: 8px; border-radius: 4px; } .tc.dark i.r { background: #1e1e1e; height: 12px; border-radius: 4px; }
 .theme-card .tc.system { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .theme-card .tc.system > div { grid-template-columns: 34% minmax(0, 1fr); overflow: hidden; }
 .tc.system > div { display: grid; grid-template-columns: 34% 1fr; }
@@ -886,23 +886,23 @@ html, body { overflow: hidden; } .mx-read, .rd-col, .bn { min-width: 0; } .bn .e
 /* ======================================================================= Daylight's tokens and components, copied
    from dashboard/app.css so both apps are the same colours, corners and shadows */
 :root {
-  --side: #000000; --bg: #000000; --panel: #111112; --panel-2: #161617; --surface: #161617; --field: #1c1c1e; --field-hover: #242426;
-  --raised: #161617; --menu-bg: #1c1c1e; --sheet: #161617;
+  --side: #0f1011; --bg: #121212; --panel: #1e1e1e; --panel-2: #232323; --surface: #232323; --field: #282828; --field-hover: #2e2e2e;
+  --raised: #232323; --menu-bg: #282828; --sheet: #232323;
   --ink: #e0e0e0; --ink2: #a0a0a0; --ink3: #8a8a8a; --ink4: #616161;
-  --line: #262628; --line2: #262628; --line3: #3d3d41; --hover: #242426; --press: #2e2e31; --sel: #1d1d1f; --sel-side: #1d1d1f; --side-hover: #141415; --side-line: #262628;
-  --fill: #1c1c1e; --selected: #2e2e31;
+  --line: #2c2c2c; --line2: #333333; --line3: #404040; --hover: #2e2e2e; --press: #383838; --sel: #232326; --sel-side: #232326; --side-hover: #191a1b; --side-line: #232326;
+  --fill: #282828; --selected: #383838;
   --accent: #8ab4f8; --accent-ink: #aecbfa; --accent-soft: rgba(138,180,248,.16); --on-accent: #121212; --accent-own: #8ab4f8; --on-accent-own: #121212;
   --primary: #e0e0e0; --on-primary: #121212; --primary-hover: #ffffff; --danger: #f28b82; --danger-soft: rgba(242,139,130,.12);
   --scrim: rgba(0,0,0,.62);
   --shadow-md: 0 12px 40px rgba(0,0,0,.28), 0 2px 8px rgba(0,0,0,.12);
   --shadow-lg: 0 1px 2px rgba(0,0,0,.32), 0 8px 24px rgba(0,0,0,.32), 0 24px 56px rgba(0,0,0,.42);
-  --r-nav: 8px; --r-menu: 12px; --r-sm: 8px; --r-card: 16px; --av-ring: #000000;
+  --r-nav: 8px; --r-menu: 12px; --r-sm: 8px; --r-card: 16px; --av-ring: #121212;
 }
 :root[data-theme="light"] {
   --side: #f0efeb; --bg: #f6f5f1; --panel: #f1f0ec; --panel-2: #fffefa; --surface: #fffefa; --field: #f7f6f2; --field-hover: #ecebe6;
   --raised: #fffefa; --menu-bg: #fffefa; --sheet: #fffefa;
   --ink: #191817; --ink2: #6c6a64; --ink3: #85827a; --ink4: #a3a19a;
-  --line: #e4e1da; --line2: #e4e1da; --line3: #cdcac1; --hover: #ecebe6; --press: #e0ded8; --sel: #dedcd5; --sel-side: #dedcd5; --side-hover: #e8e6e0; --side-line: #e4e1da;
+  --line: #ebe9e3; --line2: #e1dfd8; --line3: #d6d4cd; --hover: #ecebe6; --press: #e0ded8; --sel: #dedcd5; --sel-side: #dedcd5; --side-hover: #e8e6e0; --side-line: #e1dfd8;
   --fill: #ecebe6; --selected: #e0ded8;
   --accent: #1a73e8; --accent-ink: #1765cc; --accent-soft: rgba(26,115,232,.11); --on-accent: #ffffff; --accent-own: #1a73e8; --on-accent-own: #ffffff;
   --primary: #171717; --on-primary: #ffffff; --primary-hover: #2e2e2e; --danger: #b3261e; --danger-soft: rgba(179,38,30,.09);
@@ -1232,7 +1232,7 @@ html.side-rail .bs-side { padding: 84px 14px; }
 .mcp-d summary { cursor: pointer; font-size: 12.5px; color: var(--ink3); margin-top: 6px; }
 
 /* The chosen category reads clearly on dark; white logo discs are softened there */
-:root:not([data-theme="light"]) .mx-tab.on { background: var(--seg-on); color: #fff; box-shadow: inset 0 0 0 1px var(--line3); }
+:root:not([data-theme="light"]) .mx-tab.on { background: #333; color: #fff; box-shadow: inset 0 0 0 1px #4a4a4a; }
 :root:not([data-theme="light"]) .av.logo { background: #e9e8e4; }
 .cx-row .t, .cx-row .t * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-none { font-style: normal; opacity: .6; }
@@ -1510,28 +1510,26 @@ html.side-rail .bs-brand { left: 16px; } html.side-rail .bs-brand b { display: n
    One edge: 1px in --line (--line2 is the same colour), around cards, fields, pills, menus and dialogs, and between real
    sections. --line3 is only for things you tick. Corners come from one scale: --r-xs 6, --r-sm 8, --r-md 12, --r-lg 16,
    --pill. Hover, selected and focus change colour or add an outline; they never change a size. */
-.lx .tb-search, .lx .tb-search:hover, .toolbar .search { background: var(--raised); border: 1px solid var(--line); box-shadow: none; }
-.lx .tb-search:hover { border-color: var(--line3); }
-.lx .tb-search:focus-within, .toolbar .search:focus-within { background: var(--raised); border-color: var(--accent); box-shadow: none; }
+.lx .tb-search, .lx .tb-search:hover, .toolbar .search { background: var(--field); border: 1px solid var(--line); box-shadow: none; }
+.lx .tb-search:hover { background: var(--field-hover); border-color: var(--line3); }
+.lx .tb-search:focus-within, .toolbar .search:focus-within { background: var(--field); border-color: var(--accent); box-shadow: none; }
 .lx .tb-search kbd { position: static; transform: none; margin-right: 4px; }
-.inp, .settings-rail .sr-find { border: 1px solid var(--line); background: var(--raised); border-radius: var(--r-sm); box-shadow: none; }
-.inp:hover { background: var(--raised); border-color: var(--line3); }
-.inp:focus, .settings-rail .sr-find:focus { outline: none; border-color: var(--accent); background: var(--raised); }
+.inp, .settings-rail .sr-find { border: 1px solid var(--line); background: var(--field); border-radius: var(--r-sm); box-shadow: none; }
+.inp:hover { background: var(--field-hover); border-color: var(--line3); }
+.inp:focus, .settings-rail .sr-find:focus { outline: none; border-color: var(--accent); background: var(--field); }
 .btn.outline, .btn:not(.primary):not(.ghost):not(.danger):not(.accent) { box-shadow: inset 0 0 0 1px var(--line); }
 .seg { padding: 3px; gap: 2px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--pill); }
 .seg button { border-radius: var(--pill); font-weight: 550; }
 .seg button.on { background: var(--seg-on); color: var(--ink); font-weight: 550; box-shadow: 0 0 0 1px var(--line3); }
-:root { --seg-on: #37373b; } :root[data-theme="light"] { --seg-on: #fffefa; }
+:root { --seg-on: var(--selected); } :root[data-theme="light"] { --seg-on: #fffefa; }
 :root[data-theme="light"] .seg button.on { box-shadow: 0 0 0 1px var(--line3), 0 1px 2px rgba(42,38,29,.08); }
-.tog { background: var(--line3); } .tog.on, :root[data-theme="light"] .tog.on { background: var(--accent); }
-:root .tog.on::after, :root[data-theme="light"] .tog.on::after { background: var(--on-accent); }
 .menu, .dialog { border: 1px solid var(--line); }
 .menu .msep { background: var(--line); }
 
 /* ======================================================================= Settings */
 .dialog.settings, .settings { border: 1px solid var(--line); box-shadow: var(--shadow-lg); border-radius: var(--r-lg); }
 .settings-rail { border-right: 1px solid var(--line); }
-.settings-rail .sr-find { background: var(--raised); height: 36px; }
+.settings-rail .sr-find { background: var(--field); height: 36px; }
 .settings-rail .nav { border-radius: var(--r-sm); height: 36px; min-height: 36px; }
 .set-group { border: 1px solid var(--line); box-shadow: none; padding: 4px 20px; border-radius: var(--r-md); }
 .set-row { gap: 20px; min-height: 58px; }
@@ -1547,7 +1545,7 @@ html.side-rail .bs-brand { left: 16px; } html.side-rail .bs-brand b { display: n
 .pv-width[data-w="narrow"] > div { width: 42%; } .pv-width[data-w="wide"] > div { width: 88%; }
 .pv-width b, .pv-width i { display: block; height: 6px; border-radius: 3px; background: var(--press); } .pv-width b { width: 46%; height: 8px; background: var(--ink4); } .pv-width i:last-child { width: 70%; }
 .theme-cards { padding: 0 0 16px; gap: 12px; }
-.theme-card { border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: none; background: var(--panel); }
+.theme-card { border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: none; background: var(--side); }
 :root[data-theme="light"] .theme-card { background: #fffefa; }
 .theme-card:hover { border-color: var(--line3); }
 .theme-card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -1582,7 +1580,7 @@ a.btn { text-decoration: none; }
 .btn.danger.solid { color: var(--on-danger); } :root { --on-danger: #1d0b09; } :root[data-theme="light"] { --on-danger: #fff; }
 .add-line { align-items: center; }
 select.inp { -webkit-appearance: none; appearance: none; padding-right: 36px; background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%238a8a8a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>') !important; background-repeat: no-repeat !important; background-position: right 12px center !important; background-size: 16px !important; }
-select.inp:hover, select.inp:focus { background-color: var(--raised); }
+select.inp:hover { background-color: var(--field-hover); }
 /* a search's note reads as lines, not a wrapped sentence with buttons in it */
 .note.srch .t .link { padding: 0; margin: 0 10px 0 0; min-height: 0; height: auto; }
 @media (hover: hover) { .row:hover :is(.r-stamp, .r-prov, .r-time) { visibility: hidden; } } /* the row's buttons sit there */

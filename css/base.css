@@ -5,26 +5,26 @@ Letter-only additions live in letter.css.
 */
 :root {
   color-scheme: dark;
-  --bg: #000000;
-  --panel: #111112;
+  --bg: #121212;
+  --panel: #1E1E1E;
   --panel-glass: rgba(30, 30, 30, .86);
   --fill: rgba(255, 255, 255, .06);
   --hover: rgba(255, 255, 255, .045);
   --press: rgba(255, 255, 255, .09);
   --sel: rgba(255, 255, 255, .075);
-  --line: #262628;
-  --line2: #262628;
+  --line: rgba(255, 255, 255, .08);
+  --line2: rgba(255, 255, 255, .13);
   --ink: #EDEDED; --ink2: #ABABAB; --ink3: #8C8C8C;
   --accent: #4C8DFF; --on-accent: #FFFFFF;
   --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent); --accent-ink: color-mix(in srgb, var(--accent) 62%, #FFFFFF);
   --banner-h: 0px;
   --danger: #F28B82; --ok: #7DCB8B;
   --avatar: #333333;
-  --side: #000000;
+  --side: #121212;
   --btn-hover: rgba(255, 255, 255, .1); --btn-press: rgba(255, 255, 255, .13);
   --field-hover: rgba(255, 255, 255, .075); --menu-hover: rgba(255, 255, 255, .08);
-  --card-hover: #161617; --wash: rgba(255, 255, 255, .03); --tog-off: rgba(255, 255, 255, .16); --knob: #EDEDED;
-  --bar: rgba(255, 255, 255, .12); --shimmer: #1c1c1e; --skel: rgba(255, 255, 255, .055); --skel-hi: rgba(255, 255, 255, .1); --scroll: rgba(255, 255, 255, .16); --scroll-hi: rgba(255, 255, 255, .28); --scrim: rgba(0, 0, 0, .55);
+  --card-hover: #232323; --wash: rgba(255, 255, 255, .03); --tog-off: rgba(255, 255, 255, .16); --knob: #EDEDED;
+  --bar: rgba(255, 255, 255, .12); --shimmer: #282828; --skel: rgba(255, 255, 255, .055); --skel-hi: rgba(255, 255, 255, .1); --scroll: rgba(255, 255, 255, .16); --scroll-hi: rgba(255, 255, 255, .28); --scrim: rgba(0, 0, 0, .55);
   --sunken: rgba(0, 0, 0, .18); --sunken2: rgba(0, 0, 0, .25);
   --viewer: #0E0E0E; --badge: rgba(18, 18, 18, .82);
   --r-xs: 6px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r: 12px; --pill: 999px;
@@ -485,8 +485,8 @@ body:has(#layer:not(:empty)) .toast-wrap { bottom: auto; top: calc(16px + var(--
 .tc-preview i { display: block; border-radius: 4px; }
 .tc-line { height: 5px; border-radius: var(--pill) !important; }
 .tc-tile { height: 22px; }
-.tc-dark { background: #000000; } .tc-dark .tc-side { background: #111112; }
-.tc-dark .tc-line { background: rgba(255,255,255,.14); } .tc-dark .tc-tile { background: #111112; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); } .tc-dark .tc-line.a { background: var(--accent); width: 60%; }
+.tc-dark { background: #121212; } .tc-dark .tc-side { background: #1E1E1E; }
+.tc-dark .tc-line { background: rgba(255,255,255,.14); } .tc-dark .tc-tile { background: #1E1E1E; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); } .tc-dark .tc-line.a { background: var(--accent); width: 60%; }
 .tc-light { background: #F6F5F1; } .tc-light .tc-side { background: #F0EFEB; }
 .tc-light .tc-line { background: rgba(0,0,0,.12); } .tc-light .tc-tile { background: #FFFEFA; box-shadow: inset 0 0 0 1px #E1DFD8; } .tc-light .tc-line.a { background: var(--accent); width: 60%; }
 .tc-label { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; font-weight: 550; padding: 0 2px; }
@@ -590,7 +590,7 @@ img.broken { opacity: 0 !important; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 
 /* Sign-in: Daylight's auth screen (dashboard/app.css, "auth" block), same tokens and measurements; Shelf's logo and picture. */
-:root { --auth-bg: #000000; --auth-visual: #000000; --auth-field: #1c1c1e; --auth-field-hover: #242426; --auth-text: #e0e0e0; --auth-muted: #a0a0a0; --auth-faint: #757575; --auth-primary-bg: #e0e0e0; --auth-primary-text: #121212; --auth-primary-hover: #ffffff; --auth-hairline: #262628; --auth-ghost-border: #262628; --auth-ghost-hover: rgba(224, 224, 224, .06); --auth-tile: rgba(224, 224, 224, .05); --auth-glow: rgba(138, 180, 248, .14); --auth-card: #111112; --auth-card-line: rgba(224, 224, 224, .10); --auth-danger: #f28b82; }
+:root { --auth-bg: #121212; --auth-visual: #121212; --auth-field: #282828; --auth-field-hover: #2e2e2e; --auth-text: #e0e0e0; --auth-muted: #a0a0a0; --auth-faint: #757575; --auth-primary-bg: #e0e0e0; --auth-primary-text: #121212; --auth-primary-hover: #ffffff; --auth-hairline: #2c2c2c; --auth-ghost-border: #333333; --auth-ghost-hover: rgba(224, 224, 224, .06); --auth-tile: rgba(224, 224, 224, .05); --auth-glow: rgba(138, 180, 248, .14); --auth-card: #1e1e1e; --auth-card-line: rgba(224, 224, 224, .10); --auth-danger: #f28b82; }
 :root[data-theme="light"] { --auth-bg: #ffffff; --auth-visual: #f5f5f5; --auth-field: #f5f5f5; --auth-field-hover: #ebebeb; --auth-text: #171717; --auth-muted: #737373; --auth-faint: #a3a3a3; --auth-primary-bg: #171717; --auth-primary-text: #ffffff; --auth-primary-hover: #2e2e2e; --auth-hairline: #e5e5e5; --auth-ghost-border: #d4d4d4; --auth-ghost-hover: rgba(23, 23, 23, .04); --auth-tile: rgba(23, 23, 23, .045); --auth-glow: rgba(26, 115, 232, .10); --auth-card: #ffffff; --auth-card-line: #e5e5e5; --auth-danger: #d93025; }
 .signed-out.auth-screen { display: flex; place-items: initial; padding: 0; background: var(--auth-bg); color: var(--auth-text); overflow-y: auto; }
 .signed-out.auth-screen > * { animation: none; }
@@ -1496,12 +1496,12 @@ body:has(.tip:hover) .tip:focus-visible:not(:hover)::after { opacity: 0; }
    ============================================================================================== */
 :root {
   --ink: #E0E0E0; --ink2: #A0A0A0;                 /* Daylight text / muted (faint stays Shelf's brighter #8C8C8C for contrast) */
-  --line: #262628; --line2: #262628;               /* --line-soft / --line */
-  --side: #000000; --side-line: #262628; --side-hover: #141415; --side-sel: #1d1d1f;
-  --create-bg: #141415; --create-hover: #1d1d1f;
-  --surface2: #1c1c1e; --menu-bg: #1c1c1e; --menu-line: #262628; --menu-hover: #242426;
-  --dlg-bg: #161617; --set-bg: #161617; --set-rail-bg: #111112; --set-group-bg: #111112; --set-sel: #2e2e31;
-  --btn-bg: #1c1c1e; --btn-line: #262628; --btn-hover: #242426;
+  --line: #2C2C2C; --line2: #333333;               /* --line-soft / --line */
+  --side: #0F1011; --side-line: #232326; --side-hover: #191A1B; --side-sel: #232326;
+  --create-bg: #191A1B; --create-hover: #232326;
+  --surface2: #282828; --menu-bg: #282828; --menu-line: #333333; --menu-hover: #2E2E2E;
+  --dlg-bg: #232323; --set-bg: #232323; --set-rail-bg: #1E1E1E; --set-group-bg: #1E1E1E; --set-sel: #383838;
+  --btn-bg: #282828; --btn-line: #2C2C2C; --btn-hover: #2E2E2E;
   --shadow-pop: 0 1px 2px rgba(0,0,0,.32), 0 8px 24px rgba(0,0,0,.32), 0 24px 56px rgba(0,0,0,.42);
   --scrim: rgba(0, 0, 0, .5);
   --dl-ease: cubic-bezier(.23, 1, .32, 1);
@@ -1509,12 +1509,12 @@ body:has(.tip:hover) .tip:focus-visible:not(:hover)::after { opacity: 0; }
 }
 :root[data-theme="light"] {
   --ink: #191817; --ink2: #6C6A64;
-  --line: #e4e1da; --line2: #e4e1da;
-  --side: #F0EFEB; --side-line: #e4e1da; --side-hover: #E8E6E0; --side-sel: #DEDCD5;
+  --line: #EBE9E3; --line2: #E1DFD8;
+  --side: #F0EFEB; --side-line: #E1DFD8; --side-hover: #E8E6E0; --side-sel: #DEDCD5;
   --create-bg: #FFFEFA; --create-hover: #ECEBE6;
-  --surface2: #F7F6F2; --menu-bg: #FFFEFA; --menu-line: #e4e1da; --menu-hover: #ECEBE6;
+  --surface2: #F7F6F2; --menu-bg: #FFFEFA; --menu-line: #E1DFD8; --menu-hover: #ECEBE6;
   --dlg-bg: #FFFEFA; --set-bg: #F1F0EC; --set-rail-bg: transparent; --set-group-bg: #FFFEFA; --set-sel: #E0DED8;
-  --btn-bg: #F7F6F2; --btn-line: #e4e1da; --btn-hover: #ECEBE6;
+  --btn-bg: #F7F6F2; --btn-line: #EBE9E3; --btn-hover: #ECEBE6;
   --shadow-pop: 0 1px 2px rgba(42,38,29,.06), 0 8px 24px rgba(42,38,29,.1), 0 24px 56px rgba(42,38,29,.14);
   --scrim: rgba(30, 27, 22, .34);
 }
