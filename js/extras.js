@@ -203,7 +203,7 @@ X.ruleDialog = (pre = {}, existing) => {
       <div class="field-row"><div class="field"><label for="ru-from">From contains</label><input class="inp" id="ru-from" value="${esc(r.match.from || '')}" placeholder="name@example.com or @example.com"></div><div class="field"><label for="ru-subj">Subject contains</label><input class="inp" id="ru-subj" value="${esc(r.match.subject || '')}" placeholder="Invoice"></div></div>
       <div class="field"><span class="lab">Then</span>
         ${[['archive', 'Skip the Inbox (archive)'], ['read', 'Mark as read'], ['star', 'Star it'], ['spam', 'Send to Spam']].map(([k, l]) => `<button class="check-line" data-act="${k}"><span class="chk ${acts[k] ? 'on' : ''}">${acts[k] ? ic('check', 'xs') : ''}</span><span>${l}</span></button>`).join('')}
-        <button class="check-line" data-labelpick><span class="chk ${acts.label ? 'on' : ''}">${acts.label ? ic('check', 'xs') : ''}</span><span>Apply label <b data-lname>${esc(acts.label || 'Choose…')}</b></span></button>
+        <button class="check-line" data-labelpick><span class="chk ${acts.label ? 'on' : ''}">${acts.label ? ic('check', 'xs') : ''}</span><span>Put it in a folder: <b data-lname>${esc(acts.label || 'Choose…')}</b></span></button>
       </div>`,
     foot: `${existing ? '<button class="btn danger" data-del style="margin-right:auto">Delete</button>' : ''}<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>${existing ? 'Save' : 'Create rule'}</button>`,
     onMount: (dl, close) => {
@@ -211,7 +211,7 @@ X.ruleDialog = (pre = {}, existing) => {
       dl.querySelectorAll('#ru-from, #ru-subj').forEach((i) => i.addEventListener('input', check)); setTimeout(check, 0);
       dl.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => { const k = b.dataset.act; acts[k] = !acts[k]; const c = b.querySelector('.chk'); c.classList.toggle('on', acts[k]); c.innerHTML = acts[k] ? ic('check', 'xs') : ''; check(); });
       const lp = dl.querySelector('[data-labelpick]');
-      lp.onclick = () => openMenu(lp, [{ label: 'No label', check: !acts.label, run: () => { delete acts.label; sync(); } }, { sep: 1 }, ...labelNames.map((n) => ({ label: n, icon: 'label', check: acts.label === n, run: () => { acts.label = n; sync(); } }))], { filter: labelNames.length > 6 ? 'Find a label…' : false, left: true });
+      lp.onclick = () => openMenu(lp, [{ label: 'No folder', check: !acts.label, run: () => { delete acts.label; sync(); } }, { sep: 1 }, ...labelNames.map((n) => ({ label: n.split('/').join(' / '), icon: 'folder', check: acts.label === n, run: () => { acts.label = n; sync(); } }))], { filter: labelNames.length > 6 ? 'Find a folder…' : false, left: true });
       const sync = () => { const c = lp.querySelector('.chk'); c.classList.toggle('on', !!acts.label); c.innerHTML = acts.label ? ic('check', 'xs') : ''; lp.querySelector('[data-lname]').textContent = acts.label || 'Choose…'; check(); };
       const del = dl.querySelector('[data-del]'); if (del) del.onclick = async () => { try { await R.D.deleteRule(existing.id); close(); toast('Rule deleted', async () => { await R.D.saveRule(existing); R.redrawSettings && R.redrawSettings(); }); R.redrawSettings && R.redrawSettings(); } catch (e) { fail(e, 'Couldn’t delete the rule'); } };
       dl.querySelector('[data-ok]').onclick = async () => {
@@ -321,10 +321,10 @@ function detect(msgs) {
   const out = [];
   const head = msgs[msgs.length - 1]; const text = msgs.slice(-3).map(textOf).join('\n');
   const subj = head.subject || '';
-  // verification code
-  if (/\b(code|passcode|verification|verify|one[- ]time|otp|security code|sign[- ]in)\b/i.test(text) && Date.now() - new Date(head.received_at) < 3 * 864e5) {
-    const m = /(?:code|passcode|otp|pin)\D{0,40}?\b([A-Z0-9]{0,3}-?\d{4,8})\b/i.exec(text) || /\b(\d{6})\b/.exec(text);
-    if (m && !/^(19|20)\d\d$/.test(m[1])) out.push({ kind: 'code', code: m[1] });
+  // A verification code: read only from the newest message, never from one you sent, and only while it could still work
+  if (head.folder !== 'sent' && !/^(re|fwd?):/i.test(subj) && Date.now() - new Date(head.received_at) < 864e5) {
+    const code = R.findCode(subj, textOf(head).slice(subj.length));
+    if (code) out.push({ kind: 'code', code });
   }
   // package tracking
   const parcel = tracking(msgs, text);

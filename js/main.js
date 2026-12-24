@@ -89,13 +89,13 @@ function renderToolbar(title, actions = '', opts = {}) {
   const qi = $('#tb-q'); if (!qi) return;
   const qx = tb.querySelector('[data-search-x]'), kb = tb.querySelector('.tb-search kbd');
   let t = 0;
-  const tq = $('#tb-q'); if (tq && !opts.ph) { tq.onfocus = () => { tq.placeholder = 'Try from: or has:attachment'; }; tq.onblur = () => { tq.placeholder = 'Search mail'; }; }
+  
   const onQ = opts.onSearch || ((v) => R.search && R.search(v));
   const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : 240); };
   // The suggestions step aside as you type, so the results can be seen filtering.
   qi.oninput = () => { setQ(qi.value); if (opts.popup && !qi.value) openPop(qi, setQ); else closePop(); };
   qi.addEventListener('search', () => { if (!qi.value) { setQ('', true); closePop(); } });
-  if (opts.popup) { qi.onfocus = () => openPop(qi, setQ); qi.onclick = () => openPop(qi, setQ); qi.onblur = () => setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }
+  if (opts.popup) { qi.onfocus = () => { if (!(R.MAIL || {}).label) qi.placeholder = 'Try from: or has:attachment'; openPop(qi, setQ); }; qi.onclick = () => openPop(qi, setQ); qi.onblur = () => { qi.placeholder = qi.getAttribute('aria-label'); setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }; }
   qi.onkeydown = (e) => {
     const its = POP ? [...POP.querySelectorAll('[data-pi]')] : [], cur = its.findIndex((x) => x.classList.contains('kb'));
     const mark = (n) => its.forEach((x, i) => x.classList.toggle('kb', i === n));
@@ -119,12 +119,14 @@ function openPop(qi, setQ) {
   const chips = [['From', 'from:'], ['To', 'to:'], ['Subject', 'subject:'], ['Has attachment', 'has:attachment'], ['Unread', 'is:unread'], ['Starred', 'is:starred'], ['Past 7 days', 'newer_than:7d'], ['Past 30 days', 'newer_than:30d']];
   const rec = recents().filter((x) => x !== has);
   const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span></button>`).join('') : '';
+  const folders = (R.MAIL || {}).label ? '' : (R.folderNames ? R.folderNames() : []).slice(0, 8).map((n) => `<button data-pi data-add="${esc(/\s/.test(n) ? `folder:"${n}"` : 'folder:' + n)}">${ic('folder', 'xs')}<span>${esc(n.split('/').join(' / '))}</span></button>`).join('');
   if (!POP) { POP = document.createElement('div'); POP.className = 'spop'; POP.setAttribute('role', 'listbox'); POP.setAttribute('aria-label', 'Search suggestions'); document.body.appendChild(POP); }
   const saved = R.savedSearches ? R.savedSearches() : [];
   POP.innerHTML = `${has ? `<button class="sp-rec" data-pi data-save="${esc(has)}">${ic('plus', 'sm')}<span>Save this search</span></button>` : ''}${saved.length ? `<div class="mh">Saved</div>${saved.map((x) => `<button class="sp-rec" data-pi data-set="${esc(x.q)}">${ic('search', 'sm')}<span>${esc(x.name)}</span></button>`).join('')}` : ''}${rec.length ? `<div class="mh">Recent</div>${rec.map((x) => `<button class="sp-rec" data-pi data-set="${esc(x)}">${ic('clock', 'sm')}<span>${esc(x)}</span></button>`).join('')}` : ''}
     <div class="mh">Filters</div><div class="sp-chips">${chips.map(([l, v]) => `<button data-pi data-add="${v}">${l}</button>`).join('')}</div>
+    ${folders ? `<div class="mh">In a folder</div><div class="sp-chips">${folders}</div>` : ''}
     ${accts ? `<div class="mh">In one account</div><div class="sp-chips">${accts}</div>` : ''}
-    <div class="sp-hint">Also <code>in:spam</code> <code>label:travel</code> <code>before:2026-12-01</code> <code>older_than:1y</code></div>`;
+    <div class="sp-hint">Also <code>in:spam</code> <code>folder:travel</code> <code>before:2026-12-01</code> <code>older_than:1y</code></div>`;
   const box = qi.closest('.tb-search').getBoundingClientRect();
   POP.style.left = box.left + 'px'; POP.style.top = box.bottom + 6 + 'px'; POP.style.width = box.width + 'px';
   POP.onmousedown = (e) => {
@@ -157,7 +159,7 @@ $('#toolbar').addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') || (document.activeElement || {}).isContentEditable; if (!typing && !e.metaKey && !e.ctrlKey && !R.layers.length && !R.menu.el && S.loaded) { if (e.key === ',') { e.preventDefault(); return R.openSettings(); } if (e.key === '?' && R.route.name !== 'mail') { e.preventDefault(); return R.shortcutsDialog(); } } if (e.key === '/' && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') && !(document.activeElement || {}).isContentEditable && !R.layers.length && $('#tb-q')) { e.preventDefault(); $('#tb-q').focus(); } });
 
-// ---------- Sidebar (Linear / Notion): two-line brand, Compose pill, mailboxes, collapsible accounts and labels, profile ----------
+// ---------- Sidebar (Linear / Notion): two-line brand, Compose pill, mailboxes, collapsible accounts and folders, profile ----------
 const RAIL_KEY = 'letter.rail', SEC_KEY = 'letter.sideClosed';
 const railOn = () => { try { return localStorage.getItem(RAIL_KEY) === '1'; } catch (e) { return false; } };
 function setRail(on) {
@@ -217,7 +219,7 @@ function renderSide() {
   const onMail = R.route.name === 'mail' && !setOpen;
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
-  const showCount = S.cfg.unreadCount !== 'hide';
+  const showCount = (R.lookOf ? R.lookOf('unreadCount') : S.cfg.unreadCount) !== 'hide';
   // One rule for counts: unread mail on Inbox and each account, and how many drafts are waiting. Zero shows nothing.
   const WHAT = { inbox: 'unread', drafts: 'saved' };
   const sideRow = (attrs, icon, label, on, extra = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
@@ -225,8 +227,10 @@ function renderSide() {
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
     return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '');
   };
-  // Accounts and labels use Daylight's calendar rows: its section header with + and collapse, then one row each.
+  // Accounts and folders use Daylight's calendar rows: its section header with + and collapse, then one row each.
   const section = (k, title, addAct, addTitle, rows) => {
+    // With no folders there is just the one "New folder" row under the heading.
+    if (k === 'labels' && !byName.length) return `<div class="side-label rail-hide"><span>${title}</span></div><div class="cal-list">${rows}</div>`;
     const open = !closed.includes(k);
     return `<div class="side-label rail-hide"><span>${title}</span><span class="side-label-actions"><button class="side-label-btn add" data-act="${addAct}" title="${addTitle}" aria-label="${addTitle}">${dlIcon('plus', 16)}</button><button class="side-label-btn" data-act="sec" data-k="${k}" title="${open ? 'Collapse section' : 'Expand section'}" aria-label="${open ? 'Collapse' : 'Expand'} ${title}" aria-expanded="${open}">${dlIcon(open ? 'chevU' : 'chevD', 16)}</button></span></div>`
       + (rail || open ? `<div class="cal-list">${rows}</div>` : '');
@@ -242,13 +246,15 @@ function renderSide() {
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
   byName.sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()));
+  const openName = onMail && M.label ? R.folderName().toLowerCase() : '';
   const labelRow = (l) => {
     const path = l.name.split('/'), depth = path.length > 1 && byName.some((x) => x.name.toLowerCase() === path.slice(0, -1).join('/').toLowerCase()) ? path.length - 1 : 0;
-    const sel = onMail && M.label === l.id, a = S.accounts.find((x) => x.id === l.account_id), c = esc(l.color || (a ? a.color : '#8a8a8a'));
-    return `<button class="cal-row" data-act="label" data-id="${l.id}" aria-pressed="${sel}" title="${esc(l.name)}" style="padding-left:${8 + depth * 16}px">${rail ? `<span class="cal-check row-prov" style="color:${c}">${ic('label', 'sm')}</span>` : `<span class="cal-check" style="background:${c};border-color:${c}"></span>`}<span class="cal-name">${esc(depth ? path[path.length - 1] : l.name)}</span>${sel ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}</button>`;
+    const sel = openName === l.name.toLowerCase(), n = S.counts['f:' + l.name.toLowerCase()] || 0, leaf = depth ? path[path.length - 1] : path.join(' / ');
+    const tint = l.color ? ` style="color:${esc(l.color)}"` : '';
+    return `<div class="cal-row folder${sel ? ' active' : ''}"${rail ? '' : ` style="padding-left:${8 + Math.min(depth, 3) * 16}px"`}><button class="folder-hit" data-act="label" data-id="${l.id}" aria-current="${sel}" title="${esc(l.name)}${n ? ` · ${n} unread` : ''}"><span class="cal-check row-prov"${tint}>${ic('folder', 'sm')}${n && showCount ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}</span><span class="cal-name">${esc(leaf)}</span></button>${n && showCount ? `<span class="row-end side-num rail-hide" aria-label="${n} unread">${num(n)}</span>` : ''}<button class="cal-menu-btn icon-btn" data-x="folder-menu" data-n="${esc(l.name)}" aria-haspopup="menu" aria-label="Options for ${esc(l.name)}">${dlIcon('dotsV', 15)}</button></div>`;
   };
   const labels = (labelsAll ? byName : byName.slice(0, 6)).map(labelRow).join('')
-    + (!byName.length ? `<button class="cal-row" data-act="add-label"><span class="cal-check row-prov">${dlIcon('plus', 16)}</span><span class="cal-name off">New label</span></button>` : '')
+    + (!byName.length ? `<button class="cal-row" data-act="add-label"><span class="cal-check row-prov">${dlIcon('plus', 16)}</span><span class="cal-name off">New folder</span></button>` : '')
     + (byName.length > 6 ? `<button class="cal-row" data-act="labels-more"><span class="cal-check row-prov">${dlIcon(labelsAll ? 'chevU' : 'chevD', 16)}</span><span class="cal-name off">${labelsAll ? 'Show fewer' : `Show ${byName.length - 6} more`}</span></button>` : '');
   const mark = '<span class="logo-tile"><img class="daylight-mark daylight-mark-light" src="assets/letter-light.svg" alt="" width="38" height="38"><img class="daylight-mark daylight-mark-dark" src="assets/letter-dark.svg" alt="" width="38" height="38"></span>';
   const create = rail
@@ -272,7 +278,7 @@ function renderSide() {
     <nav class="side-scroll" aria-label="Mailboxes">
       <div class="side-nav">${FOLDERS.map(nav).join('')}${sideRow('data-go="contacts"', 'contact', 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
       ${section('accounts', 'Accounts', 'add-account', 'Add account', S.accounts.map(acctRow).join(''))}
-      ${section('labels', 'Labels', 'add-label', 'Add label', labels)}
+      ${rail && !byName.length ? '' : section('labels', 'Folders', 'add-label', 'New folder', labels)}
     </nav>
     <div class="side-bottom">
       ${rail ? `<button class="side-row sidebar-expand" data-act="rail" data-v="0" title="Expand sidebar" aria-label="Expand sidebar">${dlIcon('expand', 18)}<span class="rail-hide">Expand sidebar</span></button>` : ''}
@@ -295,24 +301,6 @@ function renderSide() {
     if (sw) { am._anchor = sw; sw.setAttribute('aria-expanded', 'true'); }
   }
   R.updateTitle();
-}
-// A label made from the sidebar is created in the chosen account, or in each of them.
-function newLabelDialog() {
-  const M = R.MAIL || {};
-  openDialog({ title: 'Add label',
-    body: `<div class="field"><label for="al-n">Name</label><input class="inp" id="al-n" data-require maxlength="100" autocomplete="off"></div><div class="field"><span class="lab">Create in</span>${S.accounts.map((a) => `<label class="check-line"><input type="checkbox" data-a="${a.id}" ${!M.account || M.account === a.id ? 'checked' : ''}><span>${esc(a.email)}<small>${a.provider === 'gmail' ? 'Gmail label' : 'Outlook category'}</small></span></label>`).join('')}</div>`,
-    foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Add label</button>',
-    onMount: (dl, close) => {
-      const inp = dl.querySelector('#al-n'), ok = dl.querySelector('[data-ok]'); setTimeout(() => inp.focus(), 30);
-      const run = async () => {
-        const nm = inp.value.trim(), ids = [...dl.querySelectorAll('[data-a]:checked')].map((x) => x.dataset.a);
-        if (!nm || !ids.length) return inp.focus();
-        ok.disabled = true;
-        try { for (const id of ids) if (!S.labels.some((l) => l.account_id === id && l.name === nm)) S.labels.push(await R.mailApi('create_label', { account_id: id, name: nm })); close(); renderSide(); toast(`Added “${nm}”`); }
-        catch (e) { ok.disabled = false; R.fail(e, 'Couldn’t add that label'); }
-      };
-      ok.onclick = run; inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } };
-    } });
 }
 R.renderSide = renderSide;
 // The three apps' marks, drawn in the text colour of the theme (#111 on light, white on dark).
@@ -338,7 +326,7 @@ const ACT = {
   settings: (b) => { closeDrawer(); R.openSettings(b && b.dataset.sec); },
   account: (b) => { closeDrawer(); R.showMail({ folder: R.route.name === 'mail' && !(R.MAIL || {}).label && !(R.MAIL || {}).q ? (R.MAIL || {}).folder || 'inbox' : 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
   folder: (b) => { closeDrawer(); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },
-  'add-label': () => { closeDrawer(); if (S.accounts.length) newLabelDialog(); else R.addAccountDialog(); },
+  'add-label': () => { closeDrawer(); if (S.accounts.length) R.newFolder(); else R.addAccountDialog(); },
   label: (b) => { closeDrawer(); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: (R.MAIL || {}).account || null, label: b.dataset.id, q: '' }); },
   'add-account': () => { closeDrawer(); R.addAccountDialog(); },
   compose: () => { closeDrawer(); R.compose(); },
@@ -419,7 +407,7 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       <p class="oc-redirect">Requesting app: ${esc(host)}</p>
       <div class="oc-account">${R.meAv('s40')}<span><small>Signed in as</small><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></span></div>
       <p class="oc-allow">This will allow ${esc(name)} to</p>
-      <div class="oc-perms">${sw('read', 'Read', 'Open conversations in every connected account and see a triage summary.')}${sw('search', 'Search', 'Search all of your mail by sender, subject and words.')}${sw('triage', 'Triage', 'Archive, mark read, label, snooze and move to or from spam.')}${sw('draft', 'Draft', 'Write drafts for you to review.')}${sw('organize', 'Organize', 'Rules, blocking senders, unsubscribing and adding events to your Daylight calendar.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
+      <div class="oc-perms">${sw('read', 'Read', 'Open conversations in every connected account and see a triage summary.')}${sw('search', 'Search', 'Search all of your mail by sender, subject and words.')}${sw('triage', 'Triage', 'Archive, mark read, move to folders, snooze and move to or from spam.')}${sw('draft', 'Draft', 'Write drafts for you to review.')}${sw('organize', 'Organize', 'Rules, blocking senders, unsubscribing and adding events to your Daylight calendar.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
       <p class="oc-summary" id="oc-sum"></p><div class="err" id="oc-err" role="alert"></div>
       <p class="oc-never">${ic('lock', 'sm')}<span>This does not let ${esc(name)} send mail, edit your signature or change settings. Those stay off unless you turn them on in Settings → AI access.</span></p>
       <p class="oc-foot">You can disconnect ${esc(name)} from your Letter account at any time in Settings → AI access.</p>`,

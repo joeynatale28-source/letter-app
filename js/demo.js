@@ -65,7 +65,7 @@ const OLDER = [
   msg('a1', 'o2', 140 * D, ['Northwind Air', 'trips@northwind.example'], 'Your trip to Denver is confirmed', 'Confirmation NW2P9A · Sat, Aug 2 · Newark (EWR) to Denver (DEN)', { read: true, folder: 'archive', labels: ['Label_3'] }),
   msg('a3', 'o3', 210 * D, ['Sam Ortiz', 'sam.ortiz@mail.example'], 'Invoice question', 'Quick one: which invoice number should I put on the reimbursement form?', { read: true, folder: 'archive' }),
 ];
-if (EMPTY_STATE) rows.length = 0;
+if (EMPTY_STATE) { rows.length = 0; labels.length = 0; }
 // Sender checks: everything passes except the two scams. Sample logos are plain shapes, not the companies' marks.
 [...rows, ...OLDER].forEach((m) => { m.auth = { dmarc: m.risk ? 'fail' : 'pass', spf: 'pass', dkim: 'pass', domain: (m.from_email.split('@')[1] || '') }; });
 const BODIES = Object.fromEntries([...rows, ...OLDER].map((m) => [m.id, { html: m.body || P(m.snippet), text: '', attachments: m.attachments }]));
@@ -95,9 +95,9 @@ R.D = Object.assign(R.D || {}, {
   async drafts() { return rows.filter((m) => m.folder === 'drafts').length; },
   async list(v) {
     await new Promise((r) => setTimeout(r, 300));
-    const pq = v.q ? R.parseQuery(v.q) : null; const lab = v.label && labels.find((l) => l.id === v.label);
+    const pq = v.q ? R.parseQuery(v.q) : null; const lab = v.label && labels.find((l) => l.id === v.label), pids = lab ? labels.filter((l) => l.name.toLowerCase() === lab.name.toLowerCase()).map((l) => l.provider_id) : [];
     const f = pq ? R.searchFolder(pq) : v.folder;
-    return rows.filter((m) => (!m.older || (pq && R.MAIL.remote && R.MAIL.remote.q === v.q)) && (!v.account || m.account_id === v.account) && (!lab || m.labels.includes(lab.provider_id)) && (!pq || R.matchesQuery(m, pq, true))
+    return rows.filter((m) => (!m.older || (pq && R.MAIL.remote && R.MAIL.remote.q === v.q)) && (!v.account || m.account_id === v.account) && (!lab || m.labels.some((x) => pids.includes(x))) && (!pq || R.matchesQuery(m, pq, true))
       && (f === 'inbox' ? visibleInbox(m) : f === 'starred' ? m.is_starred && m.folder !== 'trash' : f === 'snoozed' ? m.snoozed_until > nowIso() : f === 'all' ? m.folder !== 'trash' && m.folder !== 'spam' : f === 'any' ? true : m.folder === f))
       .sort((x, y) => (x.received_at < y.received_at ? 1 : -1)).map((m) => ({ ...m }));
   },
@@ -117,7 +117,7 @@ const senders = [{ id: uid(), address: 'deals@spammy.example', kind: 'block', na
 const rules = [{ id: uid(), name: 'Receipts', match: { from: '@northstudio.example', subject: 'invoice' }, actions: { label: 'Receipts', read: true }, enabled: true, created_by: 'user', hits: 4, created_at: ago(5 * D) }];
 const dismissals = [];
 const iso = (days) => { const d = new Date(now + days * D); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const parcel = rows.find((m) => m.thread_key === 't22');
+const parcel = rows.find((m) => m.thread_key === 't22') || { id: '' };
 const demoOrders = [{ shipped_at: ago(30 * H), ship_to: 'Arlington, VA 22201', id: 'o1', order_no: '1040', tracking: '1Z999AA10123456784', carrier: 'ups', track_url: 'https://www.ups.com/track?tracknum=1Z999AA10123456784', status: 'out', delayed: false, eta: iso(0), eta_note: 'by 8pm',
   product: 'United Stream Hoodie (Warmer Fleece)', items: 1, image_url: '', merchant: 'Parcel Post', merchant_email: 'track@parcelpost.example', platform: 'Shopify', message_ids: [parcel.id], source_id: parcel.id, last_at: ago(4 * H) }];
 const contacts = [];

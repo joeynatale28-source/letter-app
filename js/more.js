@@ -1,4 +1,4 @@
-/* Letter — the extras: printing, export, labels, templates, saved searches, new-mail notices, the away reply,
+/* Letter — the extras: printing, export, folders, templates, saved searches, new-mail notices, the away reply,
    and the AI buttons. Anything with a data-x attribute is handled here. */
 (() => {
 'use strict';
@@ -8,7 +8,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const acct = (id) => S.accounts.find((a) => a.id === id) || null;
 const day = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const toggle = (x, on, label, data = '') => `<button class="tog ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-x="${x}" ${data}></button>`;
-const redraw = () => { if (R.redrawSettings) R.redrawSettings(); };
+const redraw = () => { if (R.redrawSettings) R.redrawSettings(); if (R.MAIL && R.MAIL.label && R.route.name === 'mail' && R.paintMail) R.paintMail(); };
 const save = (k, v) => R.setPref(k, v).catch((e) => fail(e, 'Couldn’t save that'));
 function download(name, parts, type) {
   const url = URL.createObjectURL(new Blob(parts, { type })), a = document.createElement('a');
@@ -105,30 +105,66 @@ function aboutExtra() {
   return `<div class="set-group"><div class="set-group-title">Storage</div>${STORE ? `<div class="set-row"><div class="k"><b>${esc(R.fmtSize(total))}</b><span>${count} messages kept by Letter. Attachments stay with your provider.</span></div></div>${STORE.map((r) => `<div class="set-row"><div class="k"><b>${esc((acct(r.account_id) || {}).email || 'Account')}</b><span>${Number(r.messages)} messages</span></div><span>${esc(R.fmtSize(Number(r.bytes)))}</span></div>`).join('')}` : `<div class="set-row"><div class="k"><span>${STORE === false ? 'Couldn’t measure storage just now.' : 'Measuring…'}</span></div></div>`}</div>
     <div class="set-group"><div class="set-group-title">Export</div>
       <div class="set-row"><div class="k"><b>Your mail</b><span>One .mbox file, which Apple Mail, Thunderbird and others can open. It holds the mail Letter has, not your whole provider mailbox.</span></div><select class="inp inline" id="ex-acct" aria-label="Which account"><option value="">All accounts</option>${S.accounts.map((a) => `<option value="${a.id}">${esc(a.email)}</option>`).join('')}</select><button class="btn sm outline" data-x="export-mail">${ic('download', 'sm')}Download</button></div>
-      <div class="set-row"><div class="k"><b>Settings, labels, rules and signatures</b><span>A .json file, with your templates and saved searches.</span></div><button class="btn sm outline" data-x="export-settings">${ic('download', 'sm')}Download</button></div></div>`;
+      <div class="set-row"><div class="k"><b>Settings, folders, rules and signatures</b><span>A .json file, with your templates and saved searches.</span></div><button class="btn sm outline" data-x="export-settings">${ic('download', 'sm')}Download</button></div></div>`;
 }
 
-// ---------- Labels: rename, color, nest ("Parent/Child"), delete ----------
-const COLORS = [['#e5534b', 'Red'], ['#e0823d', 'Orange'], ['#d9a93a', 'Yellow'], ['#3fa35b', 'Green'], ['#2f9e9a', 'Teal'], ['#4c8dff', 'Blue'], ['#8b6ce0', 'Purple'], ['#d6649a', 'Pink'], ['#8a8a8a', 'Grey']];
+// ---------- Folders: new, rename, color, nest ("Parent/Child"), delete ----------
+// Underneath, a folder is a Gmail label or an Outlook category (mail_labels). The names in the code still say label.
+const COLORS = [['', 'No color'], ['#e5534b', 'Red'], ['#e0823d', 'Orange'], ['#d9a93a', 'Yellow'], ['#3fa35b', 'Green'], ['#2f9e9a', 'Teal'], ['#4c8dff', 'Blue'], ['#8b6ce0', 'Purple'], ['#d6649a', 'Pink'], ['#8a8a8a', 'Grey']];
 const lkey = (n) => String(n || '').toLowerCase();
-R.tintLabels = () => { const c = S.cfg.labelColors || {}; (S.labels || []).forEach((l) => { if (c[lkey(l.name)]) l.color = c[lkey(l.name)]; }); };
-const userNames = () => [...new Map(S.labels.filter((l) => l.kind === 'user').map((l) => [lkey(l.name), l.name])).values()].sort((a, b) => a.localeCompare(b));
+R.tintLabels = () => { const c = S.cfg.labelColors || {}; (S.labels || []).forEach((l) => { const k = lkey(l.name); if (k in c) l.color = c[k] || null; }); };
+const userNames = () => R.folderNames();
+const openFolder = (n) => { const l = S.labels.find((y) => y.kind === 'user' && lkey(y.name) === lkey(n)); if (l) R.showMail({ folder: 'all', account: null, label: l.id, q: '' }); };
 R.labelsSec = () => {
   R.tintLabels();
   const names = userNames();
-  return `<h2>Labels</h2><p class="lede">Gmail labels and Outlook categories. The same name in several accounts is one label here. Put one inside another to nest it.</p>
-    <div class="set-group"><div class="list-ed">${names.length ? names.map((n) => {
-      const ls = S.labels.filter((l) => l.kind === 'user' && lkey(l.name) === lkey(n));
+  return `<h2>Folders</h2><p class="lede">One set of folders for every account, kept in step with Gmail and Outlook.</p>
+    <div class="set-group">${names.length ? `<div class="list-ed">${names.map((n) => {
+      const ls = S.labels.filter((l) => l.kind === 'user' && lkey(l.name) === lkey(n)), c = S.counts['f:' + lkey(n)] || 0;
       const parts = n.split('/'), nested = parts.length > 1 && names.some((x) => lkey(x) === lkey(parts.slice(0, -1).join('/')));
-      return `<div class="li" style="padding-left:${nested ? (parts.length - 1) * 22 + 12 : 12}px"><button class="tag-ic lab-color" data-x="label-color" data-n="${esc(n)}" aria-label="Color of ${esc(n)}" title="Change color" style="color:${ls[0].color || 'var(--ink3)'}">${ic('label', 'sm')}</button><div class="t"><b>${esc(nested ? parts[parts.length - 1] : n)}</b><span>${ls.map((l) => esc((acct(l.account_id) || {}).email || '')).join(' · ')}</span></div>
-        <button class="btn sm ghost" data-x="label-show" data-id="${ls[0].id}">Show mail</button><button class="btn sm ghost" data-x="label-rename" data-n="${esc(n)}">Rename</button><button class="btn sm ghost" data-x="label-delete" data-n="${esc(n)}">Delete</button></div>`;
-    }).join('') : '<div class="empty">No labels yet.</div>'}</div><div class="add-line"><button class="btn sm primary" data-x="label-new">${ic('plus', 'sm')}New label</button></div></div>`;
+      return `<div class="li"${nested ? ` style="padding-left:${(parts.length - 1) * 22}px"` : ''}><button class="tag-ic lab-color" data-x="label-color" data-n="${esc(n)}" aria-label="Color of ${esc(n)}" title="Change color"${ls[0].color ? ` style="color:${esc(ls[0].color)}"` : ''}>${ic('folder', 'sm')}</button><div class="t"><b>${esc(nested ? parts[parts.length - 1] : parts.join(' / '))}</b><span>${ls.map((l) => esc((acct(l.account_id) || {}).email || '')).join(' · ')}${c ? ` · ${c} unread` : ''}</span></div>
+        <button class="btn sm ghost" data-x="label-show" data-n="${esc(n)}">Open</button><button class="icon-btn" data-x="folder-menu" data-n="${esc(n)}" data-from="settings" aria-haspopup="menu" aria-label="Options for ${esc(n)}">${ic('more', 'sm')}</button></div>`;
+    }).join('')}</div><div class="add-line"><button class="btn sm primary" data-x="label-new">${ic('plus', 'sm')}New folder</button></div>` : `<div class="set-row"><div class="k"><b>No folders yet</b><span>Make one to file mail out of your Inbox.</span></div><button class="btn sm primary" data-x="label-new">${ic('plus', 'sm')}New folder</button></div>`}</div>`;
 };
 const labelFields = (name, skip) => {
   const parts = String(name || '').split('/'), leaf = parts.pop(), parent = parts.join('/');
-  return `<div class="field"><label for="lb-n">Name</label><input class="inp" id="lb-n" data-require maxlength="90" value="${esc(leaf)}" autocomplete="off"></div><div class="field"><label for="lb-p">Inside</label><select class="inp" id="lb-p"><option value="">Nothing (top level)</option>${userNames().filter((n) => !skip || (lkey(n) !== lkey(skip) && !lkey(n).startsWith(lkey(skip) + '/'))).map((n) => `<option ${n === parent ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
+  const inside = userNames().filter((n) => !skip || (lkey(n) !== lkey(skip) && !lkey(n).startsWith(lkey(skip) + '/')));
+  return `<div class="field"><label for="lb-n">Name</label><input class="inp" id="lb-n" data-require maxlength="90" value="${esc(leaf)}" autocomplete="off"></div>${inside.length ? `<div class="field"><label for="lb-p">Inside</label><select class="inp" id="lb-p"><option value="">Nothing (top level)</option>${inside.map((n) => `<option value="${esc(n)}" ${n === parent ? 'selected' : ''}>${esc(n.split('/').join(' / '))}</option>`).join('')}</select></div>` : ''}`;
 };
-const fullName = (d) => { const leaf = d.querySelector('#lb-n').value.trim().replace(/\//g, '-'), parent = d.querySelector('#lb-p').value; return leaf ? (parent ? parent + '/' : '') + leaf : ''; };
+const fullName = (d) => { const leaf = d.querySelector('#lb-n').value.trim().replace(/\//g, '-'), p = d.querySelector('#lb-p'), parent = p ? p.value : ''; return leaf ? (parent ? parent + '/' : '') + leaf : ''; };
+// Names Letter's own mailboxes already use would be two things called the same.
+const TAKEN = new Set(['inbox', 'starred', 'snoozed', 'sent', 'drafts', 'archive', 'spam', 'trash']);
+function nameProblem(name, was) {
+  if (TAKEN.has(lkey(name))) return `${name} is already a mailbox. Try another name.`;
+  if (lkey(name) !== lkey(was) && userNames().some((y) => lkey(y) === lkey(name))) return 'You already have a folder with that name.';
+  return '';
+}
+R.newFolder = (then) => form('New folder', labelFields(''), then ? 'Create and move' : 'Create', async (d) => {
+  const name = fullName(d); if (!name) return false;
+  const bad = nameProblem(name); if (bad) { toast(bad); return false; }
+  const ok = d.querySelector('[data-ok]'); ok.disabled = true;
+  let made = 0, err = null;
+  for (const a of S.accounts.filter((y) => y.status !== 'reauth')) {
+    if (S.labels.some((l) => l.account_id === a.id && l.kind === 'user' && lkey(l.name) === lkey(name))) { made++; continue; }
+    try { S.labels.push(await R.mailApi('create_label', { account_id: a.id, name })); made++; } catch (e) { err = e; }
+  }
+  ok.disabled = false;
+  if (!made) { fail(err || new Error('No account is connected'), 'Couldn’t make that folder'); return false; }
+  R.renderSide(); redraw();
+  if (then) then(name); else toast(`Folder “${name.split('/').pop()}” created`, () => openFolder(name), { undoLabel: 'Open', icon: 'folder' });
+  R.reloadAccounts().then(redraw).catch(() => {});
+});
+const renameFolder = (n) => form('Rename folder', labelFields(n, n), 'Save', (d) => { const to = fullName(d); if (!to) return false; if (to === n) return; const bad = nameProblem(to, n); if (bad) { toast(bad); return false; } renameLabel(n, to); });
+const deleteFolder = (n) => {
+  const inside = userNames().filter((x) => lkey(x).startsWith(lkey(n) + '/')).length;
+  confirmDialog({ title: `Delete “${n.split('/').pop()}”?`, ok: 'Delete folder', text: `The folder goes from Gmail and Outlook too. Its mail is kept: look in Archive or search for it.${inside ? ` The ${inside === 1 ? 'folder' : `${inside} folders`} inside it stay${inside === 1 ? 's' : ''}.` : ''}`, run: async () => {
+    const here = R.MAIL.label && lkey(R.folderName()) === lkey(n);
+    try { for (const l of S.labels.filter((y) => y.kind === 'user' && lkey(y.name) === lkey(n))) await R.mailApi('edit_label', { label_id: l.id, delete: true }); toast('Folder deleted. Its mail is kept.'); }
+    catch (err) { fail(err, 'Couldn’t delete that folder'); }
+    await R.reloadAccounts(); if (here && R.route.name === 'mail') R.showMail({ folder: 'inbox', label: null, q: '' }); else if (R.refreshList) R.refreshList(); redraw(); } });
+};
+const colorMenu = (b, n) => openMenu(b, COLORS.map(([c, l]) => ({ label: l, ...(c ? { dot: c } : { icon: 'folder' }), check: lkey((S.cfg.labelColors || {})[lkey(n)] ?? ((S.labels.find((y) => lkey(y.name) === lkey(n)) || {}).color || '')) === c, run: async () => { save('labelColors', { ...(S.cfg.labelColors || {}), [lkey(n)]: c }); R.tintLabels(); R.renderSide(); redraw(); } })), { left: true });
+const folderMenu = (b, n) => openMenu(b, [b.dataset.from !== 'settings' && !(R.MAIL.label && lkey(R.folderName()) === lkey(n)) && { label: 'Open', icon: 'folder', run: () => openFolder(n) }, { label: 'Rename…', icon: 'pen', run: () => renameFolder(n) }, { label: 'Color', icon: 'sun', run: () => setTimeout(() => colorMenu(b.isConnected ? b : document.querySelector(`[data-x="folder-menu"][data-n="${CSS.escape(n)}"]`), n), 0) }, { sep: 1 }, { label: 'Delete folder…', icon: 'trash', danger: true, run: () => deleteFolder(n) }].filter(Boolean));
 async function renameLabel(from, to) {
   const moving = S.labels.filter((l) => l.kind === 'user' && (lkey(l.name) === lkey(from) || lkey(l.name).startsWith(lkey(from) + '/')));
   const colors = { ...(S.cfg.labelColors || {}) };
@@ -141,8 +177,8 @@ async function renameLabel(from, to) {
     // Rules that file under the old name follow it.
     for (const r of await R.D.rules().catch(() => [])) if (r.actions && r.actions.label && lkey(r.actions.label) === lkey(from)) await R.D.saveRule({ id: r.id, name: r.name, match: r.match, enabled: r.enabled, actions: { ...r.actions, label: to } });
     await save('labelColors', colors);
-    toast('Label renamed');
-  } catch (e) { fail(e, 'Couldn’t rename that label'); }
+    toast('Folder renamed');
+  } catch (e) { fail(e, 'Couldn’t rename that folder'); }
   await R.reloadAccounts(); redraw();
 }
 
@@ -296,18 +332,10 @@ document.addEventListener('click', async (e) => {
     },
     'export-mail': () => exportMail($('#ex-acct').value || null),
     'export-settings': exportSettings,
-    'label-show': () => { const l = S.labels.find((y) => y.id === b.dataset.id); R.closeSettings && R.closeSettings(); R.showMail({ folder: 'all', account: null, label: l.id, q: '' }); },
-    'label-color': () => openMenu(b, COLORS.map(([c, l]) => ({ label: l, dot: c, check: ((S.cfg.labelColors || {})[lkey(n)] || (S.labels.find((y) => lkey(y.name) === lkey(n)) || {}).color || '').toLowerCase() === c, run: async () => { await save('labelColors', { ...(S.cfg.labelColors || {}), [lkey(n)]: c }); R.tintLabels(); R.renderSide(); redraw(); if (R.paintMail && R.route.name === 'mail') R.paintMail(); } })), { left: true }),
-    'label-rename': () => form('Rename label', labelFields(n, n), 'Save', (d) => { const to = fullName(d); if (!to) return false; if (to !== n) { if (lkey(to) !== lkey(n) && userNames().some((y) => lkey(y) === lkey(to))) { toast('You already have a label with that name'); return false; } renameLabel(n, to); } }),
-    'label-delete': () => confirmDialog({ title: `Delete “${n}”?`, ok: 'Delete label', text: 'The label is removed in Gmail or Outlook too. Your emails stay; they only lose the label.', run: async () => {
-      try { for (const l of S.labels.filter((y) => y.kind === 'user' && lkey(y.name) === lkey(n))) await R.mailApi('edit_label', { label_id: l.id, delete: true }); toast('Label deleted'); }
-      catch (err) { fail(err, 'Couldn’t delete that label'); }
-      await R.reloadAccounts(); redraw(); } }),
-    'label-new': () => form('New label', labelFields(''), 'Create', async (d) => {
-      const name = fullName(d); if (!name) return false;
-      try { for (const a of S.accounts.filter((y) => y.status !== 'reauth')) if (!S.labels.some((l) => l.account_id === a.id && lkey(l.name) === lkey(name))) S.labels.push(await R.mailApi('create_label', { account_id: a.id, name })); toast('Label created in your accounts'); }
-      catch (err) { fail(err, 'Couldn’t make that label'); }
-      await R.reloadAccounts(); redraw(); }),
+    'label-show': () => { R.closeSettings && R.closeSettings(); openFolder(n); },
+    'label-color': () => colorMenu(b, n),
+    'label-new': () => R.newFolder(),
+    'folder-menu': () => folderMenu(b, n),
     'vac-on': () => {
       const v = readVacation();
       if (!v.message) return toast('Write the message first');

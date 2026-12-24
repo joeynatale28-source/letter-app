@@ -196,7 +196,7 @@ async function authHeaders() { const { data } = await sb.auth.getSession(); cons
 // ---------- State ----------
 const SET_KEY = 'letter.settings.v1';
 // Device-and-account preferences. Theme applies right away; the rest saves to mail_settings so every device agrees.
-const DEF = { theme: 'system', accent: '', rows: 'two', markRead: 'open', conversation: true, images: 'show', shortcuts: true };
+const DEF = { theme: 'system', accent: '', rows: 'two', readerWidth: 'default', markRead: 'open', conversation: true, images: 'show', shortcuts: true };
 function loadLocal() { try { return { ...DEF, ...JSON.parse(localStorage.getItem(SET_KEY) || '{}') }; } catch (e) { return { ...DEF }; } }
 const S = {
   me: { id: null, email: '', name: '', avatarUrl: null }, meta: {},
@@ -246,8 +246,8 @@ function themeOf(pref) { return pref === 'system' ? (matchMedia('(prefers-color-
 function applyTheme(pref) {
   const light = themeOf(pref || S.cfg.theme) === 'light';
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
-  if (document.body) { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy'); document.body.dataset.fs = S.cfg.textSize || 'm'; }
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#FAFAF8' : '#161616';
+  if (document.body) { const v = R.lookOf || ((k) => S.cfg[k]); document.body.classList.toggle('one', v('rows') === 'one'); document.body.dataset.fs = v('textSize') || 'm'; document.body.dataset.rw = v('readerWidth') || 'default'; }
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#F6F5F1' : '#000000';
 }
 // ---------- One look for Letter, Daylight and Shelf (js/look.js): the theme and accent are the account's ----------
 // Changed here, in Daylight or in Shelf, it is the same everywhere. S.cfg keeps the copy Letter paints with.

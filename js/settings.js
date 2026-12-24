@@ -46,10 +46,10 @@ R.addAccountDialog = () => openDialog({ title: 'Add an account', cls: 'pick-dlg'
 
 // ---------- Settings ----------
 let DRAFT = null, SET = null;
-const SECTIONS = [['general', 'Profile', 'user'], ['appearance', 'Appearance', 'sun'], ['reading', 'Inbox & reading', 'inbox'], ['accounts', 'Accounts', 'mail'], ['labels', 'Labels', 'label'], ['rules', 'Rules', 'filter'], ['spam', 'Spam & senders', 'shield'], ['shortcuts', 'Shortcuts', 'keyboard'], ['writing', 'Writing & alerts', 'pen'], ['ai', 'AI access', 'sparkle'], ['about', 'About & data', 'info']];
-const KEYS = ['remoteImages', 'textSize', 'theme', 'rows', 'markRead', 'readingPane', 'shortcuts', 'categories', 'unreadCount', 'darkMail', 'undoSend', 'unsubCleanup'];
+const SECTIONS = [['general', 'Profile', 'user'], ['appearance', 'Appearance', 'sun'], ['reading', 'Inbox & reading', 'inbox'], ['accounts', 'Accounts', 'mail'], ['labels', 'Folders', 'folder'], ['rules', 'Rules', 'filter'], ['spam', 'Spam & senders', 'shield'], ['shortcuts', 'Shortcuts', 'keyboard'], ['writing', 'Writing & alerts', 'pen'], ['ai', 'AI access', 'sparkle'], ['about', 'About & data', 'info']];
+const KEYS = ['readerWidth', 'remoteImages', 'textSize', 'theme', 'rows', 'markRead', 'readingPane', 'shortcuts', 'categories', 'unreadCount', 'darkMail', 'undoSend', 'unsubCleanup'];
 // A setting never saved counts as its default, so putting something back really is "no change".
-const DEFAULTS = { remoteImages: 'safe', textSize: 'm', theme: 'system', rows: 'two', markRead: 'open', readingPane: 'right', shortcuts: true, categories: true, unreadCount: 'show', darkMail: 'original', undoSend: 5, unsubCleanup: '' };
+const DEFAULTS = { readerWidth: 'default', remoteImages: 'safe', textSize: 'm', theme: 'system', rows: 'two', markRead: 'open', readingPane: 'right', shortcuts: true, categories: true, unreadCount: 'show', darkMail: 'original', undoSend: 5, unsubCleanup: '' };
 const cfgEq = (a, b) => KEYS.every((k) => String(a[k] ?? DEFAULTS[k]) === String(b[k] ?? DEFAULTS[k]));
 const dirty = () => !!DRAFT && (!cfgEq(DRAFT.cfg, S.cfg) || DRAFT.name.trim() !== S.me.name);
 function saveBar() {
@@ -57,7 +57,7 @@ function saveBar() {
   return `<div class="set-bar pill${d ? ' dirty in' : ''}${noName ? ' bad' : ''}" ${d ? '' : 'hidden'} role="region" aria-label="Unsaved changes"><span class="sb-note">${noName ? 'Enter a display name to save' : 'Unsaved changes'}</span><button class="btn sm ghost" data-s="discard">Discard</button><button class="btn sm primary" data-s="save" ${noName ? 'disabled' : ''}>Save changes</button></div>`;
 }
 function syncBar() { if (!SET) return; const b = SET.wrap.querySelector('.set-bar'); if (b) b.outerHTML = saveBar(); }
-function discard() { DRAFT = { cfg: { ...S.cfg }, name: S.me.name }; draw(); toast('Changes discarded'); }
+function discard() { DRAFT = { cfg: { ...S.cfg }, name: S.me.name }; preview(); draw(); toast('Changes discarded'); }
 async function save() {
   if (!DRAFT) return false;
   const name = DRAFT.name.trim().slice(0, 60); if (!name) { toast('Display name can’t be empty'); return false; }
@@ -66,14 +66,18 @@ async function save() {
     if (!cfgEq(DRAFT.cfg, S.cfg)) await R.saveSettingsRow(DRAFT.cfg);
     if (name !== S.me.name && !R.demo) { const r = await sb.auth.updateUser({ data: { full_name: name } }); if (r.error) throw r.error; S.meta = (r.data && r.data.user && r.data.user.user_metadata) || { ...S.meta, full_name: name }; R.applyProfile(); }
   } catch (e) { fail(e, 'Couldn’t save settings'); syncBar(); return false; }
-  const paneChanged = ['textSize', 'readingPane', 'rows', 'categories', 'unreadCount', 'darkMail'].some((k) => DRAFT.cfg[k] !== S.cfg[k]);
+  const paneChanged = ['readerWidth', 'textSize', 'readingPane', 'rows', 'categories', 'unreadCount', 'darkMail'].some((k) => DRAFT.cfg[k] !== S.cfg[k]);
   S.cfg = { ...DRAFT.cfg }; R.saveLocal(); R.applyTheme(); applyDensity();
   DRAFT = { cfg: { ...S.cfg }, name: S.me.name };
   R.renderSide(); if (SET) draw(); if (paneChanged && R.paintMail) R.paintMail();
   toast('Settings saved'); return true;
 }
-function applyDensity() { document.body.classList.toggle('one', S.cfg.rows === 'one'); document.body.classList.remove('comfy', 'compact'); }
+const applyDensity = () => R.applyTheme();
 R.applyDensity = applyDensity;
+// Density, text size, reader width and the unread count show on the mail behind Settings as they are picked. Nothing is
+// kept until Save: Discard (or closing without saving) puts the saved look back.
+R.lookOf = (k) => { const c = DRAFT ? DRAFT.cfg : S.cfg; return c[k] ?? S.cfg[k] ?? DEFAULTS[k]; };
+function preview() { R.applyTheme(); R.renderSide(); }
 
 function acctCard(a) {
   const bad = a.status !== 'active' || R.isStale(a);
@@ -89,8 +93,9 @@ function acctCard(a) {
   </div>`;
 }
 const tc = (v) => v === 'system' ? `<div class="tc system"><div class="tc light"><div class="tc-s"><i class="a"></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i></div></div><div class="tc dark"><div class="tc-s"><i class="a"></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i></div></div></div>` : `<div class="tc ${v}"><div class="tc-s"><i class="a"></i><i></i><i></i><i></i></div><div class="tc-m"><i class="r"></i><i class="r"></i><i class="r"></i></div></div>`;
+let LOAD_N = 0;   // goes up when a section's data arrives, so search looks again
 const LOAD = {};   // section data loaded from the server: rules, senders, grants, audit
-async function need(k, fn) { if (LOAD[k] && LOAD[k].at > Date.now() - 15000) return LOAD[k].v; try { LOAD[k] = { v: await fn(), at: Date.now() }; } catch (e) { LOAD[k] = { v: null, err: errMsg(e), at: Date.now() }; } return LOAD[k].v; }
+async function need(k, fn) { if (LOAD[k] && LOAD[k].at > Date.now() - 15000) return LOAD[k].v; try { LOAD[k] = { v: await fn(), at: Date.now() }; LOAD_N++; } catch (e) { LOAD[k] = { v: null, err: errMsg(e), at: Date.now() }; } return LOAD[k].v; }
 const reload = (k) => { delete LOAD[k]; draw(); };
 const loading = (k, fn) => { if (!LOAD[k]) { need(k, fn).then(() => SET && !document.querySelector('.rt-pop') && draw(true)); return '<div class="list-ed"><div class="empty"><span class="spin sm"></span></div></div>'; } return null; };
 const p3Note = '<div class="set-group"><div class="set-row"><span class="n-ic" style="color:var(--warn)">' + ic('info', 'sm') + '</span><div class="k"><b>Waiting for the server update</b><span>This turns on once Letter’s December database update is applied in Supabase.</span></div></div></div>';
@@ -117,7 +122,7 @@ async function testAi(cid) {
     set(true, 'Letter’s side is working. “Last used” updates when the assistant gets through.');
   } catch (e) { set(false, errMsg(e) || 'Couldn’t reach Letter’s connector.'); }
 }
-const SCOPES = [['can_read', 'Read', 'Open conversations'], ['can_search', 'Search', 'Search all mail'], ['can_triage', 'Triage', 'Archive, mark read, label, snooze, spam'], ['can_draft', 'Draft', 'Write drafts for you to review'], ['can_organize', 'Organize', 'Rules, blocking, unsubscribing, adding events to your Daylight calendar']];
+const SCOPES = [['can_read', 'Read', 'Open conversations'], ['can_search', 'Search', 'Search all mail'], ['can_triage', 'Triage', 'Archive, mark read, move to folders, snooze, spam'], ['can_draft', 'Draft', 'Write drafts for you to review'], ['can_organize', 'Organize', 'Rules, blocking, unsubscribing, adding events to your Daylight calendar']];
 // Off for every connection until you switch them on here. The Allow popup never offers them.
 const SENSITIVE = [['can_signature', 'Edit signature', 'Read and rewrite your signatures'], ['can_settings', 'Edit settings', 'Theme, density and reading settings'], ['can_send', 'Send email', 'Send mail as you, without asking first']];
 const scopeOn = (g, k) => k === 'can_read' ? !!g.can_read : k === 'can_search' ? !!(g.can_search ?? g.can_read) : SENSITIVE.some(([s]) => s === k) ? g[k] === true : !!(g[k] ?? g.can_write);
@@ -150,12 +155,17 @@ function setScope(g, k, on) {
 }
 // A setting saved on its own, at once; the page's unsaved changes are left as they are.
 R.setPref = async (k, v) => { S.cfg = { ...S.cfg, [k]: v }; if (DRAFT) DRAFT.cfg[k] = v; R.saveLocal(); R.applyTheme(); await R.saveSettingsRow(S.cfg, k); };
+const cssHex = (n) => { const v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v : '#888888'; };
 const accentName = () => (JNLook.ACCENTS.find(([v]) => v === (S.cfg.accent || '')) || [])[1];
 // A colour too close to the background isn't used as it is (look.js): the swatch shows what is really on screen.
 const faint = () => !accentName() && document.documentElement.getAttribute('data-accent') === 'low';
 const accentLabel = () => accentName() || (faint() ? `${esc(S.cfg.accent)} is too faint on this theme, so ${document.documentElement.dataset.theme === 'light' ? 'black' : 'white'} is used` : 'Custom ' + esc(S.cfg.accent));
+// The activity log is written by the server, which says label for what Letter calls a folder.
+const folderWords = (t) => String(t).replace(/\bAdded label (“[^”]*”) on\b/, 'Moved to the folder $1:').replace(/\bRemoved label (“[^”]*”) on\b/, 'Taken out of the folder $1:').replace(/\blabels\b/g, 'folders').replace(/\blabel\b/g, 'folder').replace(/\bLabel\b/g, 'Folder');
 // Small pictures of what Density and the reading pane do.
 const densityPreview = (rows) => `<div class="pv-rows${rows === 'one' ? ' one' : ''}" data-preview="rows" aria-hidden="true">${[['Maya Chen', 'Homepage review, final round', 'Round four is up. We tightened the hero.'], ['Sam Ortiz', 'Notes from Thursday', 'Attached, sorted by sign-up date.']].map(([w, s, p]) => `<div><i></i><span><b>${w}</b><em>${s}</em><small>${p}</small></span></div>`).join('')}</div>`;
+// The same message at the three widths, drawn to scale against a wide reading pane.
+const widthPreview = (v) => `<div class="pv-width" data-preview="readerWidth" data-w="${v}" aria-hidden="true"><div><b></b><i></i><i></i><i></i></div></div>`;
 const panePreview = (v) => `<div class="pv-pane${v === 'off' ? ' off' : ''}" data-preview="readingPane" aria-hidden="true"><i></i><i></i><i></i></div>`;
 // The look changed (here, in Daylight or in Shelf): Settings shows it, and it never counts as an unsaved change
 R.lookChanged = () => { if (!SET) return; DRAFT.cfg.theme = S.cfg.theme; DRAFT.cfg.accent = S.cfg.accent; if (!(document.activeElement && document.activeElement.matches('[data-accent-custom]'))) R.redrawSettings(); };
@@ -167,15 +177,17 @@ const SEC = {
       <button class="btn sm outline" data-s="avatar">${S.me.avatarUrl ? 'Change photo' : 'Upload photo'}</button>${S.me.avatarUrl ? '<button class="btn sm ghost" data-s="avatar-remove">Remove</button>' : ''}</div>
       <div class="set-row"><div class="k"><b>Display name</b><span>How you appear across your apps</span></div><input class="inp inline" data-cfg="name" value="${esc(DRAFT.name)}" maxlength="60" aria-label="Display name"></div>
       <div class="set-row"><div class="k"><b>Log out</b><span>Signs you out of Letter on this device</span></div><button class="btn sm outline" data-s="signout">${ic('signout', 'sm')}Log out</button></div></div>`,
-  appearance: () => `${''}<h2>Appearance</h2><p class="lede">Theme and accent apply right away, in Letter, Daylight and Shelf.</p>
+  appearance: () => `${''}<h2>Appearance</h2><p class="lede">Theme and accent apply right away, in Letter, Daylight and Shelf. The rest previews as you pick it and is kept when you save.</p>
     <div class="theme-cards" role="radiogroup" aria-label="Theme">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="theme-card ${S.cfg.theme === v ? 'on' : ''}" data-seg="theme" data-v="${v}" role="radio" aria-checked="${S.cfg.theme === v}">${tc(v)}<span>${l}</span></button>`).join('')}</div>
     <div class="set-group"><div class="set-group-title">Accent color</div>
-      <div class="accent-sw" role="radiogroup" aria-label="Accent color">${JNLook.ACCENTS.map(([v, l, shown]) => `<button class="swatch ${(S.cfg.accent || '') === v ? 'on' : ''}" style="--sw:${shown || v};--sw-check:${JNLook.onAccent(shown || v)}" data-seg="accent" data-v="${v}" role="radio" aria-checked="${(S.cfg.accent || '') === v}" aria-label="${l}" title="${l}"></button>`).join('')}
-        <label class="swatch custom ${accentName() ? '' : 'on'}" style="--sw:${faint() ? 'var(--accent)' : esc(S.cfg.accent || '#888888')};--sw-check:${faint() ? 'var(--on-accent)' : JNLook.onAccent(S.cfg.accent || '#888888')}" title="Custom color"><input type="color" value="${esc((S.cfg.accent || '#888888').toLowerCase())}" data-accent-custom aria-label="Custom accent color"><span>${ic('plus', 'xs')}</span></label>
+      <div class="accent-sw" role="radiogroup" aria-label="Accent color">${JNLook.ACCENTS.map(([v, l]) => `<button class="swatch ${(S.cfg.accent || '') === v ? 'on' : ''}" style="--sw:${v || 'var(--accent-own)'};--sw-check:${v ? JNLook.onAccent(v) : 'var(--on-accent-own)'}" data-seg="accent" data-v="${v}" role="radio" aria-checked="${(S.cfg.accent || '') === v}" aria-label="${l}" title="${l}"></button>`).join('')}
+        <label class="swatch custom ${accentName() ? '' : 'on'}" style="--sw:${faint() ? 'var(--accent)' : esc(S.cfg.accent || '#888888')};--sw-check:${faint() ? 'var(--on-accent)' : JNLook.onAccent(S.cfg.accent || '#888888')}" title="Custom color"><input type="color" value="${esc((S.cfg.accent || cssHex('--accent-own')).toLowerCase())}" data-accent-custom aria-label="Custom accent color"><span>${ic('plus', 'xs')}</span></label>
         <span class="sw-name">${accentLabel()}</span></div></div>
     <div class="set-group"><div class="set-group-title">Display</div>
       <div class="set-row"><div class="k"><b>Density</b><span>Comfortable shows a preview line under each subject</span></div>${R.seg('rows', DRAFT.cfg.rows, [['two', 'Comfortable'], ['one', 'Compact']])}</div>
       ${densityPreview(DRAFT.cfg.rows)}
+      <div class="set-row"><div class="k"><b>Reader width</b><span>How wide a conversation’s text can get</span></div>${R.seg('readerWidth', DRAFT.cfg.readerWidth || 'default', [['narrow', 'Narrow'], ['default', 'Default'], ['wide', 'Wide']])}</div>
+      ${widthPreview(DRAFT.cfg.readerWidth || 'default')}
       <div class="set-row"><div class="k"><b>Text size</b><span>Mail lists, conversations and writing</span></div>${R.seg('textSize', DRAFT.cfg.textSize || 'm', [['s', 'Small'], ['m', 'Default'], ['l', 'Large']])}</div>
       <div class="set-row"><div class="k"><b>Unread count</b><span>The small number next to Inbox. Hide it if it’s distracting.</span></div>${R.seg('unreadCount', DRAFT.cfg.unreadCount || 'show', [['show', 'Show'], ['hide', 'Hide']])}</div>
       <div class="set-row"><div class="k"><b>Designed emails in dark mode</b><span>White card shows the sender’s own colors. Darkened flips them to match Letter.</span></div>${R.seg('darkMail', DRAFT.cfg.darkMail === 'invert' ? 'invert' : 'original', [['original', 'White card'], ['invert', 'Darkened']])}</div></div>`,
@@ -193,10 +205,9 @@ const SEC = {
   accounts: () => `<h2>Accounts</h2><p class="lede">Gmail and Outlook accounts in your unified inbox. Sign-ins stay encrypted on Letter’s server, never in this browser.</p>
     ${S.accounts.map(acctCard).join('')}
     <div class="set-group"><div class="set-row"><span class="prov-ic sm">${ic('plus', 'sm')}</span><div class="k"><b>Add an account</b><span>Gmail, Google Workspace, Outlook.com, work or school</span></div><button class="btn sm outline" data-s="add" data-p="gmail">Gmail</button><button class="btn sm outline" data-s="add" data-p="outlook">Outlook</button></div></div>`,
-  labels: () => { if (R.labelsSec) return R.labelsSec(); const uls = (S.labels || []).filter((l) => l.kind === 'user'); return `<h2>Labels</h2><p class="lede">Gmail labels and Outlook categories. Labels with the same name in different accounts show as one.</p>
-    <div class="set-group"><div class="list-ed">${uls.length ? uls.map((l) => { const a = S.accounts.find((x) => x.id === l.account_id) || {}; return `<div class="li"><span class="tag-ic" style="color:${l.color || a.color || 'var(--ink3)'}">${ic('label', 'sm')}</span><div class="t"><b>${esc(l.name)}</b><span>${esc(a.email || '')} · ${a.provider === 'outlook' ? 'Outlook category' : 'Gmail label'}</span></div><button class="btn sm ghost" data-s="label-open" data-id="${l.id}">Show mail</button></div>`; }).join('') : '<div class="empty">No labels yet. Add one from any conversation’s … menu.</div>'}</div></div>`; },
+  labels: () => R.labelsSec(),
   rules: () => { if (!R.P3) return '<h2>Rules</h2><p class="lede">Sort new mail automatically.</p>' + p3Note; const l = loading('rules', R.D.rules); const rules = LOAD.rules && LOAD.rules.v || [];
-    const desc = (r) => { const m = [r.match.from && `from ${r.match.from}`, r.match.subject && `subject has “${r.match.subject}”`, r.match.to && `to ${r.match.to}`].filter(Boolean).join(' and '); const a = [r.actions.label && `label “${r.actions.label}”`, r.actions.archive && 'skip the Inbox', r.actions.read && 'mark read', r.actions.star && 'star', r.actions.spam && 'send to Spam'].filter(Boolean).join(', '); return `If ${m}: ${a}`; };
+    const desc = (r) => { const m = [r.match.from && `from ${r.match.from}`, r.match.subject && `subject has “${r.match.subject}”`, r.match.to && `to ${r.match.to}`].filter(Boolean).join(' and '); const a = [r.actions.label && `move to the folder “${r.actions.label}”`, r.actions.archive && 'skip the Inbox', r.actions.read && 'mark read', r.actions.star && 'star', r.actions.spam && 'send to Spam'].filter(Boolean).join(', '); return `If ${m}: ${a}`; };
     return `<h2>Rules</h2><p class="lede">Sort new mail as it arrives, in every account. Unsubscribing and Muse can add rules too; each says where it came from.</p>
     <div class="set-group">${l || `<div class="list-ed">${rules.length ? rules.map((r) => `<div class="li"><span class="tag-ic">${r.created_by === 'muse' ? R.aiMark('Muse') : ic(r.created_by === 'unsubscribe' ? 'mailX' : 'filter', 'sm')}</span><div class="t"><b>${esc(desc(r))}</b><span>${r.created_by === 'unsubscribe' ? 'From unsubscribing' : r.created_by === 'muse' ? 'Made by Muse' : 'Made by you'} · used ${r.hits || 0} time${r.hits === 1 ? '' : 's'}</span></div>${R.tog('rule:' + r.id, r.enabled !== false, `aria-label="Rule on: ${esc(desc(r))}"`)}<button class="btn sm ghost" data-s="rule-edit" data-id="${r.id}">Edit</button></div>`).join('') : '<div class="empty">No rules yet.</div>'}</div>`}
       <div class="add-line"><button class="btn sm primary" data-s="rule-new">${ic('plus', 'sm')}New rule</button></div></div>`; },
@@ -229,7 +240,7 @@ const SEC = {
     return head + conn + `<div class="set-group"><div class="set-group-title">Connected assistants</div>${l || (gs.length ? gs.map((g) => { const ai = R.aiFor(g.client_name); return `<div class="set-row" style="flex-wrap:wrap">${R.aiTile(ai, true)}<div class="k"><b>${esc(ai ? ai.name : g.client_name || 'Assistant')}</b><span>Connected ${R.fmtDate(g.granted_at)}${g.last_used_at ? ` · last used ${R.fmtAgo(g.last_used_at)}` : ' · not used yet'}${g.expires_at ? ` · ${esc(expiryText(g).replace(/^E/, 'e'))}` : ''}</span>${g.last_error ? `<span class="bad-txt">Last error${g.last_error_at ? ' ' + R.fmtAgo(g.last_error_at) : ''}: ${esc(g.last_error)}</span>` : ''}${SET.test && SET.test[g.client_id] ? `<span class="ai-test ${SET.test[g.client_id].ok ? 'ok' : 'bad-txt'}" role="status">${esc(SET.test[g.client_id].text)}</span>` : ''}</div>
         <div class="ai-acts"><button class="btn sm outline" data-s="ai-test" data-id="${esc(g.client_id)}">Test connection</button><button class="btn sm outline" data-s="ai-reconnect" data-id="${esc(g.client_id)}">Reconnect</button><button class="btn sm danger" data-s="revoke" data-id="${esc(g.client_id)}">Revoke</button></div>
         ${limitsHtml(g)}${scopesHtml(g)}</div>`; }).join('') : '<div class="list-ed"><div class="empty">No assistant has access to your mail.</div></div>')}${offers.map((o) => `<div class="set-row">${R.aiTile(R.aiFor(o.name), true)}<div class="k"><b>${esc(o.name)}</b><span>Connected to your account, with no access to your mail</span></div><button class="btn sm outline" data-s="give" data-id="${esc(o.id)}" data-name="${esc(o.name)}">Give access</button></div>`).join('')}</div>
-      <div class="set-group audit"><div class="set-group-title">Activity</div>${l2 || `<div class="list-ed">${au.length ? au.slice(0, SET.auditN || 40).map((x) => `<div class="li"><span class="tag-ic">${ic(/^send_/.test(x.tool) ? 'send' : /settings/.test(x.tool) ? 'sliders' : /draft|signature/.test(x.tool) ? 'pen' : /rule|block/.test(x.tool) ? 'filter' : /daylight/.test(x.tool) ? 'calPlus' : 'zap', 'sm')}</span><div class="t"><b class="${x.undone_at ? 'undone' : ''}">${esc(x.result || x.tool)}</b><span title="${esc(new Date(x.created_at).toLocaleString())}">${esc(x.client_name || 'Assistant')} · ${esc(x.target || '')}${x.meta && (x.meta.account || x.meta.accounts) ? ` · ${esc(x.meta.account || x.meta.accounts.join(', '))}` : ''} · ${esc(new Date(x.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}${x.undone_at ? ' · undone' : ''}</span></div>${x.undo && !x.undone_at ? `<button class="btn sm ghost" data-s="undo-mcp" data-id="${x.id}">${ic('undo', 'sm')}Undo</button>` : ''}</div>`).join('') : '<div class="empty">Nothing yet. Everything an assistant reads or changes shows here.</div>'}${au.length > (SET.auditN || 40) ? '<div class="empty"><button class="btn sm ghost" data-s="audit-more">Show older activity</button></div>' : ''}</div>`}</div>`;
+      <div class="set-group audit"><div class="set-group-title">Activity</div>${l2 || `<div class="list-ed">${au.length ? au.slice(0, SET.auditN || 40).map((x) => `<div class="li"><span class="tag-ic">${ic(/^send_/.test(x.tool) ? 'send' : /settings/.test(x.tool) ? 'sliders' : /draft|signature/.test(x.tool) ? 'pen' : /rule|block/.test(x.tool) ? 'filter' : /daylight/.test(x.tool) ? 'calPlus' : 'zap', 'sm')}</span><div class="t"><b class="${x.undone_at ? 'undone' : ''}">${esc(folderWords(x.result || x.tool))}</b><span title="${esc(new Date(x.created_at).toLocaleString())}">${esc(x.client_name || 'Assistant')} · ${esc(x.target || '')}${x.meta && (x.meta.account || x.meta.accounts) ? ` · ${esc(x.meta.account || x.meta.accounts.join(', '))}` : ''} · ${esc(new Date(x.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}${x.undone_at ? ' · undone' : ''}</span></div>${x.undo && !x.undone_at ? `<button class="btn sm ghost" data-s="undo-mcp" data-id="${x.id}">${ic('undo', 'sm')}Undo</button>` : ''}</div>`).join('') : '<div class="empty">Nothing yet. Everything an assistant reads or changes shows here.</div>'}${au.length > (SET.auditN || 40) ? '<div class="empty"><button class="btn sm ghost" data-s="audit-more">Show older activity</button></div>' : ''}</div>`}</div>`;
   },
   about: () => `<h2>About & data</h2><p class="lede">What Letter keeps and where.</p>
     <div class="set-group">
@@ -245,7 +256,9 @@ function draw(keepTyping) {
   const rail = wrap.querySelector('.settings-rail');
   if (!rail.querySelector('.sr-find')) {
     rail.innerHTML = `<div class="sr-title">Settings</div><input class="sr-find" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><div class="sr-list"></div>`;
-    rail.querySelector('.sr-find').oninput = () => drawRail();
+    const find = rail.querySelector('.sr-find');
+    find.oninput = () => { drawRail(); findRows(true); };
+    find.onkeydown = (e) => { if (e.key === 'Escape' && find.value) { e.stopPropagation(); find.value = ''; drawRail(); findRows(); } };
   }
   drawRail();
   const pane = wrap.querySelector('.settings-pane');
@@ -262,7 +275,7 @@ function draw(keepTyping) {
     pane.querySelectorAll('.set-sec').forEach((el) => { if (keepTyping && el === typing) return; el.innerHTML = html(el.dataset.sec); wire(el); });
     syncBar();
   }
-  sizeLast(pane);
+  sizeLast(pane); findRows();
   if (SET.pinned) scrollToSection(SET.pinned);
   else if (at) { const now = pane.querySelector(`.set-sec[data-sec="${at.dataset.sec}"]`); if (now) pane.scrollTop = now.offsetTop - offset; }
 }
@@ -301,7 +314,7 @@ R.redrawSettings = () => { if (SET && !document.activeElement?.closest?.('.sig-e
 // The rail, narrowed to the sections that mention what was typed (their names, row titles and descriptions).
 const words = {};
 function sectionText(k) {
-  if (words[k] == null) { const d = document.createElement('div'); try { d.innerHTML = SEC[k]() + extra(k); } catch (e) {} words[k] = d.textContent.toLowerCase(); }
+  if (words[k] == null || words[k + '@'] !== LOAD_N) { const d = document.createElement('div'); try { d.innerHTML = SEC[k]() + extra(k); } catch (e) {} words[k] = d.textContent.toLowerCase(); words[k + '@'] = LOAD_N; }
   return words[k];
 }
 function drawRail() {
@@ -309,13 +322,25 @@ function drawRail() {
   const rail = SET.wrap.querySelector('.settings-rail'), v = rail.querySelector('.sr-find').value.trim().toLowerCase();
   const hits = SECTIONS.filter(([k, l]) => !v || l.toLowerCase().includes(v) || sectionText(k).includes(v));
   rail.querySelector('.sr-list').innerHTML = hits.map(([k, l, i]) => `<button class="nav ${k === SET.sec ? 'sel' : ''}" data-sec="${k}" title="${l}">${ic(i)}<span class="lbl">${l}</span></button>`).join('') || '<p class="sr-none">Nothing matches.</p>';
-  if (v && hits.length && !hits.some(([k]) => k === SET.sec)) goSection(hits[0][0]);
+}
+// What was typed is marked on the page too, and the page goes to the first row that has it.
+function findRows(go) {
+  if (!SET) return;
+  const v = SET.wrap.querySelector('.sr-find').value.trim().toLowerCase(), pane = SET.wrap.querySelector('.settings-pane');
+  pane.querySelectorAll('.found').forEach((el) => el.classList.remove('found'));
+  if (!v) return;
+  const secs = SECTIONS.filter(([k, l]) => l.toLowerCase().includes(v) || sectionText(k).includes(v)).sort((a, b) => b[1].toLowerCase().includes(v) - a[1].toLowerCase().includes(v)).map(([k]) => pane.querySelector(`.set-sec[data-sec="${k}"]`));
+  const rows = (sec) => [...sec.querySelectorAll('.set-row, .li, .kbd-row, .accent-sw, .theme-card, .scope')].filter((el) => (el.textContent + ' ' + (el.closest('.set-group')?.querySelector('.set-group-title')?.textContent || '')).toLowerCase().includes(v));
+  secs.forEach((sec) => rows(sec).forEach((el) => el.classList.add('found')));
+  if (!go || !secs.length) return;
+  const sec = secs[0], named = SECTIONS.find(([k]) => k === sec.dataset.sec)[1].toLowerCase().includes(v), row = named ? null : rows(sec)[0];
+  goSection(sec.dataset.sec);
+  if (row) { const at = row.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop; if (at - sec.offsetTop > pane.clientHeight * .6) { SET.pinned = null; pane.scrollTo({ top: at - 90, behavior: 'instant' }); } }
 }
 let labelT = 0;
 async function act(a, b) {
   if (a === 'save') return save();
   if (a === 'copy-mcp') { try { await navigator.clipboard.writeText(MCP_URL()); toast('Connector address copied', { icon: 'check' }); } catch (e) { toast(MCP_URL()); } return; }
-  if (a === 'label-open') { const id = b.dataset.id; SET.close(); return R.showMail({ folder: 'all', account: null, label: id, q: '' }); }
   if (a === 'rule-new') return R.X.ruleDialog({});
   if (a === 'rule-edit') return R.X.ruleDialog({}, (LOAD.rules.v || []).find((r) => r.id === b.dataset.id));
   if (a === 'unblock') { await R.X.unblock(b.dataset.a); return reload('senders'); }
@@ -370,7 +395,9 @@ function click(e) {
     if (k === 'theme' || k === 'accent') { R.pickLook({ [k]: v }); R.saveSettingsRow({ ...S.cfg }).catch(() => {}); return; }
     DRAFT.cfg[k] = k === 'undoSend' ? Number(v) : v;
     const pv = SET.wrap.querySelector(`[data-preview="${k}"]`);
-    if (pv) pv.classList.toggle(k === 'rows' ? 'one' : 'off', v === (k === 'rows' ? 'one' : 'off'));
+    if (pv && k === 'readerWidth') pv.dataset.w = v;
+    else if (pv) pv.classList.toggle(k === 'rows' ? 'one' : 'off', v === (k === 'rows' ? 'one' : 'off'));
+    if (['rows', 'textSize', 'readerWidth', 'unreadCount'].includes(k)) preview();
     return syncBar();
   }
   const b = e.target.closest('[data-s]'); if (!b) return;
@@ -388,7 +415,7 @@ R.openSettings = (sec, onClose) => {
   wrap.style.cssText = `position:relative;z-index:${100 + R.layers.length}`;
   $('#layer').appendChild(wrap);
   const entry = { el: wrap, settings: true };
-  const shut = () => { wrap.classList.add('closing'); wrap.style.pointerEvents = 'none'; setTimeout(() => wrap.remove(), 170); const i = R.layers.indexOf(entry); if (i > -1) R.layers.splice(i, 1); SET = null; DRAFT = null; R.renderSide(); onClose && onClose(); };
+  const shut = () => { wrap.classList.add('closing'); wrap.style.pointerEvents = 'none'; setTimeout(() => wrap.remove(), 170); const i = R.layers.indexOf(entry); if (i > -1) R.layers.splice(i, 1); SET = null; DRAFT = null; preview(); onClose && onClose(); };
   const close = () => {
     if (!dirty()) return shut();
     openDialog({ title: 'Discard unsaved changes?', body: '<p>You changed settings without saving them.</p>',
