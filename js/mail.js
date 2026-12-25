@@ -250,7 +250,7 @@ function newSenders() {
     if (!m.auth || m.auth.dmarc !== 'pass') continue;
     const addr = String(m.from_email || '').toLowerCase(), d = SHOP_SENDERS[addr] || (MUSE_RE.test(addr) || platformOf(addr) ? '' : addr.split('@')[1]);
     if (!d || S.domains[d]) continue;
-    const a = ASKED.get(d); if (!a || (a.n < 6 && a.next <= now)) out.add(d);
+    const a = ASKED.get(d); if (!a || (a.n < 8 && a.next <= now)) out.add(d);
   }
   return [...out].slice(0, 100);
 }
@@ -274,8 +274,8 @@ async function readDomains() {
   }
   const fresh = newSenders();
   if (fresh.length) {
-    // The server looks a new sender up within a couple of minutes: asked again after 1, 2, 4… minutes, then left to the daily check.
-    for (const d of fresh) { const n = ((ASKED.get(d) || {}).n || 0) + 1; ASKED.set(d, { n, next: Date.now() + 55_000 * 2 ** (n - 1) }); }
+    // The server looks a new sender up within a couple of minutes: asked again twice within half a minute, then after 1, 2, 4… minutes, then left to the daily check.
+    for (const d of fresh) { const n = ((ASKED.get(d) || {}).n || 0) + 1; ASKED.set(d, { n, next: Date.now() + (n < 3 ? 12_000 : 55_000 * 2 ** (n - 3)) }); if (n < 3) setTimeout(refreshDomains, 13_000); }
     changed = take(await R.D.domains(fresh)) || changed;
   }
   return changed;
@@ -285,7 +285,12 @@ function loadDomains() {
   if (!R.P4 || !S.me.id) return Promise.resolve(false);
   return domainsBusy || (domainsBusy = readDomains().catch(() => false).finally(() => { domainsBusy = null; }));
 }
-const refreshDomains = () => loadDomains().then((changed) => { if (changed && S.loaded && R.route.name === 'mail') paint(true); });
+const refreshDomains = () => loadDomains().then((changed) => { if (changed && S.loaded && R.route.name === 'mail') paint(true); senderSettled(); });
+// The open conversation was drawn before its sender had been checked: drawn again once the answer is in.
+function senderSettled() {
+  const o = MAIL.open; if (!o || !o.msgs || !o.checking || o.msgs.some(R.checkingSender)) return;
+  const box = $('#content .mx-read'); if (box) box._rd = ''; paintReader();
+}
 // A setting an assistant changed (with your permission) is applied here once. A theme it picked counts like one you
 // picked: Daylight and Shelf follow.
 function applyAiChange(prefs) {
@@ -641,10 +646,19 @@ function brandOf(email, msg, name) {
   return { logo: art.logo || '', bimi: art.logo_source === 'bimi', verified, official: !!d.official, domain: d.domain };
 }
 R.brandOf = brandOf;
+// Without a logo: up to two initials of the sender's name, else of the company or address. Never a question mark.
+const SMALL = /^(the|of|and|for|a|an|at|de|la|van|von)$/i;
+function initialsFor(name, email) {
+  const local = String(email || '').split('@')[0];
+  const from = (s) => { const w = String(s || '').replace(/\s*[(<[].*$/, '').replace(/\s+(via|at)\s+.*$/i, '').split(/[\s/|·,_-]+/).map((x) => x.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean), big = w.filter((x) => !SMALL.test(x)); return (big.length ? big : w).filter((x, i, l) => x.length > 1 || i === 0 || l.length < 3).slice(0, 2).map((x) => [...x][0]).join('').toUpperCase(); };
+  return from(/@/.test(name || '') ? '' : name) || from(companyOf(email)) || from(local.replace(/[.+]+/g, ' ')) || from(S.me.name) || 'L';
+}
+R.initialsFor = initialsFor;
+// One colour per company (its domain), or per person (their address, else their name).
+const hueKey = (name, email) => { const e = String(email || '').toLowerCase(), d = e.split('@')[1] || ''; return e ? (d && !platformOf(e) ? orgOf(d) : e) : String(name || '').toLowerCase(); };
 function personAv(name, email, cls = 's36', msg) {
-  let h = 0; for (const ch of String(email || name).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const b = brandOf(email, msg, name);
-  const letter = (String(name || email || '?').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
+  let h = 0; for (const ch of hueKey(name, email)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const b = brandOf(email, msg, name), letter = initialsFor(name, email);
   if (b && b.logo) {
     const fitted = b.domain === 'muse.ai' || !/^data:/.test(b.logo) ? { src: R.markSrc(b.logo), ready: true } : R.logoImg(b.logo);
     if (!fitted.none) return `<span class="av ${cls} pav logo${fitted.ready ? ' full' : ''}${b.domain === 'muse.ai' ? ' muse' : ''}" style="--pc:${HUES[h % HUES.length]}" data-l="${esc(letter)}"${b.bimi ? ' data-bimi="1"' : ''} aria-hidden="true"><img src="${esc(fitted.src)}" alt=""></span>`;
@@ -979,7 +993,7 @@ async function openThread(key, opts = {}) {
     for (const k of keys.slice(0, 20)) THREADS.set(accountId + '|' + k, got.filter((m) => m.thread_key === k));
     const was = (o.msgs || []).map((m) => m.id).join();
     const msgs = pending(got);
-    if (was === msgs.map((m) => m.id).join()) { o.msgs = msgs.map((m) => ({ ...m, is_read: m.is_read || o.fresh.has(m.id) })); return; }
+    if (was === msgs.map((m) => m.id).join()) { o.msgs = msgs.map((m) => ({ ...m, is_read: m.is_read || o.fresh.has(m.id) })); senderSettled(); return; }
     show(o, msgs);
     paintReader(); scrollToLatest(); markOpened(o);
   } catch (e) { fail(e, 'Couldn’t open the conversation', () => openThread(key, opts)); }
@@ -1018,6 +1032,7 @@ function paintReader() {
   if (!o.msgs) { box._rd = ''; box.innerHTML = loadingHtml(o); return; }
   const a = acctOf(o.account_id) || { color: 'var(--ink3)', email: '' };
   const msgs = o.msgs, head = msgs[msgs.length - 1] || {};
+  o.checking = msgs.some(R.checkingSender);
   const subj = head.subject || (msgs.find((x) => x.subject) || {}).subject || '(no subject)';
   const folder = viewFolder(msgs.map((x) => x.folder));
   const labels = [...new Set(msgs.flatMap((m) => m.labels || []))].map((pid) => S.labels.find((l) => l.account_id === o.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean);
@@ -1187,15 +1202,23 @@ const hasRemote = (html) => /<img[^>]+src\s*=\s*["']?\s*https?:|url\(\s*["']?htt
 function blockImages(m) {
   const mode = S.cfg.remoteImages || 'safe', from = String(m.from_email || '').toLowerCase();
   if (mode === 'always' || SHOWN.has(m.id) || (S.senders || []).some((x) => x.kind === 'allow' && x.address === from)) return false;
-  return mode === 'ask' || m.folder === 'spam' || !!m.risk || !from || R.unfamiliar(m);
+  if (mode !== 'ask' && m.folder !== 'spam' && (brandOf(from, m) || {}).verified) return false;
+  return mode === 'ask' || m.folder === 'spam' || !!m.risk || !from || R.checkingSender(m) || R.unfamiliar(m);
 }
 const SHOWN = new Set();
 R.showImages = (ids) => { ids.forEach((id) => SHOWN.add(id)); const box = $('#content .mx-read'); if (box) box._rd = ''; paintReader(); };
-R.imagesHidden = (m) => { const r = R.BRES.get(m.id); return !!r && hasRemote(r.html) && blockImages(m); };
+R.imagesHidden = (m) => { const r = R.BRES.get(m.id); return !!r && !R.checkingSender(m) && hasRemote(r.html) && blockImages(m); };
 // A person or address you have never written to, outside bulk mail.
+// A verified company is never one of them. New mail is on screen a moment before its sender has been checked: until
+// that answer is in (a minute or two), nothing is said about the sender.
+R.checkingSender = (m) => {
+  const from = String(m.from_email || '').toLowerCase(), d = from.split('@')[1] || '';
+  if (!d || R.demo || m.risk || platformOf(from) || Date.now() - Date.parse(m.received_at) > 10 * 60_000) return false;
+  return !m.auth || (m.auth.dmarc === 'pass' && !(S.domains || {})[d]);
+};
 R.unfamiliar = (m) => {
   const from = String(m.from_email || '').toLowerCase();
-  if ((brandOf(from, m) || {}).verified) return false;
+  if ((brandOf(from, m) || {}).verified || R.checkingSender(m)) return false;
   if (!S.wroteTo || m.folder === 'sent' || m.folder === 'drafts' || (m.category && m.category !== 'primary')) return false;
   return !from || (!S.wroteTo.has(from) && !S.accounts.some((a) => a.email.toLowerCase() === from) && !(S.senders || []).some((x) => x.kind === 'allow' && x.address === from));
 };

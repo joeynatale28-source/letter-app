@@ -4,7 +4,8 @@
 // the same provider-first modify() as the app, so Gmail and Outlook stay in step.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { clip } from './util.ts'
-import { classify, riskOf, isBulk, type Sensitivity } from './classify.ts'
+import { classify, riskOf, isBulk, trustOf, type SenderDomain, type Sensitivity } from './classify.ts'
+import { orgDomain } from './brands.ts'
 export { classify, riskOf }
 
 const contains = (hay: string, needle: string) => !!needle && String(hay || '').toLowerCase().includes(String(needle).toLowerCase().trim())
@@ -48,6 +49,12 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
       const { data: theirs } = await db.from('mail_messages').select('from_email,list_unsub,auth').eq('user_id', uid).in('from_email', addresses.slice(i, i + 100)).limit(1000)
       for (const x of theirs || []) if (isBulk(x as any)) bulk.add(String(x.from_email).toLowerCase())
     }
+    // What Letter knows about these senders' domains, so a verified company is not flagged.
+    const hosts = [...new Set(addresses.map((a) => a.toLowerCase().split('@')[1] || '').filter(Boolean).flatMap((d) => [d, orgDomain(d)]))], domains = new Map<string, SenderDomain>()
+    for (let i = 0; i < hosts.length; i += 100) {
+      const { data: ds } = await db.from('mail_domains').select('domain,official,dmarc,logo_source').eq('user_id', uid).in('domain', hosts.slice(i, i + 100))
+      for (const d of ds || []) domains.set(d.domain, d as SenderDomain)
+    }
     const prefs = (set?.prefs || {}) as { categoryBySender?: Record<string, string>; spamSensitivity?: Sensitivity }
     const level: Sensitivity = prefs.spamSensitivity || 'normal'
     const wroteTo = new Set<string>((sent || []).flatMap((x: any) => (x.to_addrs || []).map((a: any) => String(a.email || '').toLowerCase())))
@@ -72,7 +79,7 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
       const fromMe = own.has(String(m.from_email).toLowerCase())
       // A failed DMARC check stays flagged even for a trusted sender: the point is that it may not be them.
       const forged = (m as any).auth?.dmarc === 'fail'
-      upd.risk = !fromMe && (forged || !isIn(allowed, m.from_email)) ? riskOf(m as any, level) : null
+      upd.risk = !fromMe && m.folder !== 'drafts' && (forged || !isIn(allowed, m.from_email)) ? riskOf(m as any, level, trustOf(m as any, domains)) : null
       await db.from('mail_messages').update(upd).eq('id', m.id)
       if (fromMe) for (const a of [...(m.to_addrs || []), ...(m.cc_addrs || [])]) see(a, m.received_at)
       else see({ email: m.from_email, name: m.from_name }, m.received_at)

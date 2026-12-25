@@ -139,6 +139,10 @@ async function syncGmail(db: SupabaseClient, acct: Account, token: string, deadl
 }
 
 // ---------- Outlook ----------
+async function outlookWhole(token: string, id: string) {
+  try { return await P.graphGet(token, `/me/messages/${id}?$select=${P.GSELECT}`) }
+  catch (e) { if (e instanceof ProviderError && e.status === 404) return null; throw e }
+}
 async function syncOutlook(db: SupabaseClient, acct: Account, token: string, deadline: number) {
   const st = { ...(acct.sync_state || {}) }
   st.folders = st.folders || {}
@@ -159,8 +163,13 @@ async function syncOutlook(db: SupabaseClient, acct: Account, token: string, dea
         throw e
       }
       const items = res.value || []
-      const live = items.filter((m: any) => !m['@removed'])
       const gone = items.filter((m: any) => m['@removed']).map((m: any) => m.id)
+      // An item about a small change (read, moved, flagged) can carry only what changed. Saved as it is, it would blank
+      // the sender, subject and date, so the whole message is read instead.
+      const live = (await pool(items.filter((m: any) => !m['@removed']), 6, async (m: any) => {
+        if ('receivedDateTime' in m && 'subject' in m && ('from' in m || folder === 'drafts')) return m
+        const x = await outlookWhole(token, m.id); if (!x) gone.push(m.id); return x
+      })).filter(Boolean)
       const n = await upsertRows(db, acct, live.map((m: any) => P.graphRow(m, folder)))
       for (const m of live) for (const c of m.categories || []) cats.add(String(c).slice(0, 100))
       if (f.deltaDone) changed += n; else added += n
@@ -184,9 +193,9 @@ async function syncOutlook(db: SupabaseClient, acct: Account, token: string, dea
 const CHECK_EVERY = 30 * 60_000
 const CHECK_BATCH = 150          // messages fetched per run, so a big Inbox arrives over a few runs
 async function ourRows(db: SupabaseClient, acct: Account) {
-  const out: { provider_id: string; folder: string; received_at: string }[] = []
+  const out: { provider_id: string; folder: string; received_at: string; internet_id: string | null }[] = []
   for (let from = 0; from < 50_000; from += 1000) {
-    const { data, error } = await db.from('mail_messages').select('provider_id,folder,received_at').eq('account_id', acct.id).order('provider_id').range(from, from + 999)
+    const { data, error } = await db.from('mail_messages').select('provider_id,folder,received_at,internet_id').eq('account_id', acct.id).order('provider_id').range(from, from + 999)
     if (error) throw error
     out.push(...(data || []))
     if (!data || data.length < 1000) break
@@ -223,6 +232,11 @@ async function checkInbox(db: SupabaseClient, acct: Account, token: string, st: 
     if (gone.length) await db.from('mail_messages').delete().eq('account_id', acct.id).in('provider_id', gone)
   } else {
     added = await upsertRows(db, acct, missing.map((id) => P.graphRow(theirs.get(id), 'inbox')))
+    // Rows once saved from a partial change have no sender or subject: read again in full.
+    for (const b of ours.filter((r) => !r.internet_id && r.folder !== 'drafts').slice(0, 10)) {
+      const x = await outlookWhole(token, b.provider_id)
+      if (x) { await upsertRows(db, acct, [P.graphRow(x, b.folder)]); await db.from('mail_messages').update({ auth: null, triaged: false, order_checked: false }).eq('account_id', acct.id).eq('provider_id', b.provider_id) }
+    }
     if (stale.length) {
       const ids = await P.outlookFolderIds(token, st); st.folderIds = ids.map
       const nameOf = new Map(P.OUTLOOK_FOLDERS.map(([wk, f]) => [ids.map[wk], f]))

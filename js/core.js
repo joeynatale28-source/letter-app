@@ -220,7 +220,7 @@ class ApiError extends Error { constructor(code, message, extra) { super(message
 async function api(path, body) {
   if (R.demo) return R.demoApi(path, body);
   // Nothing waits forever: every request gives up and says so.
-  const slow = /^(send|sync|unsubscribe|search_remote|retriage|verify|triage|attachment|raw|ai|edit_label|modify|empty_trash|delete_forever|imap_connect|imap_detect|create_label)$/.test((body && body.action) || '');
+  const slow = /^(send|sync|unsubscribe|search_remote|retriage|verify|triage|attachment|raw|ai|edit_label|modify|empty_trash|delete_forever|imap_connect|imap_detect|create_label|track_order)$/.test((body && body.action) || '');
   let r;
   try { r = await fetch(FN + path, { method: 'POST', headers: { ...(await authHeaders()), 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(slow ? 90_000 : 25_000) }); }
   catch (e) {

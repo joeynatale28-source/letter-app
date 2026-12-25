@@ -18,7 +18,7 @@ Static site, no build step. Deployed on Cloudflare Pages (build command: none, o
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth client (Web application) |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Entra app registration, multitenant + personal accounts |
 | `MAIL_TOKEN_KEY` | 32 random bytes, base64 or base64url (any other random string of 32+ characters is hashed into a key). Encrypts provider tokens at rest (AES-256-GCM) |
-| `TRACK17_API_KEY` | Optional. 17TRACK API key for live delivery status. Without it order cards follow the emails alone |
+| `LASTSCANNED_API_KEY` | Optional. LastScanned API key for live delivery status (3 lookups a day on the free plan). Without it order cards follow the emails alone |
 | `LETTER_APP_ORIGINS` | Optional, comma-separated extra app origins allowed as OAuth return targets |
 
 OAuth redirect URI for both providers: `https://pqnhcxtbaadzchtfufit.supabase.co/functions/v1/mail/oauth/callback`

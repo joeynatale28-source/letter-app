@@ -74,7 +74,30 @@ const BRANDS = ['paypal', 'apple', 'amazon', 'microsoft', 'google', 'netflix', '
 const URGENT = /\b(urgent|immediately|within 24 hours|account (will be )?(suspended|locked|closed)|verify your (account|identity)|unusual (sign[- ]in|activity)|final notice|act now|confirm your (password|details)|payment (failed|declined)|wire transfer|gift ?cards?|crypto|bitcoin|you('ve| have) won|claim your (prize|reward)|inheritance|lottery|will be (deleted|terminated)|action (needed|required))\b/i
 export type Sensitivity = 'low' | 'normal' | 'high'
 
-export function riskOf(m: Msg, level: Sensitivity = 'normal') {
+// A verified company (the ones that carry the check) is never flagged by Letter itself, only by you. `known` is a company
+// Letter knows by its own domain; the others must also not borrow someone's name, so an impostor never gets this pass.
+export type Trust = 'known' | 'verified' | ''
+export type SenderDomain = { domain: string; official?: boolean; dmarc?: string | null; logo_source?: string | null }
+export function trustOf(m: Msg, domains: Map<string, SenderDomain>): Trust {
+  const d = parts(String(m.from_email || '').toLowerCase()).domain
+  if (m.auth?.dmarc !== 'pass' || !d || FREEMAIL_DOMAIN.test(d) || SHARED_SENDER.test(d)) return ''
+  const own = domains.get(d), art = own?.logo_source ? own : domains.get(orgDomain(d))
+  if (!own) return ''
+  if (own.official) return 'known'
+  return art?.logo_source && (art.logo_source === 'bimi' || own.dmarc === 'reject' || own.dmarc === 'quarantine') ? 'verified' : ''
+}
+// Services that sign mail for whoever writes through them.
+const SHARED_SENDER = /(^|\.)(icloud\.com|privaterelay\.appleid\.com|txt\.voice\.google\.com|shopifyemail\.com)$/
+
+// A verified domain that calls itself somebody else (or looks like somebody else's) is not that company.
+function borrowsName(m: Msg) {
+  const d = parts(String(m.from_email || '').toLowerCase()).domain, name = String(m.from_name || '').toLowerCase()
+  return lookalike(d) || CLAIMS.some(([n, ok]) => new RegExp(`^(the )?${n}( inc\\.?| llc)?$|\\b${n} (support|security|team|billing|accounts?|service|help)\\b`).test(name) && !ok.includes(orgDomain(d)))
+    || BRANDS.some((b) => new RegExp('\\b' + b + '\\b').test(name) && !orgDomain(d).includes(b.replace(/\s+/g, '')))
+}
+
+export function riskOf(m: Msg, level: Sensitivity = 'normal', trust: Trust = '') {
+  if (trust === 'known' || (trust === 'verified' && !borrowsName(m))) return null
   // Strong signals flag on their own. Weak ones (a different Reply-To, pressure words) need company, except on High.
   const strong: string[] = [], weak: string[] = []
   const email = String(m.from_email || '').toLowerCase()
