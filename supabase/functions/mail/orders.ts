@@ -41,7 +41,7 @@ function statusOf(subject: string, body: string): { status: Parsed['status']; de
   const delayed = /\b(delivery (is )?delayed|(package|shipment|order) (is |has been )?delayed)\b/i.test(subject + ' ' + body.slice(0, 600))
   const read = (s: string, strict: boolean): Parsed['status'] => {
     if (/\bout for delivery\b/i.test(s) && !(strict && /\b(when|once|will be)\b[^.]{0,40}out for delivery/i.test(s))) return 'out'
-    if (/\b(was|has been|is) delivered\b|^delivered\b|\bdelivered:/i.test(s)) return 'delivered'
+    if (/\b(was|has been|is) delivered\b|^delivered\b|\b(item|package) delivered\b|\bdelivered:/i.test(s)) return 'delivered'
     if (strict ? /\b(has|have) (been )?shipped\b|\bis on (its|the) way\b|\bshipped!|^order shipped\b|\bshipping confirmation\b/i.test(s)
       : /\bshipped\b|\bon (its|the) way\b|\bshipping confirmation\b|\bexpected delivery\b/i.test(s)) return 'shipped'
     if (!strict && /\b(order\b.{0,30}\bconfirm|confirmation of your order|thank you for your order|order received|we('ve| have) received your order)/i.test(s)) return 'ordered'

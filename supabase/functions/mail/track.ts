@@ -55,7 +55,7 @@ export async function checkShipments(db: SupabaseClient) {
         const err = no.get(o.tracking)
         if (!err || err.code === -18019901) out.push({ id: o.id, ref: month, next_min: err ? 1 : 20 })          // already registered counts as registered
         else if (err.code === -18019908) out.push({ id: o.id, next_min: 1440, error: 'monthly limit reached' })
-        else out.push({ id: o.id, checked: true, next_min: null, error: clip(err.message || String(err.code), 200) })   // a number no carrier knows
+        else out.push({ id: o.id, checked: true, next_min: null, error: clip(err.message || String(err.code), 200) })   // a number no carrier knows, or a carrier the plan leaves out (USPS)
       }
     }
     if (known.length) {

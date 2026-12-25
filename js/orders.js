@@ -85,7 +85,7 @@ const SEEN = new Map();   // what is on screen, for the buttons
 const dom = (e) => domain(e).split('.').slice(-2).join('.');
 function delivered(msgs, d) {
   const head = msgs[msgs.length - 1], subject = String(head.subject || '');
-  const says = (d && d.status === 'Delivered') || /\b(was|has been|is) delivered\b|^delivered\b/i.test(subject);
+  const says = (d && d.status === 'Delivered') || /\b(was|has been|is|item|package) delivered\b|^delivered\b/i.test(subject);
   if (!says) return null;
   const no = (/\border\s*(?:number|no\.?)?\s*#\s*([A-Z]{0,4}-?\d[\dA-Z-]{2,24})/i.exec(subject) || [])[1] || '';
   const known = R.ordersFor(msgs)[0] || (S.orders || []).find((o) => (d && d.number && o.tracking === d.number) || (no && o.order_no === no && dom(o.merchant_email) === dom(head.from_email)));
