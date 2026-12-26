@@ -240,9 +240,8 @@ textarea.inp { height: auto; padding: 10px 12px; line-height: 1.5; resize: verti
 .lx .tb-group { display: flex; align-items: center; gap: 6px; }
 .lx .scope { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 6px; border-radius: var(--pill); color: var(--ink2); font-size: 13px; font-weight: 550; box-shadow: inset 0 0 0 1px var(--line2); }
 .lx .scope:hover, .lx .scope[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
-.lx .scope .stack { display: inline-flex; }
-.lx .scope .stack .acc-av { width: 20px; height: 20px; font-size: 9.5px; box-shadow: 0 0 0 2px var(--bg); }
-.lx .scope .stack .acc-av + .acc-av { margin-left: -6px; }
+.lx .scope .stack { display: inline-flex; align-items: center; gap: 6px; padding-left: 6px; }
+.lx .scope .stack .plogo { width: 15px; height: 15px; flex: none; }
 .lx .acc-av { border-radius: 50%; display: inline-grid; place-items: center; font-weight: 650; background: color-mix(in srgb, var(--c) 24%, var(--panel)); color: color-mix(in srgb, var(--c) 78%, var(--ink)); }
 :root[data-theme="light"] .lx .acc-av { background: color-mix(in srgb, var(--c) 20%, #fff); color: color-mix(in srgb, var(--c) 80%, #000); }
 .lx .tb-sync.spinning .svg { animation: spin 1s linear infinite; }
@@ -1617,7 +1616,5 @@ span.plogo { display: inline-grid; place-items: center; }
 span.plogo img { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain; }
 span.plogo .dk, :root[data-theme="dark"] span.plogo .lt { display: none; }
 :root[data-theme="dark"] span.plogo .dk { display: block; }
-.lx .scope .stack .acc-av.pav { background: var(--panel); }
-.pav .plogo { width: 12px; height: 12px; }
 .pick-prov { max-height: min(64vh, 560px); overflow-y: auto; }
 .of-steps { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--ink2); }
