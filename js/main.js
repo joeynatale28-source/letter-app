@@ -49,7 +49,7 @@ function go(path, opts = {}) {
 R.go = go;
 R.renderRoute = (path, c) => { for (const r of ROUTES) { const mm = path.match(r.re); if (mm) { c.dataset.view = r.name; return r.fn(c, ...mm.slice(1)); } } };
 function route() {
-  closeMenu(); R.dropMenus();
+  closeMenu(); R.dropMenus(); if (R.dropPops) R.dropPops();
   closeDrawer();
   const p = curPath();
   let hit = null, m = null;

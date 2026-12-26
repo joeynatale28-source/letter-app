@@ -300,6 +300,7 @@ function checkNew() {
     // Read from the rows kept here, oldest first.
     const rows = R.store.all().filter((m) => m.folder === 'inbox' && !m.is_read && !m.older && m.received_at > since).slice(0, 20).reverse();
     for (const m of rows) {
+      if (R.sorting(m)) break;   // told once it has been sorted
       since = m.received_at;
       const vip = vips.has(String(m.from_email || '').toLowerCase());
       if (told.has(m.id) || !(vip || (notifyOn(m.account_id) && (!m.category || m.category === 'primary')))) continue;

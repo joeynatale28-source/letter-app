@@ -239,6 +239,9 @@ function commitInput(k, inp, quiet) {
 }
 let AC = null;
 function hideAc() { if (AC) { AC.el.remove(); AC = null; } }
+// Anything floating over the message or the page: a menu, the font, colour and emoji panels, address suggestions.
+function dropPops() { hideAc(); R.menu.close(); if (R.rich) R.rich.closePop(); }
+R.dropPops = dropPops;
 async function showAc(k, inp) {
   const v = inp.value.trim().toLowerCase(); if (v.length < 1) return hideAc();
   const list = (await people()).filter((p) => (p.email.includes(v) || (p.name || '').toLowerCase().split(/\s+/).some((w) => w.startsWith(v)) || (p.name || '').toLowerCase().startsWith(v)) && !CS.d[k].some((x) => x.email === p.email)).slice(0, 7);
@@ -356,14 +359,14 @@ async function closeSheet(silent) {
   if (empty && cs.d.id && R.P3) { clearTimeout(saveT); await cs.saving; try { await R.D.deleteDraft(cs.d.id); } catch (e) {} R.loadCounts && R.loadCounts().then(R.renderSide); }
   else if (cs.dirty) await saveNow(); else await cs.saving;
   if (CS !== cs) return true;
-  CS.el.remove(); CS.scrim.remove(); CS = null;
+  CS.el.remove(); CS.scrim.remove(); CS = null; dropPops();
   if (!empty && !silent) toast(R.P3 ? 'Saved to Drafts' : 'Draft kept on this device', R.P3 ? { undoLabel: 'Open', undo: () => R.showMail({ folder: 'drafts', account: null, label: null, q: '' }) } : {});
   if (R.MAIL && R.MAIL.folder === 'drafts') R.fetchList();
   return true;
 }
 R.closeCompose = closeSheet;
 // The list moved this draft somewhere else: close it without saving it back.
-R.dropCompose = (id) => { if (!CS || CS.d.id !== id) return; clearTimeout(saveT); CS.el.remove(); CS.scrim.remove(); CS = null; hideAc(); };
+R.dropCompose = (id) => { if (!CS || CS.d.id !== id) return; clearTimeout(saveT); CS.el.remove(); CS.scrim.remove(); CS = null; dropPops(); };
 // No "are you sure": what you wrote goes to Trash, a draft with nothing of yours in it is simply deleted, and Undo brings either back.
 function discard() { reallyDiscard(); }
 async function reallyDiscard(quiet) {
@@ -371,7 +374,7 @@ async function reallyDiscard(quiet) {
   clearTimeout(saveT);
   const cs = CS, d = cs.d, snap = { ...collect() };
   const mine = quiet !== true && !untouched();
-  cs.el.remove(); cs.scrim.remove(); CS = null; hideAc();
+  cs.el.remove(); cs.scrim.remove(); CS = null; dropPops();
   try { localStorage.removeItem(LOCAL_KEY); } catch (e) {}
   if (R.P3) {
     await cs.saving;   // a save still on its way must not bring it back afterwards
@@ -404,7 +407,7 @@ async function schedule(t) {
   const r = await saveNow();
   if (!r) { CS.d.status = 'draft'; return showErr('Letter couldn’t save the schedule. Check your connection and try again.'); }
   const id = r.id, when = R.dayTime(t);
-  CS.el.remove(); CS.scrim.remove(); CS = null;
+  CS.el.remove(); CS.scrim.remove(); CS = null; dropPops();
   R.loadCounts && R.loadCounts().then(R.renderSide);
   toast(`Scheduled for ${when}`, { icon: 'clock', undo: async () => { try { await R.D.saveDraft({ id, status: 'draft', send_at: null }); toast('Schedule cancelled. It’s in Drafts.'); } catch (e) { fail(e, 'Couldn’t cancel the schedule'); } } });
 }
@@ -438,7 +441,7 @@ async function send() {
   try { if (CS.saving) await CS.saving; row = await R.D.saveDraft(rowOf(collect(), false)); d.id = row.id; }
   catch (e) { CS.sending = false; sb.classList.remove('busy'); return showErr('Letter couldn’t save the message before sending: ' + errMsg(e)); }
   const snap = { ...d };
-  CS.el.remove(); CS.scrim.remove(); CS = null; hideAc();
+  CS.el.remove(); CS.scrim.remove(); CS = null; dropPops();
   try { localStorage.removeItem(LOCAL_KEY); } catch (e) {}
   // Undo send: a few seconds to change your mind, then it goes.
   const wait = Math.max(0, Math.min(30, Number(S.cfg.undoSend ?? 5)));

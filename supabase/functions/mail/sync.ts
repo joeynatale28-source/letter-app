@@ -263,22 +263,25 @@ async function checkInbox(db: SupabaseClient, acct: Account, token: string, st: 
 // saved sign-ins), one saves how each went. `gapMs` above zero means "skip if a sync started that recently": the
 // scheduled job and open tabs ask often, and two runs on one account at once would write over each other's position.
 export type Result = { id: string; ok: boolean; added: number; changed: number; removed: number; error?: string; reauth?: boolean; skipped?: boolean }
-export async function syncMany(db: SupabaseClient, o: { user?: string; account?: string; trigger: string; gapMs?: number; budgetMs?: number; limit?: number }): Promise<Result[]> {
+export async function syncMany(db: SupabaseClient, o: { user?: string; account?: string; trigger: string; gapMs?: number; budgetMs?: number; limit?: number; sort?: (uid: string) => Promise<unknown> }): Promise<Result[]> {
   const { data, error } = await db.rpc('mail_sync_claim', { p_gap_ms: o.gapMs || 0, p_user: o.user || null, p_account: o.account || null, p_limit: o.limit || 50 })
   if (error) throw error
   const accts = (data || []) as Account[]
   if (!accts.length) return []
   const deadline = Date.now() + (o.budgetMs || 40_000)
-  const runs = await pool(accts, 6, (a) => runOne(db, a, o.trigger, deadline))
+  // New mail is sorted as soon as its account has it, one pass at a time, not after every account has finished.
+  let chain: Promise<unknown> = Promise.resolve()
+  const sort = o.sort && ((uid: string) => (chain = chain.then(() => o.sort!(uid)).catch((e) => console.error('sort', e))))
+  const runs = await pool(accts, 6, (a) => runOne(db, a, o.trigger, deadline, sort))
   const { error: e2 } = await db.rpc('mail_sync_finish', { p_runs: runs })
   if (e2) throw e2
   return runs.map((r) => ({ id: r.account_id, ok: r.ok, added: r.added, changed: r.changed, removed: r.removed, error: r.error, reauth: r.reauth }))
 }
-export async function syncAccount(db: SupabaseClient, acct: Account, trigger: string, budgetMs = 45_000, gapMs = 0): Promise<Result> {
-  const [r] = await syncMany(db, { account: acct.id, trigger, budgetMs, gapMs, limit: 1 })
+export async function syncAccount(db: SupabaseClient, acct: Account, trigger: string, budgetMs = 45_000, gapMs = 0, sort?: (uid: string) => Promise<unknown>): Promise<Result> {
+  const [r] = await syncMany(db, { account: acct.id, trigger, budgetMs, gapMs, limit: 1, sort })
   return r || { id: acct.id, ok: true, skipped: true, added: 0, changed: 0, removed: 0 }
 }
-async function runOne(db: SupabaseClient, acct: Account, trigger: string, deadline: number) {
+async function runOne(db: SupabaseClient, acct: Account, trigger: string, deadline: number, sort?: (uid: string) => Promise<unknown>) {
   const base = { account_id: acct.id, trigger, started_at: new Date().toISOString() }
   try {
     const token = await accessToken(db, acct)
@@ -289,6 +292,8 @@ async function runOne(db: SupabaseClient, acct: Account, trigger: string, deadli
     try { r.added += await checkInbox(db, acct, token, r.st, deadline) } catch (e) { console.warn('inbox check', acct.id, (e as Error).message) }
     return await done(r)
     async function done(r: { st: any; added: number; changed: number; removed: number }) {
+    // Sorting comes first: the app holds new mail back until it has a category.
+    if (sort && (r.added > 0 || r.changed > 0)) await sort(acct.user_id)
     // Orders and parcels: read new order mail once. New mail after the first sync is counted as a change, so both
     // counts matter; a quiet run looks at nothing.
     if (r.added > 0 || r.changed > 0 || (r.st as any).orders !== 'done') {

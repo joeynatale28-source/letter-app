@@ -481,6 +481,7 @@ function click(e) {
   return act(b.dataset.s, b);
 }
 R.openSettings = (sec, onClose) => {
+  if (R.dropPops) R.dropPops();
   // Opens where you left it, unless something asked for a particular section.
   if (!sec) { try { sec = localStorage.getItem('letter.setsec'); } catch (e) {} if (!SECTIONS.some((x) => x[0] === sec)) sec = 'general'; }
   Object.keys(LOAD).forEach((k) => delete LOAD[k]);

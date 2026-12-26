@@ -85,6 +85,16 @@ const searchFolder = (pq) => pq.in || (pq.is.includes('starred') ? 'starred' : p
 R.searchFolder = searchFolder;
 
 // ---------- One mailbox or search, out of the rows kept here ----------
+// New mail waits until it has been sorted, so it shows up once, in the right tab. After a minute it shows regardless.
+const SORT_WAIT = 60_000;
+let sortT = 0;
+R.sorting = (m) => {
+  if (m.category || m.older || m.folder !== 'inbox') return false;
+  const left = SORT_WAIT - (Date.now() - Date.parse(m.updated_at || 0));
+  if (!(left > 0)) return false;
+  if (!sortT) sortT = setTimeout(() => { sortT = 0; R.fetchList(); R.loadCounts && R.loadCounts().then(R.renderSide); }, left + 500);
+  return true;
+};
 const labelPids = (id) => { const l = S.labels.find((y) => y.id === id); return l ? S.labels.filter((y) => y.kind === 'user' && y.name.toLowerCase() === l.name.toLowerCase()).map((y) => y.provider_id) : null; };
 const inFolder = (f) => {
   const now = nowIso();
@@ -107,7 +117,7 @@ function localRows(v, folder) {
   const pq = v.q ? parseQuery(v.q) : null, olderToo = pq && MAIL.remote && MAIL.remote.q === v.q;
   const pids = v.label ? labelPids(v.label) : null, inF = inFolder(folder || (pq ? searchFolder(pq) : v.folder)), ok = pq ? queryTest(pq) : null;
   const edge = v.q || folder ? null : R.store.edge(v);
-  return R.store.all().filter((m) => !(edge && (m.received_at < edge.at || (m.received_at === edge.at && m.id < edge.id))) && (olderToo || !m.older) && (!v.account || m.account_id === v.account) && inF(m) && (!pids || (m.labels || []).some((l) => pids.includes(l))) && (!ok || ok(m))).map((m) => ({ ...m }));
+  return R.store.all().filter((m) => !(edge && (m.received_at < edge.at || (m.received_at === edge.at && m.id < edge.id))) && (olderToo || !m.older) && (!v.account || m.account_id === v.account) && inF(m) && !R.sorting(m) && (!pids || (m.labels || []).some((l) => pids.includes(l))) && (!ok || ok(m))).map((m) => ({ ...m }));
 }
 const searchArgs = (v) => {
   const pq = parseQuery(v.q), t = searchTerms(pq.text), ac = qAccounts(pq), labels = qLabels(pq), is = (x) => pq.is.includes(x);
@@ -123,7 +133,7 @@ const D = {
   async domains(only) { let x = sb.from('mail_domains').select('domain,official,logo,logo_source,dmarc,logo_key'); if (only) x = x.in('domain', only); return q(x.limit(2000)); },
   async domainIndex() { return q(sb.from('mail_domains').select('domain,official,logo_source,dmarc,logo_key').limit(2000)); },
   // Everything a count badge can be about: the Inbox, unread Spam, Trash and folder mail, starred and snoozed mail.
-  async countRows() { const now = nowIso(); return R.store.all().filter((m) => !m.older && (m.folder === 'inbox' || (!m.is_read && (m.folder === 'spam' || m.folder === 'trash' || (m.labels || []).length)) || m.is_starred || m.snoozed_until > now)).map((m) => ({ ...m })); },
+  async countRows() { const now = nowIso(); return R.store.all().filter((m) => !m.older && !R.sorting(m) && (m.folder === 'inbox' || (!m.is_read && (m.folder === 'spam' || m.folder === 'trash' || (m.labels || []).length)) || m.is_starred || m.snoozed_until > now)).map((m) => ({ ...m })); },
   async accountEmails(id) { const r = await q(sb.rpc('mail_account_emails', { p_account: id })); return r.map((x) => typeof x === 'string' ? x : x.mail_account_emails); },
   async letterDrafts() { return q(sb.from('mail_drafts').select('*').in('status', ['draft', 'scheduled', 'failed', 'sending', 'trashed', 'archived']).order('updated_at', { ascending: false }).limit(200)); },
   async saveDraft(d) { const row = { ...d, user_id: S.me.id, updated_at: new Date().toISOString() }; return q(sb.from('mail_drafts').upsert(row).select('*').single()); },

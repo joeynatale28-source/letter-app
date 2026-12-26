@@ -472,7 +472,7 @@ async function sendDraft(db: ReturnType<typeof admin>, uid: string, draftId: str
   try {
     const r = await sendMail(db, uid, fromDraft(d))
     await db.from('mail_drafts').update({ status: 'sent', sent_at: new Date().toISOString(), sent_provider_id: r.id, error: null }).eq('id', d.id)
-    waitUntil(syncAccount(db, r.account, 'send', 30_000).then(() => triage(db, modifyFor(db), uid)).catch(() => null))
+    waitUntil(syncAccount(db, r.account, 'send', 30_000, 0, sortFor(db)).then(() => triage(db, modifyFor(db), uid)).catch(() => null))
     return { ok: true, id: r.id, thread: r.thread }
   } catch (e) {
     const msg = e instanceof HttpError ? e.message : e instanceof ProviderError ? (e.auth ? 'The account asked for a new sign-in. Sign in again, then send.' : 'Your mail service refused the message: ' + clip(e.message.replace(/^Provider error \d+: /, '').replace(/\s+/g, ' '), 240)) : clip((e as Error).message, 240)
@@ -487,6 +487,7 @@ async function sendDue(db: ReturnType<typeof admin>, stop: number) {
   return sent
 }
 const modifyFor = (db: ReturnType<typeof admin>) => (uid: string, b: any) => modify(db, uid, b)
+const sortFor = (db: ReturnType<typeof admin>) => (uid: string) => triage(db, modifyFor(db), uid)
 
 // ---------- Unsubscribe that cleans up: leave the list, clear the sender's mail, send the rest to Spam ----------
 async function unsubscribe(db: ReturnType<typeof admin>, uid: string, b: any) {
@@ -674,7 +675,7 @@ function config() {
 // what else is waiting (mail_todo).
 async function cron(db: ReturnType<typeof admin>) {
   const stop = Date.now() + 110_000
-  const out = await syncMany(db, { trigger: 'cron', gapMs: 25_000, budgetMs: 45_000 })
+  const out = await syncMany(db, { trigger: 'cron', gapMs: 25_000, budgetMs: 45_000, sort: sortFor(db) })
   const { data: t, error } = await db.rpc('mail_todo', { p_check_version: String(CHECK_VERSION) })
   // If the question itself fails, do everything rather than nothing.
   const todo = (error || !t ? { send: true, triage: true, verify: true, vacation: true } : t) as Record<string, boolean>
@@ -725,7 +726,7 @@ Deno.serve(async (req) => {
         case 'not_spam': return json(await notSpam(db, iu, Array.isArray(ib.ids) ? ib.ids.slice(0, 200) : []))
         case 'send_ai': {
           const { account, ...sent } = await assistantSend(db, iu, ib)
-          waitUntil(syncAccount(db, account, 'send', 30_000).then(() => triage(db, modifyFor(db), iu)).catch(() => null))
+          waitUntil(syncAccount(db, account, 'send', 30_000, 0, sortFor(db)).then(() => triage(db, modifyFor(db), iu)).catch(() => null))
           return json(sent)
         }
         default: return json({ error: 'bad_action' }, 400)
@@ -740,7 +741,7 @@ Deno.serve(async (req) => {
       case 'sync': {
         need('core')
         // `auto` is an open tab checking by itself: it skips accounts synced moments ago and does no extra work when nothing came in.
-        const res = await syncMany(db, { user: uid, account: b.account_id ? String(b.account_id) : undefined, trigger: b.auto ? 'auto' : 'manual', budgetMs: 40_000, gapMs: b.auto ? 25_000 : 0 })
+        const res = await syncMany(db, { user: uid, account: b.account_id ? String(b.account_id) : undefined, trigger: b.auto ? 'auto' : 'manual', budgetMs: 40_000, gapMs: b.auto ? 25_000 : 0, sort: sortFor(db) })
         if (!b.auto || res.some((r) => r.added || r.changed)) {
           try { await triage(db, modifyFor(db), uid, 300) } catch (e) { console.error('triage', e) }
           waitUntil(verify(db, uid, 60_000).catch((e) => console.error('verify', e)))
@@ -764,7 +765,7 @@ Deno.serve(async (req) => {
       case 'imap_connect': {
         need('core')
         const r = await imapConnect(db, uid, b, true)
-        waitUntil(syncMany(db, { user: uid, account: r.account_id, trigger: 'connect', budgetMs: 100_000 }).then(() => triage(db, modifyFor(db), uid)).then(() => verify(db, uid, 30_000)).then(() => triage(db, modifyFor(db), uid)).catch((e) => console.error('first sync', (e as Error).message)))
+        waitUntil(syncMany(db, { user: uid, account: r.account_id, trigger: 'connect', budgetMs: 100_000, sort: sortFor(db) }).then(() => triage(db, modifyFor(db), uid)).then(() => verify(db, uid, 30_000)).then(() => triage(db, modifyFor(db), uid)).catch((e) => console.error('first sync', (e as Error).message)))
         return json(r)
       }
       case 'remove_account': return json(await removeAccount(db, uid, String(b.account_id || '')))

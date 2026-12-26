@@ -74,13 +74,14 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
     const actions = new Map<string, any[]>()   // json(action) -> ids
     const hits = new Map<string, number>()
     const push = (b: any, id: string) => { const k = JSON.stringify(b); actions.set(k, [...(actions.get(k) || []), id]) }
+    const saves: (() => PromiseLike<unknown>)[] = []
     for (const m of mine) {
       const upd: any = { triaged: true, category: classify(m as any, { bulk, byAddress: prefs.categoryBySender, own, wroteTo }) }
       const fromMe = own.has(String(m.from_email).toLowerCase())
       // A failed DMARC check stays flagged even for a trusted sender: the point is that it may not be them.
       const forged = (m as any).auth?.dmarc === 'fail'
       upd.risk = !fromMe && m.folder !== 'drafts' && (forged || !isIn(allowed, m.from_email)) ? riskOf(m as any, level, trustOf(m as any, domains)) : null
-      await db.from('mail_messages').update(upd).eq('id', m.id)
+      saves.push(() => db.from('mail_messages').update(upd).eq('id', m.id))
       if (fromMe) for (const a of [...(m.to_addrs || []), ...(m.cc_addrs || [])]) see(a, m.received_at)
       else see({ email: m.from_email, name: m.from_name }, m.received_at)
       if (fromMe || m.folder === 'trash' || m.folder === 'sent' || m.folder === 'drafts') continue
@@ -98,6 +99,8 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
         if (A.label) { const lid = labelFor(m, String(A.label)); if (lid) push({ add_labels: [lid] }, m.id) }
       }
     }
+    // Newest first, ten at a time.
+    for (let i = 0; i < saves.length; i += 10) await Promise.all(saves.slice(i, i + 10).map((f) => f()))
     for (const [k, ids] of actions) { try { const r = await modify(uid, { ...JSON.parse(k), ids }); moved += r.done.length } catch (e) { console.error('triage modify', e) } }
     for (const [id, n] of hits) { const r = (rules || []).find((x) => x.id === id); await db.from('mail_rules').update({ hits: (r?.hits || 0) + n }).eq('id', id) }
     // Two batches, so a contact seen without a name never loses the name it already has.
