@@ -171,11 +171,11 @@ const D = {
 R.D = D; R.P3 = R.P4 = R.P5 = true;
 
 // ---------- Accounts: health in plain words ----------
-R.isStale = (a) => a.status === 'active' && !!a.last_sync_ok_at && !!S.acctAt && Date.now() - S.acctAt < 330_000 && S.acctAt - new Date(a.last_sync_ok_at).getTime() > STALE_MS;
-R.acctProblem = (a) => a.status === 'reauth' ? 'Sign in again to keep this inbox up to date'
+R.isStale = (a) => !R.isBridge(a) && a.status === 'active' && !!a.last_sync_ok_at && !!S.acctAt && Date.now() - S.acctAt < 330_000 && S.acctAt - new Date(a.last_sync_ok_at).getTime() > STALE_MS;
+R.acctProblem = (a) => R.isBridge(a) ? R.bridgeProblem(a) : a.status === 'reauth' ? 'Sign in again to keep this inbox up to date'
   : a.status === 'error' ? (a.status_detail || 'Sync is failing')
   : R.isStale(a) ? `Not synced since ${R.fmtAgo(a.last_sync_ok_at)}` : '';
-R.syncLine = (a) => a.status === 'reauth' ? 'Needs you to sign in again' : !a.last_sync_ok_at ? (a.last_error ? 'First sync failed' : 'First sync running…') : `Synced ${R.fmtAgo(a.last_sync_ok_at)}`;
+R.syncLine = (a) => R.isBridge(a) ? R.bridgeLine(a) : a.status === 'reauth' ? 'Needs you to sign in again' : !a.last_sync_ok_at ? (a.last_error ? 'First sync failed' : 'First sync running…') : `Synced ${R.fmtAgo(a.last_sync_ok_at)}`;
 const acctOf = (id) => S.accounts.find((a) => a.id === id);
 const provName = R.provName;
 
@@ -589,8 +589,8 @@ function spamNote() {
   return `<div class="note" role="status"><span class="n-ic">${ic('spam', 'sm')}</span><span class="t">Spam is cleared by your provider after about 30 days.</span><button class="btn sm danger" data-m="empty-spam">Empty Spam</button></div>`;
 }
 function banners() {
-  const show = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && (a.status !== 'active' || R.isStale(a)));
-  return show.map((a) => `<div class="note warn" role="status"><span class="n-ic">${ic('warn', 'sm')}</span><span class="t"><b>${esc(R.accFull(a))}</b> · ${esc(R.acctProblem(a))}</span>${a.status === 'reauth' ? `<button class="btn sm primary" data-m="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="link" data-m="sync-one" data-id="${a.id}">Sync now</button>`}</div>`).join('');
+  const show = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && (a.status !== 'active' || R.isStale(a) || (R.isBridge(a) && R.bridgeState(a) !== 'ok')));
+  return show.map((a) => `<div class="note warn" role="status"><span class="n-ic">${ic('warn', 'sm')}</span><span class="t"><b>${esc(R.accFull(a))}</b> · ${esc(R.acctProblem(a))}</span>${a.status === 'reauth' ? `<button class="btn sm primary" data-m="reconnect" data-id="${a.id}">Sign in again</button>` : `${R.isBridge(a) ? '' : `<button class="link" data-m="sync-one" data-id="${a.id}">Sync now</button>`}`}</div>`).join('');
 }
 const HUES = ['#5b8def', '#e0705a', '#4db3a6', '#d9a441', '#9b7fe0', '#d9739a', '#74ad62', '#5aaed6'];
 // A company logo and checkmark appear only for mail that passed the sender check (DMARC). Without a message (contacts),
@@ -714,7 +714,8 @@ function rowHtml(t, i) {
   const risk = t.risk && MAIL.folder !== 'spam' ? `<span class="chip risk">${ic('shieldX', 'xs')}Suspicious</span>` : '';
   const dr = m._draft;
   const drChips = dr ? `${MAIL.folder !== 'drafts' ? '<span class="chip">Draft</span>' : ''}${dr.source === 'muse' ? `<span class="chip muse">${R.aiMark(dr.source_name || 'Muse')}Drafted by ${esc(dr.source_name || 'Muse')}</span>` : ''}${dr.status === 'scheduled' ? `<span class="chip snz">${ic('clock', 'xs')}Scheduled ${esc(dayTime(dr.send_at))}</span>` : ''}${dr.status === 'failed' ? `<span class="chip risk">${ic('warn', 'xs')}Not sent</span>` : ''}${dr.status === 'sending' ? `<span class="chip">Sending…</span>` : ''}` : '';
-  const l3 = `${drChips}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}`;
+  const via = dr ? '' : R.protonVia(m), proton = via ? `<span class="chip" title="Forwarded from ${esc(via)}">Proton</span>` : '';
+  const l3 = `${drChips}${proton}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}`;
   const at = viewFolder(t.folders || [m.folder]);
   const rb = (act, icon, tip) => `<button class="icon-btn" data-m="${act}" data-k="${k}" data-tip="${tip}" aria-label="${tip}">${ic(icon, 'sm')}</button>`;
   const readBtn = rb('toggle-read', t.unread ? 'mailOpen' : 'unread', t.unread ? 'Mark as read' : 'Mark as unread');
@@ -1036,7 +1037,7 @@ function paintReader() {
   const subj = head.subject || (msgs.find((x) => x.subject) || {}).subject || '(no subject)';
   const folder = viewFolder(msgs.map((x) => x.folder));
   const labels = [...new Set(msgs.flatMap((m) => m.labels || []))].map((pid) => S.labels.find((l) => l.account_id === o.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean);
-  const meta = `${msgs.length > 1 ? `<span class="rd-count">${msgs.length} messages</span>` : ''}${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${labels.map((l) => `<span class="chip lab">${ic('folder', 'xs')}${esc(pathOf(l.name))}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Take out of ${esc(l.name)}" title="Take out of this folder">${ic('x', 'xs')}</button></span>`).join('')}${R.aiButton ? R.aiButton() : ''}${msgs.length > 2 ? `<button type="button" class="rd-jump" data-m="latest" hidden>${ic('chevD', 'xs')}Latest message</button>` : ''}`;
+  const meta = `${msgs.length > 1 ? `<span class="rd-count">${msgs.length} messages</span>` : ''}${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${R.protonVia(head) ? `<span class="chip" title="Forwarded from ${esc(R.protonVia(head))}">Proton · ${esc(R.protonVia(head))}</span>` : ''}${labels.map((l) => `<span class="chip lab">${ic('folder', 'xs')}${esc(pathOf(l.name))}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Take out of ${esc(l.name)}" title="Take out of this folder">${ic('x', 'xs')}</button></span>`).join('')}${R.aiButton ? R.aiButton() : ''}${msgs.length > 2 ? `<button type="button" class="rd-jump" data-m="latest" hidden>${ic('chevD', 'xs')}Latest message</button>` : ''}`;
   const html = `<div class="rd-scroll" data-key="${esc(o.key)}" data-look="${esc([document.documentElement.dataset.theme, S.cfg.darkMail, S.cfg.remoteImages].join())}">
     <header class="rd-head"><div class="rd-col">
       ${paneOn() ? '' : `<button class="icon-btn rd-back" data-m="close" aria-label="Back to the list" data-tip="Back">${ic('chevL')}</button>`}
@@ -1711,7 +1712,7 @@ async function syncNow(accountId) {
 // ---------- Delete forever and Empty Trash (Trash and Spam only) ----------
 // Gmail only lets an app delete mail forever with full access to the mailbox, which Letter does not ask for.
 // Outlook allows delete-forever with the access Letter already has. Gmail only does once you give that account more.
-const canForever = (a) => !!a && (a.provider === 'outlook' || a.provider === 'imap' || (a.scopes || []).includes('https://mail.google.com/'));
+const canForever = (a) => !!a && !R.isBridge(a) && (a.provider === 'outlook' || a.provider === 'imap' || (a.scopes || []).includes('https://mail.google.com/'));
 function gmailForever(accts) {
   const many = accts.length > 1;
   openDialog({ title: 'Gmail needs one more permission', body: `<p>To delete mail forever, Google makes Letter ask for full access to the mailbox (“read, compose, send, and permanently delete”). Letter only uses it when you press Delete forever or Empty Trash, and assistants can’t use it.</p><p class="dlg-note">You’ll sign in to Google and can say no there. Each Gmail account is allowed separately. Without it, Gmail empties Trash and Spam by itself after 30 days.</p>`,

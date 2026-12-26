@@ -11,6 +11,7 @@ const BATCH = 12, DAYS = 45
 async function bodyOf(db: SupabaseClient, acct: Account, token: string, m: { id: string; provider_id: string }) {
   const { data: cached } = await db.from('mail_bodies').select('html,text').eq('message_id', m.id).maybeSingle()
   if (cached) return { html: cached.html || '', text: cached.text || '' }
+  if (acct.server?.bridge) return { html: '', text: '' }
   if (acct.provider === 'gmail') {
     const w = P.gmailWalk((await P.gmailFull(token, m.provider_id)).payload || {})
     return { html: clip(w.html, 600_000), text: clip(w.text, 100_000) }

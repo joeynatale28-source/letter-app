@@ -27,9 +27,9 @@ const KNOWN: Record<string, Known> = {
   'yandex.com': { imap: 'imap.yandex.com', smtp: 'smtp.yandex.com', help: 'https://id.yandex.com/security/app-passwords', note: APP('Yandex') },
 }
 // Who runs the mail, by the server that receives it.
-const BY_MX: [RegExp, Known | 'gmail' | 'outlook'][] = [
+const BY_MX: [RegExp, Known | 'gmail' | 'outlook' | 'proton'][] = [
   [/(^|\.)(google|googlemail)\.com$/, 'gmail'], [/(^|\.)outlook\.com$/, 'outlook'],
-  [/(^|\.)messagingengine\.com$/, FAST], [/(^|\.)zoho\.com$/, { ...KNOWN['zoho.com'], imap: 'imappro.zoho.com', smtp: 'smtppro.zoho.com' }],
+  [/(^|\.)protonmail\.ch$/, 'proton'], [/(^|\.)messagingengine\.com$/, FAST], [/(^|\.)zoho\.com$/, { ...KNOWN['zoho.com'], imap: 'imappro.zoho.com', smtp: 'smtppro.zoho.com' }],
   [/(^|\.)icloud\.com$/, ICLOUD], [/(^|\.)yahoodns\.net$/, YAHOO],
   [/(^|\.)secureserver\.net$/, { imap: 'imap.secureserver.net', smtp: 'smtpout.secureserver.net' }],
   [/(^|\.)privateemail\.com$/, { imap: 'mail.privateemail.com', smtp: 'mail.privateemail.com' }],
@@ -80,17 +80,18 @@ async function autoconfig(url: string) {
   } catch { return null }
 }
 const tls = (port: number) => (port === 993 || port === 465 ? 'ssl' : 'starttls') as Host['security']
-export type Found = { oauth?: 'gmail' | 'outlook'; found: boolean; imap?: Host; smtp?: Host | null; note?: string; help?: string; user: string; trust: string[] }
+export type Found = { proton?: boolean; oauth?: 'gmail' | 'outlook'; found: boolean; imap?: Host; smtp?: Host | null; note?: string; help?: string; user: string; trust: string[] }
 export async function detect(email: string): Promise<Found> {
   const at = email.trim().toLowerCase(), m = at.match(/^([^\s@]+)@([^\s@]+\.[^\s@]+)$/)
   if (!m || !NAME.test(m[2])) throw new HttpError(400, 'bad_email', 'Enter the full email address, like name@example.com.')
   const domain = m[2], base = { user: at, trust: [orgDomain(domain)] }
   for (const [re, p] of OAUTH) if (re.test(domain)) return { ...base, oauth: p, found: false }
-  if (/^(proton\.me|protonmail\.com|pm\.me)$/.test(domain)) return { ...base, found: false, note: 'Proton encrypts its mail so that only Proton’s own apps can read it. Letter can’t connect to it.' }
+  if (/^(proton\.me|protonmail\.com|pm\.me)$/.test(domain)) return { ...base, found: false, proton: true, note: 'Proton’s free plan can’t connect to other mail apps: it has no IMAP and no forwarding. Add it with the Proton button to see the paid options.' }
   const mx = (await dns(domain, 'MX').catch(() => [])).map((x) => x.split(/\s+/)[1]?.replace(/\.$/, '').toLowerCase()).filter(Boolean)
   base.trust = [...new Set([orgDomain(domain), ...mx.map(orgDomain)])].slice(0, 6)
   let k: Known | undefined = KNOWN[domain]
-  if (!k) for (const [re, v] of BY_MX) if (mx.some((x) => re.test(x))) { if (typeof v === 'string') return { ...base, oauth: v, found: false }; k = v; break }
+  if (!k) for (const [re, v] of BY_MX) if (mx.some((x) => re.test(x))) { if (v === 'proton') return { ...base, found: false, proton: true, note: 'This domain’s mail is run by Proton. Add it with the Proton button.' }
+    if (typeof v === 'string') return { ...base, oauth: v, found: false }; k = v; break }
   const made = (k: Known): Found => ({ ...base, found: true, imap: { host: k.imap, port: 993, security: 'ssl' }, smtp: { host: k.smtp, port: (k.smtpPorts || [465])[0], security: tls((k.smtpPorts || [465])[0]) }, note: k.note, help: k.help })
   if (k) return made(k)
   const from = (a: { imap: { host: string; port: number; user: string }; smtp: { host: string; port: number } | null }): Found => ({ ...base, user: a.imap.user === '%EMAILLOCALPART%' ? m[1] : at, found: true, imap: { host: a.imap.host, port: a.imap.port, security: tls(a.imap.port) }, smtp: a.smtp ? { host: a.smtp.host, port: a.smtp.port, security: tls(a.smtp.port) } : null })

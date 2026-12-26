@@ -94,6 +94,7 @@ const NOT_NOW = /UNAVAILABLE|INUSE|LIMIT|SERVERBUG|temporar|try again|too many|r
 export type Host = { host: string; port: number; security: 'ssl' | 'starttls'; user?: string }
 export class Imap {
   private n = 0; private q: Promise<unknown> = Promise.resolve(); private open: string | null = null; private openRO = true
+  local = false     // Proton Mail Bridge on this computer (only the connector can reach one: see bridge.ts)
   caps = new Set<string>(); sel = { validity: 0, exists: 0, next: 0, modseq: '' }; dead = false
   private constructor(private w: Wire) {}
 
@@ -110,6 +111,7 @@ export class Imap {
       c = new Imap(new Wire(tls))
     }
     await c.capability()
+    c.local = h.host === '127.0.0.1'
     return c
   }
   private async capability() { const r = await this.cmd('CAPABILITY'); this.caps = new Set(r.data.filter((d) => /^CAPABILITY$/i.test(str(d[0]))).flatMap((d) => d.slice(1).map((x) => str(x).toUpperCase()))) }

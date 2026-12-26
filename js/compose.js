@@ -126,6 +126,12 @@ function placeCaretStart(elm) { try { const r = document.createRange(); r.setSta
 function paintFrom() {
   const a = S.accounts.find((x) => x.id === CS.d.account_id);
   CS.el.querySelector('[data-from]').innerHTML = a ? `<span class="cs-prov" aria-hidden="true">${R.provLogo(a.provider)}</span><span>${esc(R.accFull(a))}</span>${ic('chevD', 'xs')}` : '<span class="em">Connect an account to send</span>';
+  // Mail forwarded from Proton is answered from the account that received it: say so before sending.
+  const via = a && R.protonSeen.get(CS.d.ref_message_id), row = CS.el.querySelector('[data-from]').closest('.cs-f');
+  let note = CS.el.querySelector('.cs-via');
+  if (!via) return note && note.remove();
+  if (!note) { note = document.createElement('div'); note.className = 'cs-sched cs-via'; row.after(note); }
+  note.textContent = `Forwarded from ${via}. Your reply goes from ${a.email}, not from your Proton address.`;
 }
 function paintList(k) {
   const box = CS.el.querySelector(`[data-list="${k}"]`), inp = box.querySelector('input');

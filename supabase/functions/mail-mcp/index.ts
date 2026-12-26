@@ -245,7 +245,7 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       for (const acct of A) {
         const list = rows.filter((x) => x.account_id === acct.id); if (!list.length) continue
         let lid = name
-        if (acct.provider === 'gmail') {
+        if (acct.provider === 'gmail' || acct.provider === 'imap') {
           const { data: l } = await db.from('mail_labels').select('provider_id').eq('account_id', acct.id).ilike('name', name).maybeSingle()
           lid = l?.provider_id || (a.remove ? '' : (await internal(uid, { action: 'create_label', account_id: acct.id, name })).provider_id)
           if (!lid) continue

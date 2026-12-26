@@ -19,6 +19,7 @@ import { verify, VERSION as CHECK_VERSION } from './verify.ts'
 import * as M from './imap-mail.ts'
 import { connect as imapConnect, detect as imapDetect, reach } from './imap-setup.ts'
 import { toB64 } from './imap.ts'
+import { bridgeApi, pair, isBridge, ask, answer, online, OFFLINE } from './bridge.ts'
 import { assistantSend } from './assistant.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
@@ -63,7 +64,8 @@ const INLINE_BUDGET = 3 * 1024 * 1024
 const garbled = (c: any) => /Â[\s\u00a0©®·»«]|â€|Ã[©¨¢¼¶±]/.test((c.html || '') + (c.text || ''))
 async function body(db: ReturnType<typeof admin>, uid: string, id: string) {
   const [{ data: cached }, { m, a }] = await Promise.all([db.from('mail_bodies').select('html,text').eq('message_id', id).eq('user_id', uid).maybeSingle(), ownMessage(db, uid, id)])
-  if (cached && !garbled(cached)) return { html: cached.html, text: cached.text, attachments: m.attachments }
+  if (cached && (!garbled(cached) || isBridge(a))) return { html: cached.html, text: cached.text, attachments: m.attachments }
+  if (isBridge(a)) throw new HttpError(409, 'bridge_offline', 'Letter Bridge on your Mac hasn’t sent this message’s text yet. It will once it is connected.')
   return fetchBody(db, uid, m, a, await accessToken(db, a))
 }
 // Several messages at once, for the ones likely to be opened next: two reads for all the saved copies, and only
@@ -144,6 +146,11 @@ async function attachment(db: ReturnType<typeof admin>, uid: string, id: string,
   if (!meta) throw new HttpError(404, 'no_attachment', 'That attachment isn’t on this message')
   if (meta.size > 25 * 1024 * 1024) throw new HttpError(413, 'too_big', 'Attachments over 25 MB open in Gmail or Outlook for now')
   const token = await accessToken(db, a)
+  if (isBridge(a)) {
+    if (!online(a)) throw new HttpError(409, 'bridge_offline', OFFLINE)
+    const r = await answer(db, await ask(db, a, 'attachment', { provider_id: m.provider_id, num: attId }), 'Opening the attachment')
+    return { name: meta.name, mime: meta.mime, data: String(r.data || '') }
+  }
   if (a.provider === 'gmail') { const d = await P.gmailAttachment(token, m.provider_id, attId); return { name: meta.name, mime: meta.mime, data: String(d.data || '').replace(/-/g, '+').replace(/_/g, '/') } }
   if (a.provider === 'imap') return { name: meta.name, mime: meta.mime, data: toB64(await M.imapAttachment(a, token, m.provider_id, attId)) }
   const d = await P.graphGet(token, `/me/messages/${m.provider_id}/attachments/${attId}`)
@@ -166,6 +173,22 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
     if (!a) continue
     let token: string
     try { token = await accessToken(db, a as Account) } catch (e) { list.forEach((r) => failed.push({ id: r.id, error: a.status === 'reauth' ? 'reauth' : String((e as Error).message) })); continue }
+    if (isBridge(a)) {
+      // Letter's copy changes now; the Mac does the same in Proton when it next asks (within seconds if it is on).
+      for (const r of list) {
+        const patch: Record<string, unknown> = {}
+        if (typeof b.read === 'boolean') patch.is_read = b.read
+        if (typeof b.starred === 'boolean') patch.is_starred = b.starred
+        if (b.move) { patch.folder = b.move; if (b.move !== 'archive') patch.labels = [] }
+        if (addL.length) { patch.folder = 'archive'; patch.labels = [addL[addL.length - 1]] } else if (remL.length) patch.labels = (r.labels || []).filter((l: string) => !remL.includes(l))
+        if (['inbox', 'archive', 'trash'].includes(b.move)) patch.snoozed_until = null
+        if (b.move === 'inbox') patch.older = false
+        if (Object.keys(patch).length) await db.from('mail_messages').update(patch).eq('id', r.id)
+        done.push(r.id)
+      }
+      await ask(db, a as Account, 'modify', { ids: list.map((r) => r.provider_id), read: b.read, starred: b.starred, move: b.move, add_labels: addL, remove_labels: remL })
+      continue
+    }
     if (a.provider === 'imap') { try { await M.imapModify(db, a as Account, token, list, b, done, failed) } catch (e) { if (e instanceof ProviderError && e.auth) await needsSignIn(db, a as Account); list.forEach((r) => { if (!done.includes(r.id) && !failed.some((f) => f.id === r.id)) failed.push({ id: r.id, error: e instanceof ProviderError && e.auth ? 'reauth' : clip((e as Error).message, 200) }) }) } continue }
     // Six at a time: a large selection finishes quickly without crowding the provider.
     let next = 0
@@ -233,7 +256,7 @@ async function searchRemote(db: ReturnType<typeof admin>, uid: string, query: st
   if (accountId) qa = qa.eq('id', accountId)
   const { data: accts } = await qa
   const out: { account_id: string; found: number; error?: string }[] = []
-  await Promise.all((accts || []).map(async (a: any) => {
+  await Promise.all((accts || []).filter((a: any) => !isBridge(a)).map(async (a: any) => {
     try {
       const token = await accessToken(db, a as Account)
       // "Older" means before what the first sync copied: 60 days before the account was connected.
@@ -695,6 +718,8 @@ Deno.serve(async (req) => {
       return json(await cron(db))
     }
     if (req.method !== 'POST') return json({ error: 'not_found' }, 404)
+    // The connector on the owner's Mac (Proton Bridge). It proves itself with its pairing code, not a session.
+    if (path === '/bridge') { need('core'); return json(await bridgeApi(db, req, waitUntil, (u) => verify(db, u, 20_000))) }
     if (path === '/internal') {
       // Letter's MCP server (mail-mcp) asks for provider work it has already checked against your grant. Same Vault
       // secret as the scheduler. Sending (send_ai) checks the grant again itself, in assistant.ts.
@@ -757,6 +782,7 @@ Deno.serve(async (req) => {
         waitUntil(syncMany(db, { user: uid, account: r.account_id, trigger: 'connect', budgetMs: 100_000 }).then(() => triage(db, modifyFor(db), uid)).then(() => verify(db, uid, 30_000)).then(() => triage(db, modifyFor(db), uid)).catch((e) => console.error('first sync', (e as Error).message)))
         return json(r)
       }
+      case 'bridge_pair': need('core'); return json(await pair(db, uid, b))
       case 'remove_account': return json(await removeAccount(db, uid, String(b.account_id || '')))
       case 'send': need('core'); return json(await sendDraft(db, uid, String(b.draft_id || '')))
       case 'unsubscribe': need('core'); return json(await unsubscribe(db, uid, b))

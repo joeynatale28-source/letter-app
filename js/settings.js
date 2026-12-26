@@ -15,6 +15,7 @@ const STEPS = {
 };
 async function config() { if (S.config) return S.config; try { S.config = await R.mailApi('config'); } catch (e) { S.config = null; } return S.config; }
 R.connectAccount = async (provider, reconnectId) => {
+  if (provider === 'proton') return R.protonDialog();
   if (provider === 'imap') return connectOther(reconnectId);
   const cfg = await config();
   const pc = cfg && cfg[provider];
@@ -57,7 +58,7 @@ function connectOther(reconnectId) {
       <div class="of-srv" hidden>${box('i', 'Incoming mail (IMAP)', srv.imap || {}, [993, 143])}${box('s', 'Outgoing mail (SMTP)', srv.smtp || srv.smtp_wanted || {}, [465, 587, 2525])}<p class="dlg-note">Leave the servers empty and Letter finds them from the address.</p></div>
       <p class="dlg-note">The password is encrypted on Letter’s server and used only to reach this mailbox. Letter copies the last 60 days of mail. Nothing is sent and nothing is deleted.</p>
       <p class="err" role="alert" hidden></p><input type="submit" hidden></form>`,
-    foot: `<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-go>${acct ? 'Sign in' : 'Add account'}</button>`,
+    foot: `<button class="btn ghost" data-cancel>Cancel</button><button class="btn outline" data-test>Test connection</button><button class="btn primary" data-go>${acct ? 'Sign in' : 'Add account'}</button>`,
     onMount: (d, close) => {
       const g = (id) => d.querySelector('#of-' + id), v = (id) => (g(id) ? g(id).value.trim() : ''), go = d.querySelector('[data-go]'), err = d.querySelector('.err'), tip = d.querySelector('.of-tip'), more = d.querySelector('.of-more'), srvEl = d.querySelector('.of-srv');
       const show = (m) => { err.textContent = m || ''; err.hidden = !m; };
@@ -68,6 +69,7 @@ function connectOther(reconnectId) {
       const look = async () => {
         const email = v('email'); if (acct || email === asked || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return; asked = email; oauth = null; tip.hidden = true; go.disabled = false;
         const r = await R.mailApi('imap_detect', { email }).catch(() => null); if (!r || v('email') !== email || !d.isConnected) return;
+        if (r.proton) { tip.innerHTML = `<span>${esc(r.note)}</span><button type="button" class="btn sm primary" data-proton>Proton options</button>`; tip.hidden = false; go.disabled = true; return; }
         if (r.oauth) { oauth = r.oauth; tip.innerHTML = `<span>This is a ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'} account, so it signs in on ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'}’s own page. No password needed here.</span><button type="button" class="btn sm primary" data-oauth>Continue with ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'}</button>`; go.disabled = true; }
         else if (r.note) tip.innerHTML = `<span>${esc(r.note)}</span>${/^https:/.test(r.help || '') ? `<a class="btn sm outline" href="${esc(r.help)}" target="_blank" rel="noopener noreferrer">${ic('ext', 'sm')}Make one</a>` : ''}`;
         else if (r.imap) tip.innerHTML = `<span>Found ${esc(r.imap.host)}</span>`;
@@ -75,33 +77,36 @@ function connectOther(reconnectId) {
         if (!r.oauth && !r.found) unfold(true);
       };
       g('email').addEventListener('blur', look); g('pass').addEventListener('focus', look);
-      tip.onclick = (e) => { if (e.target.closest('[data-oauth]')) { const p = oauth; close(); setTimeout(() => R.connectAccount(p), 180); } };
-      const submit = async () => {
+      tip.onclick = (e) => { if (e.target.closest('[data-proton]')) { const x = v('email'); close(); return setTimeout(() => R.protonDialog(x), 180); } if (e.target.closest('[data-oauth]')) { const p = oauth; close(); setTimeout(() => R.connectAccount(p), 180); } };
+      const submit = async (test) => {
         show(''); if (oauth) return;
         const email = v('email'), password = g('pass').value;
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { show('Enter the full email address, like name@example.com.'); return g('email').focus(); }
         if (!password) { show('Enter the password for this account.'); return g('pass').focus(); }
         const typed = !srvEl.hidden && v('ih');
-        go.disabled = true; go.textContent = 'Signing in…';
+        const btn = test ? d.querySelector('[data-test]') : go, label = btn.textContent;
+        btn.disabled = true; btn.textContent = test ? 'Testing…' : 'Signing in…';
         try {
-          const r = await R.mailApi('imap_connect', { email, password, name: v('name'), account_id: reconnectId || undefined,
+          const r = await R.mailApi(test ? 'imap_test' : 'imap_connect', { email, password, name: v('name'), account_id: reconnectId || undefined,
             ...(typed ? { imap: { host: v('ih'), port: +v('ip'), user: v('iu') }, ...(v('sh') ? { smtp: { host: v('sh'), port: +v('sp'), user: v('su'), password: g('sw').value } } : {}) } : {}) });
+          if (test) { btn.disabled = false; btn.textContent = label; tip.innerHTML = `<span>It works: signed in and found ${r.folders} folder${r.folders === 1 ? '' : 's'}. ${esc(r.note || 'Sending works too.')} Nothing was saved.</span>`; tip.hidden = false; return; }
           close(); toast(r.note || (acct ? `${email} is connected again` : `${email} added. Its mail is on the way.`));
           await R.reloadAccounts(); if (SET) draw(); R.renderSide();
           [3000, 9000, 20000].forEach((ms) => setTimeout(() => R.reloadAccounts().then(() => { if (SET) draw(); R.refreshList && R.refreshList(); }), ms));
         } catch (e) {
-          go.disabled = false; go.textContent = acct ? 'Sign in' : 'Add account'; show(errMsg(e));
+          btn.disabled = false; btn.textContent = label; show(errMsg(e));
           if (['not_found', 'no_host', 'no_connection', 'bad_port'].includes(e.code)) unfold(true);
         }
       };
-      go.onclick = submit; d.querySelector('form').onsubmit = (e) => { e.preventDefault(); submit(); };
+      go.onclick = () => submit(); d.querySelector('[data-test]').onclick = () => submit(true); d.querySelector('form').onsubmit = (e) => { e.preventDefault(); submit(); };
       setTimeout(() => g(acct ? 'pass' : 'email').focus(), 60);
     } });
 }
 R.addAccountDialog = () => openDialog({ title: 'Add an account', cls: 'pick-dlg',
   body: `<div class="pick-prov"><button class="prov" data-p="gmail"><span class="prov-ic">${R.provLogo('gmail')}</span><span><b>Gmail</b><small>Personal Gmail or Google Workspace</small></span>${ic('chevR', 'sm')}</button>
     <button class="prov" data-p="outlook"><span class="prov-ic">${R.provLogo('outlook')}</span><span><b>Outlook</b><small>Outlook.com, Hotmail, Live, work or school</small></span>${ic('chevR', 'sm')}</button>
-    <button class="prov" data-p="imap"><span class="prov-ic">${R.provLogo('imap')}</span><span><b>Other email</b><small>iCloud, Yahoo, Fastmail, your own domain (IMAP)</small></span>${ic('chevR', 'sm')}</button></div>`,
+    <button class="prov" data-p="imap"><span class="prov-ic">${R.provLogo('imap')}</span><span><b>Other email</b><small>iCloud, Yahoo, Fastmail, your own domain (IMAP)</small></span>${ic('chevR', 'sm')}</button>
+    <button class="prov" data-p="proton"><span class="prov-ic">${R.provLogo('imap')}</span><span><b>Proton</b><small>Paid Proton plans only, through Bridge or forwarding</small></span>${ic('chevR', 'sm')}</button></div>`,
   onMount: (d, close) => { $$('[data-p]', d).forEach((b) => { b.onclick = () => { close(); setTimeout(() => R.connectAccount(b.dataset.p), 180); }; }); } });
 
 // ---------- Settings ----------
@@ -143,8 +148,9 @@ function acctCard(a) {
   const bad = a.status !== 'active' || R.isStale(a);
   return `<div class="set-group acct-card" data-acct="${a.id}">
     <div class="set-row acct-head"><span class="prov-ic sm">${R.provLogo(a.provider)}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
-      ${a.status === 'reauth' ? `<button class="btn sm primary" data-s="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm outline" data-s="sync" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>
+      ${R.isBridge(a) ? `<button class="btn sm outline" data-s="bridge-code" data-id="${a.id}">${R.bridgeState(a) === 'none' ? 'Set up' : 'New pairing code'}</button>` : a.status === 'reauth' ? `<button class="btn sm primary" data-s="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm outline" data-s="sync" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>
     ${bad ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('warn', 'sm')}</span><div class="k"><span>${esc(R.acctProblem(a))}${a.last_error && a.status !== 'reauth' ? ' · ' + esc(a.last_error) : ''}</span></div></div>` : ''}
+    ${R.isBridge(a) ? `<div class="set-row"><div class="k"><span>Proton reaches Letter through Bridge on your Mac. Older-mail search, new folders and delete forever stay in Proton’s apps.</span></div></div>` : ''}
     ${a.provider === 'imap' && !R.canSend(a) ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('info', 'sm')}</span><div class="k"><span>${esc((a.server || {}).send_note || 'This account receives mail in Letter but can’t send.')}</span></div><button class="btn sm outline" data-s="reconnect" data-id="${a.id}">Change</button></div>` : ''}
     <div class="set-row"><div class="k"><b>Name in Letter</b></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || '')}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
     <div class="set-row"><div class="k"><b>Color</b></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
@@ -422,6 +428,7 @@ async function act(a, b) {
   if (a === 'avatar-remove') { await R.removeAvatar(); return draw(); }
   if (a === 'signout') return R.signOut();
   if (a === 'add') return R.connectAccount(b.dataset.p);
+  if (a === 'bridge-code') { const x = S.accounts.find((y) => y.id === b.dataset.id); return R.protonPair(x.email).catch((e) => toast(errMsg(e))); }
   if (a === 'reconnect') { const x = S.accounts.find((y) => y.id === b.dataset.id); return R.connectAccount(x.provider, x.id); }
   if (a === 'sync') {
     b.disabled = true; b.innerHTML = `<span class="spin sm"></span>Syncing`;

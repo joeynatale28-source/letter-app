@@ -1611,3 +1611,9 @@ select.inp:hover { background-color: var(--field-hover); }
 .other-dlg .dlg-note, .other-dlg .err { margin: 0; }
 @media (max-width: 480px) { .of-tip { flex-direction: column; align-items: stretch; } }
 .pick-dlg .dlg-b { padding-bottom: 20px; }
+
+/* Proton set-up: the pairing code and the commands to copy. */
+.proton-dlg .of-sv { margin-top: 16px; justify-items: start; }
+.proton-dlg .of { justify-self: stretch; }
+.proton-dlg .code-box { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; }
+.proton-dlg .steps + .dlg-note { margin-top: 14px; }
