@@ -347,8 +347,8 @@ function addFiles(files) {
     rd.readAsDataURL(f);
   }
 }
-function toggleMin() { const el = CS.el; const on = el.classList.toggle('min'); if (on) { el.classList.remove('big'); CS.scrim.hidden = true; } else el.querySelector('.cs-body').focus(); }
-function toggleBig() { const el = CS.el; const big = el.classList.toggle('big'); el.classList.remove('min'); CS.scrim.hidden = !big; const b = el.querySelector('[data-cs="big"]'); b.dataset.tip = big ? 'Shrink' : 'Expand'; b.innerHTML = ic(big ? 'minimize2' : 'maximize', 'sm'); }
+function toggleMin() { dropPops(); const el = CS.el; const on = el.classList.toggle('min'); if (on) { el.classList.remove('big'); CS.scrim.hidden = true; } else el.querySelector('.cs-body').focus(); }
+function toggleBig() { dropPops(); const el = CS.el; const big = el.classList.toggle('big'); el.classList.remove('min'); CS.scrim.hidden = !big; const b = el.querySelector('[data-cs="big"]'); b.dataset.tip = big ? 'Shrink' : 'Expand'; b.innerHTML = ic(big ? 'minimize2' : 'maximize', 'sm'); }
 function restore() { if (!CS) return; CS.el.classList.remove('min'); CS.el.querySelector('.cs-body').focus(); }
 async function closeSheet(silent) {
   if (!CS) return true;
