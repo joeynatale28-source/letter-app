@@ -79,5 +79,16 @@ function findCode(subject, body) {
 }
 // The patterns above ignore case for the words around a code; the code itself is digits or capitals.
 function tokenOk(t) { return /\d/.test(t) ? !/[a-z]/.test(t) : /^[A-Z]{4}-[A-Z]{4}$/.test(t); }
-if (typeof window !== 'undefined') window.R.findCode = findCode; else globalThis.findCode = findCode;
+// How long the message says its code lasts, in minutes. 0 when it doesn't say.
+function findTtl(text) {
+  const t = String(text || '').replace(/[*_`]/g, '').replace(/\s+/g, ' ');
+  const m = /\b(?:expires?|expiring|valid|good|active|usable)\b[^.\n\d]{0,25}?\b(?:in|for|after|within)\b(?: the)?(?: next)? (\d{1,3}|one|two|five|ten|fifteen|thirty) ?(minutes?|mins?|hours?|hrs?|days?|seconds?)\b/i.exec(t)
+    || /\b(\d{1,3}) ?-?(minute|hour)s? (?:expiry|expiration|time limit)\b/i.exec(t);
+  if (!m) return 0;
+  const n = +m[1] || { one: 1, two: 2, five: 5, ten: 10, fifteen: 15, thirty: 30 }[m[1].toLowerCase()];
+  const u = m[2][0].toLowerCase();
+  return u === 'h' ? n * 60 : u === 'd' ? n * 1440 : u === 's' ? Math.ceil(n / 60) : n;
+}
+const out = typeof window !== 'undefined' ? window.R : globalThis;
+out.findCode = findCode; out.findTtl = findTtl;
 })();

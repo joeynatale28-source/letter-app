@@ -54,3 +54,8 @@ let bad = 0;
 for (const [n, s, b, want] of YES) { const got = find(s, b); if (got !== want) bad++; console.log(got === want ? 'ok  ' : 'FAIL', 'shows', n, '->', got || '(nothing)', got === want ? '' : `(want ${want})`); }
 for (const [n, s, b] of NO) { const got = find(s, b); if (got) bad++; console.log(got ? 'FAIL' : 'ok  ', 'hidden', n, got ? '-> ' + got : ''); }
 console.log(`${YES.length + NO.length - bad}/${YES.length + NO.length} passed`); process.exit(bad ? 1 : 0);
+
+// How long a code lasts.
+for (const [text, mins] of [['It expires in 10 minutes.', 10], ['This code is valid for the next 15 mins', 15], ['Code expires after 1 hour', 60], ['Your code will expire in 24 hours.', 1440], ['Do not share this code.', 0], ['Your plan expires in June. Code 482913', 0]]) {
+  const got = globalThis.findTtl(text); if (got !== mins) { console.error('ttl', JSON.stringify(text), 'got', got, 'want', mins); process.exitCode = 1; }
+}

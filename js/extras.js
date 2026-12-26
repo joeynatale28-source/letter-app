@@ -360,8 +360,8 @@ function detect(msgs) {
 const dismissed = (id, kind) => (S.dismissed || []).some((x) => x.message_id === id && x.kind === kind) || localDis().includes(id + ':' + kind);
 const localDis = () => { try { return JSON.parse(localStorage.getItem('letter.dismissed') || '[]'); } catch (e) { return []; } };
 async function dismiss(id, kind, answer = 'no') {
-  try { const l = localDis(); l.push(id + ':' + kind); localStorage.setItem('letter.dismissed', JSON.stringify(l.slice(-500))); } catch (e) {}
-  (S.dismissed = S.dismissed || []).push({ message_id: id, kind, answer });
+  try { const l = localDis(); l.push(id + ':' + kind); if (answer === 'yes') l.push(id + ':' + kind + ':yes'); localStorage.setItem('letter.dismissed', JSON.stringify(l.slice(-500))); } catch (e) {}
+  S.dismissed = [...(S.dismissed || []).filter((y) => y.message_id !== id || y.kind !== kind), { message_id: id, kind, answer }];
   if (R.P3 && !R.demo) R.D.dismiss(id, kind, answer).catch(() => {});
   R.paintBanners();
 }
@@ -376,15 +376,16 @@ R.paintBanners = () => {
   const html = [];
   const b = (kind, icon, title, sub, acts, extra = '', art = '') => `<div class="bn ${kind}" data-bn="${kind}">${art || `<span class="b-ic">${ic(icon, 'sm')}</span>`}<span class="b-t"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</span><span class="b-acts">${acts}${extra.startsWith('<button class="icon-btn b-x"') ? extra : ''}</span>${extra.startsWith('<button class="icon-btn b-x"') ? '' : extra}</div>`;
   const x = (kind) => `<button class="icon-btn b-x" data-bx="${kind}" aria-label="Dismiss" data-tip="Dismiss">${ic('x', 'xs')}</button>`;
+  const C = R.cards, who = head.from_name || head.from_email || 'the sender';
   const risk = msgs.map((m) => m.risk).filter(Boolean).pop();
-  if (head.folder === 'spam') html.push(b('spam', 'spam', 'This conversation is in Spam', head.auth && head.auth.dmarc === 'pass' ? 'Your mail provider filed it here, though it passed the sender’s check. “Not spam” moves it back and teaches Letter.' : 'Letter never deletes spam. “Not spam” moves it back and teaches Letter.', `<button class="btn sm" data-bact="notspam">${ic('shieldOk', 'sm')}Not spam</button>`));
-  else if (risk) html.push(b('risk', 'shieldX', 'This message looks suspicious', `<ul>${(risk.why || []).slice(0, 3).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`, `<button class="btn sm" data-bact="report">Report spam</button><button class="btn sm ghost" data-bact="block">Block sender</button><button class="btn sm ghost" data-bact="safe">It’s safe</button>`));
+  if (head.folder === 'spam') html.push(C.notice('spam', 'shieldOk', 'This is in Spam', head.auth && head.auth.dmarc === 'pass' ? 'Your provider filed it here, though it passed the sender’s check' : 'Letter never deletes spam. Moving it back teaches Letter', C.btn('notspam', 'Not spam')));
+  else if (risk) html.push(C.risk(risk, head));
   const mine = S.accounts.some((a) => a.email.toLowerCase() === from);
   const unfamiliar = !risk && head.folder === 'inbox' && !mine && !msgs.some((m) => m.folder === 'sent') && !dismissed(id, 'unfamiliar') && R.unfamiliar(head);
-  if (unfamiliar) html.push(b('unfamiliar', 'info', from ? 'You haven’t written to this sender before' : 'This message has no sender address', from ? `Check ${esc(from)} is who you expect before opening links or replying.` : 'Treat its links and attachments with care.', `<button class="btn sm" data-bact="safe">I know them</button><button class="btn sm ghost" data-bact="report">Report spam</button>`, x('unfamiliar')));
+  if (unfamiliar) html.push(C.notice('unfamiliar', 'user', from ? `You haven’t written to ${esc(who)} before` : 'This message has no sender address', from ? esc(from) : 'Treat its links and attachments with care', `${C.btn('safe', 'I know them')}${C.quiet('report', 'Report')}${x('unfamiliar')}`));
   const hidden = msgs.filter((m) => R.imagesHidden(m));
-  if (hidden.length) html.push(b('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this.', `<button class="btn sm" data-bact="images">Show pictures</button>`));
-  if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(b('unsub', 'mailX', 'Bulk mail', '', `<button class="btn sm" data-bact="unsub">Unsubscribe</button>`, x('unsub')));
+  if (hidden.length) html.push(C.notice('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this', C.btn('images', 'Show')));
+  if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(C.notice('unsub', 'mailX', 'Mailing list', esc(who), `${C.btn('unsub', 'Unsubscribe')}${x('unsub')}`));
   const found = head.folder !== 'spam' && !risk ? detect(msgs) : [];
   const parcel = found.find((d) => d.kind === 'track');
   // A delivered parcel always uses the order card, never the small banner.
@@ -393,40 +394,80 @@ R.paintBanners = () => {
   if (head.folder !== 'spam' && !risk) {
     for (const d of found) {
       if (d.kind === 'track' && (R.ordersFor(msgs).length || R.hasDelivery(msgs, d))) continue;
-      if (dismissed(id, d.kind)) continue;
-      if (d.kind === 'code') html.push(b('code', 'key', `<span class="b-code">${esc(d.code)}</span>`, 'Verification code', `<button class="btn sm primary" data-bact="copy" data-v="${esc(d.code)}">${ic('copy', 'sm')}Copy</button>`, x('code')));
+      // Something already added to Daylight keeps its card, saying so.
+      const added = ['event', 'trip', 'pay'].includes(d.kind) && answered(id, d.kind) === 'yes';
+      if (!added && dismissed(id, d.kind)) continue;
+      if (added && answered(id, d.kind + '.done') === 'no') continue;
+      if (d.kind === 'code') {
+        const ttl = R.findTtl(`${head.subject || ''}\n${textOf(head)}`);
+        const sent = new Date(head.received_at).getTime(), until = ttl ? sent + ttl * 60000 : 0;
+        if (until > Date.now()) expireAt(until);
+        html.push(C.code({ code: d.code, who, sent, until, expired: !!until && until <= Date.now(), copied: COPIED === d.code }));
+      }
       if (d.kind === 'track') html.push(b('track', 'package', `${esc(d.carrier)}${d.status ? ' · ' + esc(d.status) : ''}`,
         [d.eta ? 'Estimated delivery ' + esc(d.eta) : '', d.number ? `Tracking <span class="b-num">${esc(d.number)}</span>` : ''].filter(Boolean).join('<br>'),
         `<a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener">${ic('ext', 'sm')}Track</a>`, x('track'),
         d.key ? `<img class="b-carrier" src="assets/carriers/${d.key}.svg" alt="${esc(d.carrier)}">` : ''));
-      if (d.kind === 'pay') html.push(b('pay', 'money', `Payment due ${esc(d.amount)}`, `Due ${esc(fmtWhen(d.when))}`, `<button class="btn sm" data-bact="ev" data-k="pay">${ic('calPlus', 'sm')}Remind me in Daylight</button>`, x('pay')));
-      if (d.kind === 'trip') html.push(b('trip', 'plane', esc(d.title), [d.conf ? 'Confirmation ' + esc(d.conf) : '', d.when ? esc(fmtWhen(d.when)) : ''].filter(Boolean).join(' · '), `<button class="btn sm" data-bact="ev" data-k="trip">${ic('calPlus', 'sm')}Add to Daylight</button>`, x('trip')));
-      if (d.kind === 'event') {
-        const open = EXPANDED.has(id);
-        html.push(b('event', 'calPlus', 'Add to Daylight?', esc(fmtWhen(d.when)), open ? '' : `${d.invite ? `<button class="btn sm ghost" data-bact="rsvp">RSVP</button>` : ''}<button class="btn sm ghost" data-bx="event">No</button><button class="btn sm primary" data-bact="ev-open">Yes</button>`, open ? evPreview(d) : ''));
+      if (d.kind === 'event' || d.kind === 'trip' || d.kind === 'pay') {
+        const open = !added && EXPANDED.has(id + d.kind);
+        const e = d.when ? evFrom(d) : null;
+        const day = d.kind === 'event' && e && !e.allDay ? dayFor(e, added) : null;
+        html.push(C.daylight({ d, e, who, added, open, day, form: open ? evPreview(d) : '' }));
       }
     }
   }
   const next = html.join('');
   if (box._h !== next || (next && !box.firstChild)) { box._h = next; box.innerHTML = next; R.wireOrders(box); }
   box.onclick = async (e) => {
-    const bx = e.target.closest('[data-bx]'); if (bx) { EXPANDED.delete(id); return dismiss(id, bx.dataset.bx); }
+    const bx = e.target.closest('[data-bx]'); if (bx) { const k = bx.dataset.bx; EXPANDED.delete(id + k.replace('.done', '')); return dismiss(id, k); }
     const a = e.target.closest('[data-bact]'); if (!a) return;
-    const k = a.dataset.bact, ids = msgs.map((m) => m.id);
+    const k = a.dataset.bact, ids = msgs.map((m) => m.id), kind = a.dataset.k;
+    const pick = () => detect(msgs).find((y) => y.kind === kind);
     if (k === 'notspam') return X.notSpam(ids);
     if (k === 'unsub') return X.unsubscribe(o);
     if (k === 'images') return R.showImages(ids);
     if (k === 'report') return R.modify(ids, { move: 'spam' });
     if (k === 'block') return X.block(from);
     if (k === 'safe') return X.allow(from, ids);
-    if (k === 'copy') { try { await navigator.clipboard.writeText(a.dataset.v); toast('Code copied', { icon: 'check' }); } catch (x2) { toast('Couldn’t copy. Select the code instead.', { err: true }); } return; }
-    if (k === 'ev-open') { EXPANDED.add(id); return R.paintBanners(); }
-    if (k === 'rsvp') return openMenu(a, [{ label: 'Accept', icon: 'check', run: () => rsvp(head, 'Accepted') }, { label: 'Maybe', icon: 'info', run: () => rsvp(head, 'Tentative') }, { label: 'Decline', icon: 'x', run: () => rsvp(head, 'Declined') }]);
-    if (k === 'ev') { const d = detect(msgs).find((y) => y.kind === a.dataset.k); return X.eventDialog(o, head, d && evFrom(d)); }
-    if (k === 'ev-save') return saveInline(box, head);
+    if (k === 'copy') {
+      try { await navigator.clipboard.writeText(a.dataset.v); } catch (x2) { return toast('Couldn’t copy. Select the code instead.', { err: true }); }
+      COPIED = a.dataset.v; R.paintBanners(); setTimeout(() => { COPIED = ''; R.paintBanners(); }, 1800); return;
+    }
+    if (k === 'details') { const key = id + kind; EXPANDED.has(key) ? EXPANDED.delete(key) : EXPANDED.add(key); return R.paintBanners(); }
+    if (k === 'rsvp') return rsvp(head, a.dataset.v);
+    if (k === 'thanks') { a.closest('.mc-meta').remove(); return toast('Thanks', { icon: 'check' }); }
+    if (k === 'add') {
+      const d = pick(); if (!d) return;
+      if (!d.when) return X.eventDialog(o, head, evFrom(d));
+      a.classList.add('busy');
+      const ev = evFrom(d);
+      try { const r = await addEvent(argsOf({ title: ev.title, date: ymd(ev.start), start: ev.allDay ? '' : hm(ev.start), end: ev.allDay || !ev.end ? '' : hm(ev.end), location: ev.location, description: ev.description }, head)); markAdded(head.id, kind, r); }
+      catch (x2) { a.classList.remove('busy'); fail(x2, 'Couldn’t add it to Daylight'); }
+      return;
+    }
+    if (k === 'open') return void window.open(DAYLIGHT, '_blank', 'noopener');
+    if (k === 'ev-save') return saveInline(box, head, a.closest('[data-kind]').dataset.kind);
   };
   const cal = box.querySelector('[data-evcal]'); if (cal) cal.onclick = () => pickCal(cal);
 };
+let COPIED = '', expiry = 0;
+// One timer, so a code turns red the moment its time runs out.
+function expireAt(t) { clearTimeout(expiry); expiry = setTimeout(() => R.paintBanners(), Math.min(t - Date.now() + 500, 2e9)); }
+const answered = (id, kind) => { const x = (S.dismissed || []).find((y) => y.message_id === id && y.kind === kind); return x ? x.answer : localDis().includes(id + ':' + kind + ':yes') ? 'yes' : localDis().includes(id + ':' + kind) ? 'no' : ''; };
+function markAdded(id, kind, r) { EXPANDED.delete(id + kind); DAYS_SEEN.clear(); dismiss(id, kind, 'yes'); toast(`Added “${r.title}” to ${r.calendar_name || 'Daylight'}`, { icon: 'check' }); }
+// What else is on that day in Daylight. null until it has loaded, and if it can't be read the card goes without.
+const DAYS_SEEN = new Map();
+function dayFor(e, isAdded) {
+  const from = new Date(e.start); from.setHours(0, 0, 0, 0);
+  const to = new Date(from); to.setDate(to.getDate() + 1);
+  const key = from.getTime(), hit = DAYS_SEEN.get(key);
+  if (!hit || Date.now() - hit.at > 60000) {
+    DAYS_SEEN.set(key, { at: Date.now(), rows: hit ? hit.rows : null });
+    R.D.dayEvents(from.toISOString(), to.toISOString()).then((rows) => { DAYS_SEEN.set(key, { at: Date.now(), rows: rows || [] }); R.paintBanners(); }).catch(() => {});
+  }
+  const rows = DAYS_SEEN.get(key).rows;
+  return rows && R.cards.dayRows(rows, e, from, to, isAdded);
+}
 function evFrom(d) {
   if (d.kind === 'pay') return { title: `Payment due ${d.amount}`, start: d.when.start, end: null, allDay: true, location: '', description: '' };
   if (d.kind === 'trip') return { title: d.title, start: d.when ? d.when.start : new Date(), end: d.when && d.when.end, allDay: !d.when || d.when.allDay, location: d.from && d.to ? `${d.from} → ${d.to}` : '', description: d.conf ? 'Confirmation ' + d.conf : '' };
@@ -443,7 +484,7 @@ function evPreview(d) {
     <div class="ev-f"><span>When</span><div class="ev-two"><input data-f="date" type="date" value="${ymd(e.start)}"><div class="ev-two"><input data-f="start" type="time" value="${e.allDay ? '' : hm(e.start)}" aria-label="Start time"><input data-f="end" type="time" value="${e.allDay || !e.end ? '' : hm(e.end)}" aria-label="End time"></div></div></div>
     <label class="ev-f"><span>Where</span><input data-f="location" value="${esc(e.location)}" placeholder="Add a place"></label>
     <div class="ev-f"><span>Calendar</span><button type="button" class="scope" data-evcal style="justify-self:start;height:32px;box-shadow:inset 0 0 0 1px var(--line2);border-radius:999px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;font-size:13px">${ic('cal', 'xs')}<span>${esc(calLabel())}</span>${ic('chevD', 'xs')}</button></div>
-    <div class="ev-btns"><button class="btn sm ghost" data-bx="event">Not now</button><button class="btn sm primary" data-bact="ev-save">Add to Daylight</button></div></div>`;
+    <div class="ev-btns"><button class="btn sm ghost" data-bx="${d.kind}">Not now</button><button class="btn sm primary" data-bact="ev-save">Save to Daylight</button></div></div>`;
 }
 async function addEvent(a) {
   if (R.demo) { await R.sleep(300); return { id: 101, title: a.title, calendar_name: calLabel() }; }
@@ -457,11 +498,11 @@ function argsOf(f, head) {
   const s = new Date(`${date}T${st}`); let e = en ? new Date(`${date}T${en}`) : new Date(s.getTime() + 3600e3); if (e <= s) e = new Date(s.getTime() + 3600e3);
   return { ...a, all_day: false, starts_at: s.toISOString(), ends_at: e.toISOString() };
 }
-async function saveInline(box, head) {
+async function saveInline(box, head, kind) {
   const form = box.querySelector('[data-evform]'); const f = {}; form.querySelectorAll('[data-f]').forEach((i) => { f[i.dataset.f] = i.value.trim(); });
   if (!f.date) return toast('Pick a date', { err: true });
   const btn = form.querySelector('[data-bact="ev-save"]'); btn.classList.add('busy'); btn.innerHTML = '<span class="spin sm"></span>Adding';
-  try { const r = await addEvent(argsOf(f, head)); EXPANDED.delete(head.id); dismiss(head.id, 'event', 'yes'); toast(`Added “${r.title}” to ${r.calendar_name || 'Daylight'}`, { icon: 'check', undoLabel: 'Open Daylight', undo: () => window.open(DAYLIGHT, '_blank', 'noopener') }); }
+  try { markAdded(head.id, kind, await addEvent(argsOf(f, head))); }
   catch (e) { btn.classList.remove('busy'); btn.textContent = 'Try again'; fail(e, 'Couldn’t add it to Daylight'); }
 }
 X.eventDialog = (o, head, pre) => {

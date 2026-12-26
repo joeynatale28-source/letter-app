@@ -221,6 +221,10 @@ Object.assign(R.D, {
   async grants() { return grants.map((x) => ({ ...x })); },
   async audit() { return audit.map((x) => ({ ...x })); },
   async calendars() { return R.demoCalendars(); },
+  async dayEvents(from) {
+    const at = (h, m) => { const d = new Date(from); d.setHours(h, m || 0, 0, 0); return d.toISOString(); };
+    return [{ title: 'Swim practice', start: at(16), end: at(17, 15), allDay: false, color: '#3b82c4' }];
+  },
   async addEvent(a) { await new Promise((r) => setTimeout(r, 300)); return { id: uid(), title: a.title, start: a.starts_at, end: a.ends_at, calendar_name: 'Personal' }; },
   async shelfFiles(qs) { return R.demoShelf(qs); },
   async recentPeople() { return rows.map((m) => ({ from_name: m.from_name, from_email: m.from_email, to_addrs: m.to_addrs, folder: m.folder, received_at: m.received_at })); },
