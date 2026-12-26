@@ -1,5 +1,4 @@
-/* Letter — the order card. The sync reads order mail once and keeps a row per order (mail_orders); this draws it, and
-   asks the server for a carrier check when an open parcel has not been checked today. */
+/* Letter — the order card. The sync reads order mail once and keeps a row per order (mail_orders); this only draws it. */
 (() => {
 'use strict';
 const R = window.R;
@@ -23,44 +22,17 @@ const dateText = (iso) => dayOf(iso).toLocaleDateString([], { weekday: 'short', 
 const whenText = (iso) => `${shortDay(iso)} at ${new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 // Only what the mail said, with real dates (never "tomorrow", which goes stale and can argue with the stage).
 const STAGES = [['ordered', 'Ordered', 'receipt'], ['shipped', 'Shipped', 'package'], ['out', 'Out for delivery', 'truck'], ['delivered', 'Delivered', 'check']];
-const LIVE = { AvailableForPickup: 'Ready for pickup', DeliveryFailure: 'Delivery attempt missed', Exception: 'Problem with delivery', Returned: 'Returned to sender' };
 const shortDay = (iso) => new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 function words(o) {
   const note = o.eta_note ? ' ' + o.eta_note : '';
   const at = Math.max(0, STAGES.findIndex((s) => s[0] === o.status));
-  // What the carrier says itself, when Letter has asked it (the server's scheduled check, saved on the order).
-  const live = o.status !== 'delivered' && LIVE[o.live_status];
-  const state = live ? live : o.delayed ? 'Delayed' : ['Order placed', 'Shipped', 'Out for delivery', 'Delivered'][at];
+  const state = o.delayed ? 'Delayed' : ['Order placed', 'Shipped', 'Out for delivery', 'Delivered'][at];
   const n = o.eta ? daysAway(o.eta) : null;
-  const big = o.status === 'delivered' ? 'Delivered' : live ? live
+  const big = o.status === 'delivered' ? 'Delivered'
     : n == null ? (o.status === 'out' ? 'Out for delivery' : o.status === 'shipped' ? 'On the way' : 'Getting your order ready')
       : n < 0 ? `Was expected ${dateText(o.eta)}` : `Arriving ${dateText(o.eta)}${note}`;
   const got = o.status === 'delivered' && (o.delivered_at || o.last_at);
   return { at, state, big, when: got ? whenText(got) : '' };
-}
-// One line on where the status comes from. A check that failed keeps the last known status and says so.
-const known = (o) => !!(o.live_status && o.live_status !== 'NotFound' && o.checked_at);
-function source(o, carrier) {
-  if (ASKING.has(o.id)) return `Checking with ${esc(carrier || 'the carrier')}…`;
-  const base = known(o) ? `From ${esc(carrier || 'the carrier')}, checked ${esc(R.fmtAgo(o.checked_at))}` : 'Based on your email';
-  if (o.status === 'delivered' || !o.check_error || /^(unknown_carrier|postcode)$/.test(o.check_error)) return base;
-  return base + (o.check_error === 'not_found' ? `. ${esc(carrier || 'The carrier')} has no update yet` : '. Couldn’t check, trying again tomorrow');
-}
-// The free tracking plan is 3 lookups a day (UTC), so a parcel is asked about once a day at most, only while its email is
-// open, and never once the day's 3 are gone. The server enforces the same.
-const ASKING = new Set(), TRIED = new Set(), utcDay = () => new Date().toISOString().slice(0, 10);
-function due(o) {
-  const today = utcDay(), used = (S.orders || []).filter((x) => x.check_ref === today);
-  return !R.demo && !!(S.config && S.config.live_tracking) && /^[0-9a-f-]{36}$/.test(o.id) && o.status !== 'delivered' && o.live_status !== 'Returned' && !!o.tracking && o.check_ref !== today
-    && !/^(unknown_carrier|postcode)$/.test(o.check_error || '') && Date.now() - Date.parse(o.last_at) < 30 * 864e5
-    && used.length < 3 && !used.some((x) => /^(quota|key)$/.test(x.check_error || '')) && !TRIED.has(o.id + today);
-}
-async function checkNow(o) {
-  TRIED.add(o.id + utcDay()); ASKING.add(o.id);
-  let row = null; try { row = (await R.mailApi('track_order', { id: o.id })).order; } catch (e) { /* the card keeps what it has */ }
-  ASKING.delete(o.id);
-  if (row) S.orders = (S.orders || []).map((x) => (x.id === row.id ? { ...x, ...row } : x));
-  if (R.paintBanners) R.paintBanners();
 }
 const field = (label, value, mono) => value ? `<button type="button" class="oc-f" data-oc="copy" data-v="${esc(value)}" aria-label="Copy ${esc(label.toLowerCase())} ${esc(value)}"><span>${label}</span><b${mono ? ' class="mono"' : ''}>${esc(value)}</b><i class="oc-cp">${ic('copy', 'xs')}</i><i class="oc-ok">${ic('check', 'xs')}Copied</i></button>` : '';
 const fact = (label, value) => value ? `<div class="oc-v"><span>${label}</span><b>${esc(value)}</b></div>` : '';
@@ -72,7 +44,7 @@ function card(o, msgs) {
   const hideImg = !o.image_url || (src && R.blockImages(src));
   const name = o.product || (o.merchant ? `Order from ${o.merchant}` : 'Your package');
   const merchant = o.merchant && o.merchant === o.merchant.toUpperCase() && /\s/.test(o.merchant) ? o.merchant.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase()) : o.merchant;
-  const answered = stored('letter.orderOk').includes(o.id), from = source(o, carrier);
+  const answered = stored('letter.orderOk').includes(o.id);
   const logo = carrier ? `<img src="assets/carriers/${o.carrier}.svg" alt="">` : '';
   return `<div class="oc-wrap" data-bn="order" data-oid="${esc(o.id)}"><section class="oc${o.delayed ? ' late' : ''}" aria-label="Order status: ${esc(state)}">
     <div class="oc-top" data-oc="more">
@@ -92,13 +64,12 @@ function card(o, msgs) {
       <div class="oc-grid">
         ${field('Order number', o.order_no)}${field('Tracking number', o.tracking, true)}
         ${fact('Carrier', carrier)}${fact('Shipped', o.shipped_at && shortDay(o.shipped_at))}${fact('Deliver to', o.ship_to)}
-        ${o.live_detail ? `<div class="oc-v oc-item"><span>Latest from ${esc(carrier || 'the carrier')}</span><b>${esc(o.live_detail)}${o.live_location || o.live_at ? ` <em>${esc([o.live_location, o.live_at && whenText(o.live_at)].filter(Boolean).join(', '))}</em>` : ''}</b></div>` : ''}
         <div class="oc-v oc-item"><span>Item${o.items > 1 ? 's' : ''}</span><b>${esc(name)}${o.items > 0 ? ` <em>Qty ${o.items}</em>` : ''}</b></div>
       </div>
       ${src ? `<button type="button" class="link oc-view" data-oc="show" data-id="${esc(src.id)}">View order email</button>` : ''}
     </div></div>
   </section>
-  <div class="oc-meta">${answered ? `<span>${from}</span>` : `<span>${from} · Correct?</span><button type="button" class="icon-btn" data-oc="yes" aria-label="Yes, this is right">${ic('thumbUp', 'xs')}</button><button type="button" class="icon-btn" data-oc="no" aria-label="No, hide cards from this sender">${ic('thumbDown', 'xs')}</button>`}<button type="button" class="icon-btn" data-oc="close" aria-label="Dismiss card">${ic('x', 'xs')}</button></div></div>`;
+  <div class="oc-meta">${answered ? '' : `<span>Based on your email · Correct?</span><button type="button" class="icon-btn" data-oc="yes" aria-label="Yes, this is right">${ic('thumbUp', 'xs')}</button><button type="button" class="icon-btn" data-oc="no" aria-label="No, hide cards from this sender">${ic('thumbDown', 'xs')}</button>`}<button type="button" class="icon-btn" data-oc="close" aria-label="Dismiss card">${ic('x', 'xs')}</button></div></div>`;
 }
 // The orders this conversation is about.
 R.ordersFor = (msgs) => {
@@ -124,7 +95,7 @@ function delivered(msgs, d) {
 R.orderCards = (msgs, d) => {
   const got = delivered(msgs, d), list = R.ordersFor(msgs).map((o) => (got && got.id === o.id ? got : o));
   if (got && !list.includes(got)) list.unshift(got);
-  return list.filter((o) => !muted(o) && !stored('letter.orderClosed').includes(o.id + ':' + o.status)).slice(0, 3).map((o) => { SEEN.set(o.id, o); if (due(o)) checkNow(o); return card(o, msgs); });
+  return list.filter((o) => !muted(o) && !stored('letter.orderClosed').includes(o.id + ':' + o.status)).slice(0, 3).map((o) => { SEEN.set(o.id, o); return card(o, msgs); });
 };
 R.hasDelivery = (msgs, d) => !!delivered(msgs, d);
 async function copy(b) {
