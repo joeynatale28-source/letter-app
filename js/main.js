@@ -118,7 +118,7 @@ function openPop(qi, setQ) {
   const has = qi.value.trim();
   const chips = [['From', 'from:'], ['To', 'to:'], ['Subject', 'subject:'], ['Has attachment', 'has:attachment'], ['Unread', 'is:unread'], ['Starred', 'is:starred'], ['Past 7 days', 'newer_than:7d'], ['Past 30 days', 'newer_than:30d']];
   const rec = recents().filter((x) => x !== has);
-  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a.provider)}<span>${esc(R.accFull(a))}</span></button>`).join('') : '';
+  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a)}<span>${esc(R.accFull(a))}</span></button>`).join('') : '';
   const folders = (R.MAIL || {}).label ? '' : (R.folderNames ? R.folderNames() : []).slice(0, 8).map((n) => `<button data-pi data-add="${esc(/\s/.test(n) ? `folder:"${n}"` : 'folder:' + n)}">${ic('folder', 'xs')}<span>${esc(n.split('/').join(' / '))}</span></button>`).join('');
   if (!POP) { POP = document.createElement('div'); POP.className = 'spop'; POP.setAttribute('role', 'listbox'); POP.setAttribute('aria-label', 'Search suggestions'); document.body.appendChild(POP); }
   const saved = R.savedSearches ? R.savedSearches() : [];
@@ -241,7 +241,7 @@ function renderSide() {
     const on = M.account === a.id;
     const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
     const tip = `${a.email}${warn ? ' · ' + R.acctProblem(a) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}`;
-    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a.provider)}${n && showCount ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">@${esc(a.email.split('@')[1] || '')}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}${showCount ? `<span class="row-end side-num rail-hide">${n ? num(n) : ''}</span>` : ''}</button>`;
+    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a)}${n && showCount ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">@${esc(a.email.split('@')[1] || '')}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}${showCount ? `<span class="row-end side-num rail-hide">${n ? num(n) : ''}</span>` : ''}</button>`;
   };
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });

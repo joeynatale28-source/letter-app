@@ -139,7 +139,7 @@ async function headersOf(token: string, a: Account, providerId: string): Promise
 // Checks messages that haven't been looked at yet, then any sender domain not looked up in the last week.
 export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 30_000, limit = 200) {
   const stop = Date.now() + budgetMs
-  let q = db.from('mail_messages').select('id,user_id,account_id,provider_id,folder,from_email,auth').or(`auth.is.null,auth->>v.is.null,auth->>v.neq.${VERSION}`).order('received_at', { ascending: false }).limit(limit)
+  let q = db.from('mail_messages').select('id,user_id,account_id,provider_id,folder,from_email').or(`auth.is.null,auth->>v.is.null,auth->>v.neq.${VERSION}`).order('received_at', { ascending: false }).limit(limit)
   if (onlyUser) q = q.eq('user_id', onlyUser)
   const { data: rows, error } = await q
   if (error) throw error
@@ -153,7 +153,7 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
       try { accts.set(m.account_id, a && a.status !== 'reauth' ? { a: a as Account, token: await accessToken(db, a as Account) } : null) } catch { accts.set(m.account_id, null) }
     }
     // Mail servers get one connection for the whole batch.
-    const own = [...new Set(list.slice(i, i + 8).map((m) => m.account_id))].map((id) => accts.get(id)).filter((c) => c?.a.provider === 'imap' && !c.a.server?.bridge)
+    const own = [...new Set(list.slice(i, i + 8).map((m) => m.account_id))].map((id) => accts.get(id)).filter((c) => c?.a.provider === 'imap')
     const around = own.reduce((run, c) => () => withImap(c!.a, c!.token, run), () => batch())
     const batch = () => Promise.all(list.slice(i, i + 8).map(async (m) => {
       const c = accts.get(m.account_id); if (!c) return
@@ -162,8 +162,6 @@ export async function verify(db: SupabaseClient, onlyUser?: string, budgetMs = 3
       const none = { dmarc: '', spf: '', dkim: '', domain: '', v: VERSION }
       // Mail you wrote has nothing to verify.
       if (m.folder === 'sent' || m.folder === 'drafts') auth = none
-      // A Proton Bridge account was checked when the Mac handed the message over; its headers can't be asked for again.
-      else if (c.a.server?.bridge) auth = { ...none, ...(m.auth || {}), v: VERSION }
       else {
         try {
           const h = await headersOf(c.token, c.a, m.provider_id)

@@ -171,11 +171,11 @@ const D = {
 R.D = D; R.P3 = R.P4 = R.P5 = true;
 
 // ---------- Accounts: health in plain words ----------
-R.isStale = (a) => !R.isBridge(a) && a.status === 'active' && !!a.last_sync_ok_at && !!S.acctAt && Date.now() - S.acctAt < 330_000 && S.acctAt - new Date(a.last_sync_ok_at).getTime() > STALE_MS;
-R.acctProblem = (a) => R.isBridge(a) ? R.bridgeProblem(a) : a.status === 'reauth' ? 'Sign in again to keep this inbox up to date'
+R.isStale = (a) => a.status === 'active' && !!a.last_sync_ok_at && !!S.acctAt && Date.now() - S.acctAt < 330_000 && S.acctAt - new Date(a.last_sync_ok_at).getTime() > STALE_MS;
+R.acctProblem = (a) => a.status === 'reauth' ? 'Sign in again to keep this inbox up to date'
   : a.status === 'error' ? (a.status_detail || 'Sync is failing')
   : R.isStale(a) ? `Not synced since ${R.fmtAgo(a.last_sync_ok_at)}` : '';
-R.syncLine = (a) => R.isBridge(a) ? R.bridgeLine(a) : a.status === 'reauth' ? 'Needs you to sign in again' : !a.last_sync_ok_at ? (a.last_error ? 'First sync failed' : 'First sync running…') : `Synced ${R.fmtAgo(a.last_sync_ok_at)}`;
+R.syncLine = (a) => a.status === 'reauth' ? 'Needs you to sign in again' : !a.last_sync_ok_at ? (a.last_error ? 'First sync failed' : 'First sync running…') : `Synced ${R.fmtAgo(a.last_sync_ok_at)}`;
 const acctOf = (id) => S.accounts.find((a) => a.id === id);
 const provName = R.provName;
 
@@ -491,7 +491,7 @@ function toolbar() { R.renderToolbar(title(), folderTools(), { q: MAIL.q, sub: s
 const scopeName = () => (tabsOn() ? MAIL.cat[0].toUpperCase() + MAIL.cat.slice(1) : MAIL.q ? 'results' : title());
 function toolsHtml() {
   const cur = acctOf(MAIL.account);
-  const scope = S.accounts.length > 1 ? `<button class="scope ${cur ? 'one' : ''}" data-m="acct-menu" aria-haspopup="menu" title="${esc(cur ? 'Showing ' + cur.email : 'All accounts')}" aria-label="${esc(cur ? 'Showing ' + cur.email : 'All accounts')}">${cur ? R.provLogo(cur.provider) + `<span class="scope-t">${esc(cur.email.split('@')[0])}</span>` : `<span class="stack">${S.accounts.slice(0, 3).map((a) => R.accAv(a)).join('')}</span><span class="scope-t">All accounts</span>`}${ic('chevD', 'xs')}</button>` : '';
+  const scope = S.accounts.length > 1 ? `<button class="scope ${cur ? 'one' : ''}" data-m="acct-menu" aria-haspopup="menu" title="${esc(cur ? 'Showing ' + cur.email : 'All accounts')}" aria-label="${esc(cur ? 'Showing ' + cur.email : 'All accounts')}">${cur ? R.provLogo(cur) + `<span class="scope-t">${esc(cur.email.split('@')[0])}</span>` : `<span class="stack">${S.accounts.slice(0, 3).map((a) => `<span class="acc-av pav">${R.provLogo(a)}</span>`).join('')}</span><span class="scope-t">All accounts</span>`}${ic('chevD', 'xs')}</button>` : '';
   const shown = MAIL.threads.slice(0, MAIL.limit), all = shown.length && shown.every((t) => SEL.has(t.key));
   const label = SEL.size && all ? 'Clear selection' : 'Select all in ' + scopeName();
   const box = `<button class="chk mx-all ${SEL.size ? 'on' : ''}" data-m="pick-all" role="checkbox" aria-checked="${all ? 'true' : SEL.size ? 'mixed' : 'false'}" aria-label="${esc(label)}" data-tip="${esc(label)}" ${shown.length ? '' : 'disabled'}>${all ? ic('check', 'xs') : SEL.size ? ic('minus', 'xs') : ''}</button>`;
@@ -546,7 +546,7 @@ function searchNote() {
 }
 function acctNote() {
   const a = acctOf(MAIL.account); if (!a || MAIL.q) return '';
-  return `<div class="note" role="status"><span class="n-ic">${R.provLogo(a.provider)}</span><span class="t">Showing ${esc(a.email)} only. Counts and folders are for this account.</span><button class="link" data-m="chip-acct" data-id="">Show all</button></div>`;
+  return `<div class="note" role="status"><span class="n-ic">${R.provLogo(a)}</span><span class="t">Showing ${esc(a.email)} only. Counts and folders are for this account.</span><button class="link" data-m="chip-acct" data-id="">Show all</button></div>`;
 }
 function trashNote() {
   if (MAIL.folder !== 'trash' || MAIL.q || MAIL.label || !MAIL.threads.length) return '';
@@ -589,8 +589,8 @@ function spamNote() {
   return `<div class="note" role="status"><span class="n-ic">${ic('spam', 'sm')}</span><span class="t">Spam is cleared by your provider after about 30 days.</span><button class="btn sm danger" data-m="empty-spam">Empty Spam</button></div>`;
 }
 function banners() {
-  const show = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && (a.status !== 'active' || R.isStale(a) || (R.isBridge(a) && R.bridgeState(a) !== 'ok')));
-  return show.map((a) => `<div class="note warn" role="status"><span class="n-ic">${ic('warn', 'sm')}</span><span class="t"><b>${esc(R.accFull(a))}</b> · ${esc(R.acctProblem(a))}</span>${a.status === 'reauth' ? `<button class="btn sm primary" data-m="reconnect" data-id="${a.id}">Sign in again</button>` : `${R.isBridge(a) ? '' : `<button class="link" data-m="sync-one" data-id="${a.id}">Sync now</button>`}`}</div>`).join('');
+  const show = S.accounts.filter((a) => (!MAIL.account || a.id === MAIL.account) && (a.status !== 'active' || R.isStale(a)));
+  return show.map((a) => `<div class="note warn" role="status"><span class="n-ic">${ic('warn', 'sm')}</span><span class="t"><b>${esc(R.accFull(a))}</b> · ${esc(R.acctProblem(a))}</span>${a.status === 'reauth' ? `<button class="btn sm primary" data-m="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="link" data-m="sync-one" data-id="${a.id}">Sync now</button>`}</div>`).join('');
 }
 const HUES = ['#5b8def', '#e0705a', '#4db3a6', '#d9a441', '#9b7fe0', '#d9739a', '#74ad62', '#5aaed6'];
 // A company logo and checkmark appear only for mail that passed the sender check (DMARC). Without a message (contacts),
@@ -666,6 +666,17 @@ function personAv(name, email, cls = 's36', msg) {
   return `<span class="av ${cls} pav" style="--pc:${HUES[h % HUES.length]}" aria-hidden="true">${esc(letter)}</span>`;
 }
 R.personAv = personAv;
+// The same face for a system notification, as a picture: the sender's logo, else their initials on their colour.
+R.noticeIcon = (m) => {
+  const b = brandOf(m.from_email, m, m.from_name);
+  if (b && b.logo) return /^data:/.test(b.logo) ? b.logo : R.markSrc(b.logo);
+  let h = 0; for (const ch of hueKey(m.from_name, m.from_email)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const c = document.createElement('canvas'); c.width = c.height = 96;
+  const g = c.getContext('2d'), probe = document.body.appendChild(document.createElement('i')); probe.style.color = HUES[h % HUES.length];
+  g.fillStyle = getComputedStyle(probe).color; probe.remove(); g.beginPath(); g.arc(48, 48, 48, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.font = '600 38px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(initialsFor(m.from_name, m.from_email), 48, 51);
+  return c.toDataURL();
+};
 const tickFor = (m) => { const b = m && m.folder !== 'sent' && brandOf(m.from_email, m); return b && b.verified ? `<span class="vtick" title="Verified sender: ${esc(b.domain)}" aria-label="Verified sender">${ic('check', 'xs')}</span>` : ''; };
 // The name a person goes by: your own edit in Contacts, else the name their provider sends.
 // "Support" or "Billing" alone says nothing: the company goes in front.
@@ -710,12 +721,11 @@ function rowHtml(t, i) {
   const labs = labelsOn(t).filter((l) => l.name.toLowerCase() !== folderName().toLowerCase()).slice(0, 2).map((l) => `<span class="chip">${ic('folder', 'xs')}${esc(leafOf(l.name))}</span>`).join('');
   const woke = MAIL.folder === 'inbox' && !MAIL.q && t.at && t.at !== m.received_at;
   const snz = m.snoozed_until && new Date(m.snoozed_until) > new Date() ? `<span class="chip snz">${ic('snooze', 'xs')}${esc(when(m.snoozed_until))}</span>` : '';
-  const acc = a.email ? `<span class="r-prov" role="img" title="${esc(a.email)}" aria-label="${esc(a.email)}">${R.provLogo(a.provider)}</span>` : '';
+  const acc = a.email ? `<span class="r-prov" role="img" title="${esc(a.email)}" aria-label="${esc(a.email)}">${R.provLogo(a)}</span>` : '';
   const risk = t.risk && MAIL.folder !== 'spam' ? `<span class="chip risk">${ic('shieldX', 'xs')}Suspicious</span>` : '';
   const dr = m._draft;
   const drChips = dr ? `${MAIL.folder !== 'drafts' ? '<span class="chip">Draft</span>' : ''}${dr.source === 'muse' ? `<span class="chip muse">${R.aiMark(dr.source_name || 'Muse')}Drafted by ${esc(dr.source_name || 'Muse')}</span>` : ''}${dr.status === 'scheduled' ? `<span class="chip snz">${ic('clock', 'xs')}Scheduled ${esc(dayTime(dr.send_at))}</span>` : ''}${dr.status === 'failed' ? `<span class="chip risk">${ic('warn', 'xs')}Not sent</span>` : ''}${dr.status === 'sending' ? `<span class="chip">Sending…</span>` : ''}` : '';
-  const via = dr ? '' : R.protonVia(m), proton = via ? `<span class="chip" title="Forwarded from ${esc(via)}">Proton</span>` : '';
-  const l3 = `${drChips}${proton}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}`;
+  const l3 = `${drChips}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}`;
   const at = viewFolder(t.folders || [m.folder]);
   const rb = (act, icon, tip) => `<button class="icon-btn" data-m="${act}" data-k="${k}" data-tip="${tip}" aria-label="${tip}">${ic(icon, 'sm')}</button>`;
   const readBtn = rb('toggle-read', t.unread ? 'mailOpen' : 'unread', t.unread ? 'Mark as read' : 'Mark as unread');
@@ -1037,7 +1047,7 @@ function paintReader() {
   const subj = head.subject || (msgs.find((x) => x.subject) || {}).subject || '(no subject)';
   const folder = viewFolder(msgs.map((x) => x.folder));
   const labels = [...new Set(msgs.flatMap((m) => m.labels || []))].map((pid) => S.labels.find((l) => l.account_id === o.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean);
-  const meta = `${msgs.length > 1 ? `<span class="rd-count">${msgs.length} messages</span>` : ''}${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${R.protonVia(head) ? `<span class="chip" title="Forwarded from ${esc(R.protonVia(head))}">Proton · ${esc(R.protonVia(head))}</span>` : ''}${labels.map((l) => `<span class="chip lab">${ic('folder', 'xs')}${esc(pathOf(l.name))}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Take out of ${esc(l.name)}" title="Take out of this folder">${ic('x', 'xs')}</button></span>`).join('')}${R.aiButton ? R.aiButton() : ''}${msgs.length > 2 ? `<button type="button" class="rd-jump" data-m="latest" hidden>${ic('chevD', 'xs')}Latest message</button>` : ''}`;
+  const meta = `${msgs.length > 1 ? `<span class="rd-count">${msgs.length} messages</span>` : ''}${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${labels.map((l) => `<span class="chip lab">${ic('folder', 'xs')}${esc(pathOf(l.name))}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Take out of ${esc(l.name)}" title="Take out of this folder">${ic('x', 'xs')}</button></span>`).join('')}${R.aiButton ? R.aiButton() : ''}${msgs.length > 2 ? `<button type="button" class="rd-jump" data-m="latest" hidden>${ic('chevD', 'xs')}Latest message</button>` : ''}`;
   const html = `<div class="rd-scroll" data-key="${esc(o.key)}" data-look="${esc([document.documentElement.dataset.theme, S.cfg.darkMail, S.cfg.remoteImages].join())}">
     <header class="rd-head"><div class="rd-col">
       ${paneOn() ? '' : `<button class="icon-btn rd-back" data-m="close" aria-label="Back to the list" data-tip="Back">${ic('chevL')}</button>`}
@@ -1712,7 +1722,7 @@ async function syncNow(accountId) {
 // ---------- Delete forever and Empty Trash (Trash and Spam only) ----------
 // Gmail only lets an app delete mail forever with full access to the mailbox, which Letter does not ask for.
 // Outlook allows delete-forever with the access Letter already has. Gmail only does once you give that account more.
-const canForever = (a) => !!a && !R.isBridge(a) && (a.provider === 'outlook' || a.provider === 'imap' || (a.scopes || []).includes('https://mail.google.com/'));
+const canForever = (a) => !!a && (a.provider === 'outlook' || a.provider === 'imap' || (a.scopes || []).includes('https://mail.google.com/'));
 function gmailForever(accts) {
   const many = accts.length > 1;
   openDialog({ title: 'Gmail needs one more permission', body: `<p>To delete mail forever, Google makes Letter ask for full access to the mailbox (“read, compose, send, and permanently delete”). Letter only uses it when you press Delete forever or Empty Trash, and assistants can’t use it.</p><p class="dlg-note">You’ll sign in to Google and can say no there. Each Gmail account is allowed separately. Without it, Gmail empties Trash and Spam by itself after 30 days.</p>`,
@@ -1834,7 +1844,7 @@ async function onClick(e) {
     if (act === 'unlabel') return takeOut(idsOf(MAIL.open.key), b.dataset.name);
     if (act === 'search-all') { MAIL.label = null; MAIL.folder = 'inbox'; const q0 = MAIL.q; MAIL.q = ''; return R.search(q0); }
     if (act === 'chip-filter') { MAIL.filter = b.dataset.v; MAIL.threads = threadsOf(MAIL.list); MAIL.sel = 0; return paint(true); }
-    if (act === 'acct-menu') return openMenu(b, [{ head: 'Show mail from' }, { label: 'All accounts', icon: 'inbox', sub: `${S.accounts.length} accounts`, check: !MAIL.account, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: null, label: MAIL.label, q: MAIL.q }) }, { sep: 1 }, ...S.accounts.map((a) => ({ label: R.accFull(a), prov: a.provider, check: MAIL.account === a.id, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: a.id, label: MAIL.label, q: MAIL.q }) })), { sep: 1 }, { label: 'Add account', icon: 'plus', run: () => R.addAccountDialog() }], { cls: 'acct-names' });
+    if (act === 'acct-menu') return openMenu(b, [{ head: 'Show mail from' }, { label: 'All accounts', icon: 'inbox', sub: `${S.accounts.length} accounts`, check: !MAIL.account, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: null, label: MAIL.label, q: MAIL.q }) }, { sep: 1 }, ...S.accounts.map((a) => ({ label: R.accFull(a), prov: a, check: MAIL.account === a.id, run: () => R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: a.id, label: MAIL.label, q: MAIL.q }) })), { sep: 1 }, { label: 'Add account', icon: 'plus', run: () => R.addAccountDialog() }], { cls: 'acct-names' });
     if (act === 'chip-acct') return R.showMail({ folder: MAIL.label ? 'all' : MAIL.folder, account: b.dataset.id || null, label: MAIL.label, q: MAIL.q });
     if (act === 'inbox') return toInbox(idsOf(k || (MAIL.open && MAIL.open.key)));
     if (act === 'archive' || act === 'trash' || act === 'spam') return modify(idsOf(k || (MAIL.open && MAIL.open.key)), { move: act });

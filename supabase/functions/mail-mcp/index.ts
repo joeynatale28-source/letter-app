@@ -8,6 +8,7 @@ import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@1
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { dispatchMcp } from './protocol.js'
 import { cleanHtml } from '../mail/html.ts'
+import { ownAddresses } from '../mail/own.ts'
 
 // The settings an assistant may see and change, with their defaults. Nothing else in Letter's settings is reachable.
 const SETTINGS: Record<string, unknown> = { theme: 'system', rows: 'two', markRead: 'open', readingPane: 'right', shortcuts: true, categories: true, unreadCount: 'show', darkMail: 'dark' }
@@ -106,16 +107,16 @@ async function replyTo(uid: string, A: any[], a: any) {
   const { data: m } = await db.from('mail_messages').select('id,account_id,subject,from_name,from_email,reply_to,to_addrs,cc_addrs,received_at').eq('user_id', uid).eq('id', a.message_id).maybeSingle()
   if (!m) throw Error('No such message')
   const acct = A.find((x) => x.id === m.account_id); if (!acct) throw Error('That account was removed')
-  const me = acct.email.toLowerCase()
-  const fromMe = String(m.from_email).toLowerCase() === me
+  const own = ownAddresses(acct)
+  const fromMe = own.includes(String(m.from_email).toLowerCase())
   const to = fromMe ? (m.to_addrs || []) : ((m.reply_to || []).length ? m.reply_to : [{ name: m.from_name, email: m.from_email }])
-  const cc = a.reply_all ? [...(m.to_addrs || []), ...(m.cc_addrs || [])].filter((x: any) => x.email && x.email.toLowerCase() !== me && !to.some((t: any) => t.email === x.email)) : []
+  const cc = a.reply_all ? [...(m.to_addrs || []), ...(m.cc_addrs || [])].filter((x: any) => x.email && !own.includes(x.email.toLowerCase()) && !to.some((t: any) => t.email === x.email)) : []
   const subject = /^re:/i.test(m.subject || '') ? m.subject : 'Re: ' + (m.subject || '')
   return { m, acct, to, cc, subject, mode: a.reply_all ? 'reply_all' : 'reply' }
 }
 
 async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
-  const { data: accts } = await db.from('mail_accounts').select('id,provider,email,label,status,display_name').eq('user_id', uid).order('position')
+  const { data: accts } = await db.from('mail_accounts').select('id,provider,email,label,status,display_name,server').eq('user_id', uid).order('position')
   // A connection limited to some accounts sees and touches only those.
   const scoped = Array.isArray(grant.accounts)
   const A = (accts || []).filter((x) => !scoped || grant.accounts.includes(x.id))

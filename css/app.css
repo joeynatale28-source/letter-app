@@ -1612,8 +1612,12 @@ select.inp:hover { background-color: var(--field-hover); }
 @media (max-width: 480px) { .of-tip { flex-direction: column; align-items: stretch; } }
 .pick-dlg .dlg-b { padding-bottom: 20px; }
 
-/* Proton set-up: the pairing code and the commands to copy. */
-.proton-dlg .of-sv { margin-top: 16px; justify-items: start; }
-.proton-dlg .of { justify-self: stretch; }
-.proton-dlg .code-box { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; }
-.proton-dlg .steps + .dlg-note { margin-top: 14px; }
+/* Provider logos (assets/providers): one file each, with a second one where the mark needs it on dark. */
+span.plogo { display: inline-grid; place-items: center; }
+span.plogo img { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain; }
+span.plogo .dk, :root[data-theme="dark"] span.plogo .lt { display: none; }
+:root[data-theme="dark"] span.plogo .dk { display: block; }
+.lx .scope .stack .acc-av.pav { background: var(--panel); }
+.pav .plogo { width: 12px; height: 12px; }
+.pick-prov { max-height: min(64vh, 560px); overflow-y: auto; }
+.of-steps { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--ink2); }

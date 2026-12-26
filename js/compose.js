@@ -13,6 +13,23 @@ const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
 const MAX_UPLOAD = 18 * 1024 * 1024;
 let CS = null;
 R.composeOpen = () => !!CS;
+// Every address that is this account: its own, its aliases, and for iCloud the same name at icloud.com, me.com and mac.com.
+// The server picks the sending address the same way (functions/mail/send.ts).
+const APPLE = ['icloud.com', 'me.com', 'mac.com'];
+R.ownAddresses = (a) => {
+  if (!a) return [];
+  const email = a.email.toLowerCase(), [name, dom] = email.split('@');
+  return [...new Set([email, ...((a.server || {}).aliases || []), ...(APPLE.includes(dom) ? APPLE.map((d) => name + '@' + d) : [])])];
+};
+R.fromNotes = new Map();   // message id -> the line compose shows under From
+R.noteFrom = (m, a) => {
+  if (!a || R.provKey(a) !== 'icloud' || m.folder === 'sent') return;
+  const to = [...(m.to_addrs || []), ...(m.cc_addrs || [])].map((x) => String(x.email || '').toLowerCase()), own = R.ownAddresses(a);
+  if (to.includes(a.email.toLowerCase())) return;
+  const alias = to.find((x) => own.includes(x));
+  if (alias) R.fromNotes.set(m.id, `Sends from ${alias}, the address this was sent to.`);
+  else if (to.length) R.fromNotes.set(m.id, `This wasn’t sent to ${a.email}. If it came through Hide My Email, a reply from Letter shows your real address. To keep it hidden, reply in Apple’s Mail.`);
+};
 R.composeRef = () => (CS && CS.d.ref_message_id) || null;
 
 // ---------- People for autocomplete: Contacts first, then everyone you've written to or heard from ----------
@@ -33,12 +50,12 @@ const parseAddr = (raw) => { const m = String(raw).match(/^\s*"?([^"<]*?)"?\s*<(
 const quoteHead = (m) => `On ${new Date(m.received_at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}, ${esc(m.from_name || m.from_email)} &lt;${esc(m.from_email)}&gt; wrote:`;
 async function seedFrom(mode, m) {
   const acct = S.accounts.find((a) => a.id === m.account_id) || S.accounts[0];
-  const me = (acct ? acct.email : '').toLowerCase();
-  const fromMe = String(m.from_email).toLowerCase() === me;
+  const own = R.ownAddresses(acct), fromMe = own.includes(String(m.from_email).toLowerCase());
+  R.noteFrom(m, acct);
   let to = [], cc = [];
   if (mode === 'reply' || mode === 'reply_all') {
     to = fromMe ? (m.to_addrs || []) : ((m.reply_to || []).length ? m.reply_to : [{ name: m.from_name, email: m.from_email }]);
-    if (mode === 'reply_all') cc = [...(m.to_addrs || []), ...(m.cc_addrs || [])].filter((x) => x.email && x.email.toLowerCase() !== me && !to.some((t) => t.email.toLowerCase() === x.email.toLowerCase()));
+    if (mode === 'reply_all') cc = [...(m.to_addrs || []), ...(m.cc_addrs || [])].filter((x) => x.email && !own.includes(x.email.toLowerCase()) && !to.some((t) => t.email.toLowerCase() === x.email.toLowerCase()));
   }
   const base = String(m.subject || '').replace(/^((re|fwd?|aw|sv):\s*)+/i, '');
   const subject = mode === 'forward' ? 'Fwd: ' + base : 'Re: ' + base;
@@ -125,13 +142,13 @@ function build(d, opts) {
 function placeCaretStart(elm) { try { const r = document.createRange(); r.setStart(elm, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {} }
 function paintFrom() {
   const a = S.accounts.find((x) => x.id === CS.d.account_id);
-  CS.el.querySelector('[data-from]').innerHTML = a ? `<span class="cs-prov" aria-hidden="true">${R.provLogo(a.provider)}</span><span>${esc(R.accFull(a))}</span>${ic('chevD', 'xs')}` : '<span class="em">Connect an account to send</span>';
-  // Mail forwarded from Proton is answered from the account that received it: say so before sending.
-  const via = a && R.protonSeen.get(CS.d.ref_message_id), row = CS.el.querySelector('[data-from]').closest('.cs-f');
+  CS.el.querySelector('[data-from]').innerHTML = a ? `<span class="cs-prov" aria-hidden="true">${R.provLogo(a)}</span><span>${esc(R.accFull(a))}</span>${ic('chevD', 'xs')}` : '<span class="em">Connect an account to send</span>';
+  // Say which address a reply leaves from when it isn't the account's own.
+  const text = a && R.fromNotes.get(CS.d.ref_message_id), row = CS.el.querySelector('[data-from]').closest('.cs-f');
   let note = CS.el.querySelector('.cs-via');
-  if (!via) return note && note.remove();
+  if (!text) return note && note.remove();
   if (!note) { note = document.createElement('div'); note.className = 'cs-sched cs-via'; row.after(note); }
-  note.textContent = `Forwarded from ${via}. Your reply goes from ${a.email}, not from your Proton address.`;
+  note.textContent = text;
 }
 function paintList(k) {
   const box = CS.el.querySelector(`[data-list="${k}"]`), inp = box.querySelector('input');
@@ -242,7 +259,7 @@ function wire() {
   const el = CS.el, d = CS.d, body = el.querySelector('.cs-body');
   el.querySelector('[data-from]').onclick = (e) => {
     const accts = S.accounts.filter((a) => a.status === 'active' && R.canSend(a));
-    openMenu(e.currentTarget, [{ head: 'Send from' }, ...accts.map((a) => ({ label: R.accFull(a), prov: a.provider, check: a.id === CS.d.account_id, run: () => { CS.d.account_id = a.id; paintFrom(); swapSignature(); markDirty(); } }))], { left: true, cls: 'acct-names' });
+    openMenu(e.currentTarget, [{ head: 'Send from' }, ...accts.map((a) => ({ label: R.accFull(a), prov: a, check: a.id === CS.d.account_id, run: () => { CS.d.account_id = a.id; paintFrom(); swapSignature(); markDirty(); } }))], { left: true, cls: 'acct-names' });
   };
   ['to', 'cc', 'bcc'].forEach((n) => {
     const k = n + '_addrs', inp = el.querySelector('#cs-' + n);
@@ -313,7 +330,7 @@ function sigMenu(at) {
     R.rich.loadFaces(body); markDirty();
   };
   openMenu(at, [{ head: 'Signature' },
-    ...list.map((a) => ({ label: R.accFull(a), prov: a.provider, check: !!mine && mine.textContent.trim() === holderOf(signatureOf(a)), run: () => put(a) })),
+    ...list.map((a) => ({ label: R.accFull(a), prov: a, check: !!mine && mine.textContent.trim() === holderOf(signatureOf(a)), run: () => put(a) })),
     { label: 'No signature', check: !mine, run: () => put(null) }, { sep: 1 },
     { label: list.length ? 'Edit signatures' : 'Create a signature', icon: 'pen', run: () => { const min = CS && CS.el.querySelector('[data-cs="min"]'); if (min && !CS.el.classList.contains('min')) min.click(); R.openSettings('accounts'); } }], { up: true, cls: 'acct-names' });
 }

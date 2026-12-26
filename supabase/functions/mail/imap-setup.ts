@@ -12,7 +12,7 @@ type Known = { imap: string; smtp: string; smtpPorts?: number[]; help?: string; 
 // Services many people use. `help` is where that service makes an app password.
 const APP = (n: string) => `${n} needs an app password here, not your usual one.`
 const YAHOO: Known = { imap: 'imap.mail.yahoo.com', smtp: 'smtp.mail.yahoo.com', help: 'https://login.yahoo.com/account/security', note: APP('Yahoo') }
-const ICLOUD: Known = { imap: 'imap.mail.me.com', smtp: 'smtp.mail.me.com', smtpPorts: [587], help: 'https://account.apple.com/account/manage', note: APP('iCloud') }
+const ICLOUD: Known = { imap: 'imap.mail.me.com', smtp: 'smtp.mail.me.com', smtpPorts: [587], help: 'https://appleid.apple.com', note: APP('iCloud') }
 const FAST: Known = { imap: 'imap.fastmail.com', smtp: 'smtp.fastmail.com', help: 'https://app.fastmail.com/settings/security/apps', note: APP('Fastmail') }
 const GMX: Known = { imap: 'imap.gmx.com', smtp: 'mail.gmx.com', note: 'Turn on “POP3 & IMAP” in GMX’s settings first.' }
 const KNOWN: Record<string, Known> = {
@@ -27,9 +27,9 @@ const KNOWN: Record<string, Known> = {
   'yandex.com': { imap: 'imap.yandex.com', smtp: 'smtp.yandex.com', help: 'https://id.yandex.com/security/app-passwords', note: APP('Yandex') },
 }
 // Who runs the mail, by the server that receives it.
-const BY_MX: [RegExp, Known | 'gmail' | 'outlook' | 'proton'][] = [
+const BY_MX: [RegExp, Known | 'gmail' | 'outlook'][] = [
   [/(^|\.)(google|googlemail)\.com$/, 'gmail'], [/(^|\.)outlook\.com$/, 'outlook'],
-  [/(^|\.)protonmail\.ch$/, 'proton'], [/(^|\.)messagingengine\.com$/, FAST], [/(^|\.)zoho\.com$/, { ...KNOWN['zoho.com'], imap: 'imappro.zoho.com', smtp: 'smtppro.zoho.com' }],
+  [/(^|\.)messagingengine\.com$/, FAST], [/(^|\.)zoho\.com$/, { ...KNOWN['zoho.com'], imap: 'imappro.zoho.com', smtp: 'smtppro.zoho.com' }],
   [/(^|\.)icloud\.com$/, ICLOUD], [/(^|\.)yahoodns\.net$/, YAHOO],
   [/(^|\.)secureserver\.net$/, { imap: 'imap.secureserver.net', smtp: 'smtpout.secureserver.net' }],
   [/(^|\.)privateemail\.com$/, { imap: 'mail.privateemail.com', smtp: 'mail.privateemail.com' }],
@@ -80,18 +80,17 @@ async function autoconfig(url: string) {
   } catch { return null }
 }
 const tls = (port: number) => (port === 993 || port === 465 ? 'ssl' : 'starttls') as Host['security']
-export type Found = { proton?: boolean; oauth?: 'gmail' | 'outlook'; found: boolean; imap?: Host; smtp?: Host | null; note?: string; help?: string; user: string; trust: string[] }
+export type Found = { oauth?: 'gmail' | 'outlook'; found: boolean; imap?: Host; smtp?: Host | null; note?: string; help?: string; user: string; trust: string[] }
 export async function detect(email: string): Promise<Found> {
   const at = email.trim().toLowerCase(), m = at.match(/^([^\s@]+)@([^\s@]+\.[^\s@]+)$/)
   if (!m || !NAME.test(m[2])) throw new HttpError(400, 'bad_email', 'Enter the full email address, like name@example.com.')
   const domain = m[2], base = { user: at, trust: [orgDomain(domain)] }
   for (const [re, p] of OAUTH) if (re.test(domain)) return { ...base, oauth: p, found: false }
-  if (/^(proton\.me|protonmail\.com|pm\.me)$/.test(domain)) return { ...base, found: false, proton: true, note: 'Proton’s free plan can’t connect to other mail apps: it has no IMAP and no forwarding. Add it with the Proton button to see the paid options.' }
+  if (/^(proton\.me|protonmail\.com|pm\.me)$/.test(domain)) return { ...base, found: false, note: 'Proton encrypts its mail so that only Proton’s own apps can read it. Letter can’t connect to it.' }
   const mx = (await dns(domain, 'MX').catch(() => [])).map((x) => x.split(/\s+/)[1]?.replace(/\.$/, '').toLowerCase()).filter(Boolean)
   base.trust = [...new Set([orgDomain(domain), ...mx.map(orgDomain)])].slice(0, 6)
   let k: Known | undefined = KNOWN[domain]
-  if (!k) for (const [re, v] of BY_MX) if (mx.some((x) => re.test(x))) { if (v === 'proton') return { ...base, found: false, proton: true, note: 'This domain’s mail is run by Proton. Add it with the Proton button.' }
-    if (typeof v === 'string') return { ...base, oauth: v, found: false }; k = v; break }
+  if (!k) for (const [re, v] of BY_MX) if (mx.some((x) => re.test(x))) { if (typeof v === 'string') return { ...base, oauth: v, found: false }; k = v; break }
   const made = (k: Known): Found => ({ ...base, found: true, imap: { host: k.imap, port: 993, security: 'ssl' }, smtp: { host: k.smtp, port: (k.smtpPorts || [465])[0], security: tls((k.smtpPorts || [465])[0]) }, note: k.note, help: k.help })
   if (k) return made(k)
   const from = (a: { imap: { host: string; port: number; user: string }; smtp: { host: string; port: number } | null }): Found => ({ ...base, user: a.imap.user === '%EMAILLOCALPART%' ? m[1] : at, found: true, imap: { host: a.imap.host, port: a.imap.port, security: tls(a.imap.port) }, smtp: a.smtp ? { host: a.smtp.host, port: a.smtp.port, security: tls(a.smtp.port) } : null })
@@ -118,6 +117,7 @@ export async function detect(email: string): Promise<Found> {
 function plain(e: unknown, host: string): HttpError {
   if (e instanceof HttpError) return e
   const p = e as ProviderError
+  if (p instanceof ProviderError && (p.auth || p.status === 401) && host === 'imap.mail.me.com') return new HttpError(401, 'bad_login', 'Apple didn’t accept this. Use an app-specific password from appleid.apple.com, not your Apple ID password, and your iCloud Mail address rather than an alias.')
   if (p instanceof ProviderError && (p.auth || p.status === 401)) return new HttpError(401, 'bad_login', `${host} didn’t accept this email and password.${p.body ? ` It said: “${clip(p.body.replace(/\s+/g, ' '), 160)}”` : ''}`)
   return new HttpError(502, 'no_connection', `Letter couldn’t connect to ${host}. ${clip(p instanceof ProviderError ? p.body : 'It didn’t answer.', 200)}`)
 }
@@ -167,9 +167,12 @@ export async function connect(db: SupabaseClient, uid: string, b: any, save: boo
   const secret: Secret = { user, pass, ...('smtp' in out && (out.user !== user || out.pass !== pass) ? { smtp_user: out.user, smtp_pass: out.pass } : {}) }
   const trust = [...new Set([orgDomain(imap.host), ...(auto?.trust || [orgDomain(email.split('@')[1])])])]
   const row: Record<string, unknown> = { server: { imap, smtp: 'smtp' in out ? out.smtp : null, smtp_wanted: wanted, user, trust, send_note: note }, scopes: sends ? ['imap', 'smtp'] : ['imap'], status: 'active', status_detail: null, last_error: null }
-  const { data: same } = await db.from('mail_accounts').select('id,provider').eq('user_id', uid).eq('email', email)
+  const { data: same } = await db.from('mail_accounts').select('id,provider,server').eq('user_id', uid).eq('email', email)
   const taken = (same || []).find((x) => x.provider !== 'imap'); if (taken) throw new HttpError(409, 'already', `${email} is already connected.`)
   let id = old?.id || (same || [])[0]?.id
+  // Aliases are typed by hand, so signing in again keeps them.
+  const aliases = (old || (same || [])[0])?.server?.aliases
+  if (aliases?.length) (row.server as Record<string, unknown>).aliases = aliases
   if (id) { const { error } = await db.from('mail_accounts').update(row).eq('id', id); if (error) throw error }
   else {
     const { count } = await db.from('mail_accounts').select('id', { count: 'exact', head: true }).eq('user_id', uid)

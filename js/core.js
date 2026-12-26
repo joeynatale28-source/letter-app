@@ -206,7 +206,7 @@ const S = {
 function saveLocal() { try { localStorage.setItem(SET_KEY, JSON.stringify(S.cfg)); } catch (e) {} }
 // These are only ever changed one at a time (R.setPref), so a tab that has been open a while can't put back an old away
 // reply or AI permission when it saves something else.
-const OWN = ['categoryBySender', 'vacation', 'ai', 'templates', 'savedSearches', 'labelColors', 'notify', 'orderMute', 'protonAddresses'];
+const OWN = ['categoryBySender', 'vacation', 'ai', 'templates', 'savedSearches', 'labelColors', 'notify', 'orderMute'];
 async function saveSettingsRow(c, changed) {
   if (R.demo) return;
   const now = await q(sb.from('mail_settings').select('prefs').maybeSingle());
@@ -220,7 +220,7 @@ class ApiError extends Error { constructor(code, message, extra) { super(message
 async function api(path, body) {
   if (R.demo) return R.demoApi(path, body);
   // Nothing waits forever: every request gives up and says so.
-  const slow = /^(send|sync|unsubscribe|search_remote|retriage|verify|triage|attachment|raw|ai|edit_label|modify|empty_trash|delete_forever|imap_connect|imap_detect|imap_test|bridge_pair|create_label)$/.test((body && body.action) || '');
+  const slow = /^(send|sync|unsubscribe|search_remote|retriage|verify|triage|attachment|raw|ai|edit_label|modify|empty_trash|delete_forever|imap_connect|imap_detect|imap_test|create_label)$/.test((body && body.action) || '');
   let r;
   try { r = await fetch(FN + path, { method: 'POST', headers: { ...(await authHeaders()), 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(slow ? 90_000 : 25_000) }); }
   catch (e) {
@@ -315,16 +315,29 @@ const SERVICES = [[/mail\.me\.com$/, 'iCloud'], [/yahoo\.com$/, 'Yahoo'], [/aol\
 R.provName = (a) => {
   const p = a && a.provider ? a.provider : a;
   if (p === 'gmail') return 'Gmail'; if (p === 'outlook') return 'Outlook'; if (p !== 'imap') return 'your mail account';
-  if ((a.server || {}).bridge) return 'Proton';
   const host = ((a.server || {}).imap || {}).host || '';
-  return (SERVICES.find(([re]) => re.test(host)) || [])[1] || String(a.email || '').split('@')[1] || 'Mail server';
+  return (SERVICES.find(([re]) => re.test(host)) || [])[1] || LOGOS[R.provKey(a)] || String(a.email || '').split('@')[1] || 'Mail server';
 };
 // Accounts on some mail servers can receive in Letter but not send.
 R.canSend = (a) => a.provider !== 'imap' || (a.scopes || []).includes('smtp');
+// Which service an account (or a picker entry) is, for its logo. The files are in assets/providers, shared with the iPhone app.
+const HOSTS = [[/mail\.me\.com$/, 'icloud'], [/(^|\.)yahoo\.com$|\.mail\.yahoo\.com$/, 'yahoo'], [/aol\.com$/, 'aol'], [/fastmail\.com$/, 'fastmail'], [/(^|\.)zoho\.com$/, 'zoho']];
+const DOMAINS = { 'icloud.com': 'icloud', 'me.com': 'icloud', 'mac.com': 'icloud', 'yahoo.com': 'yahoo', 'ymail.com': 'yahoo', 'aol.com': 'aol', 'fastmail.com': 'fastmail', 'fastmail.fm': 'fastmail', 'zoho.com': 'zoho' };
+const LOGOS = { gmail: 'Gmail', outlook: 'Outlook', icloud: 'iCloud', yahoo: 'Yahoo', fastmail: 'Fastmail', zoho: 'Zoho', aol: 'AOL' };
+const TWO = ['yahoo', 'fastmail', 'aol'];   // these have their own file for dark backgrounds
+R.provKey = (a) => {
+  if (typeof a === 'string') return LOGOS[a] ? a : 'imap';
+  if (!a || a.provider !== 'imap') return (a && a.provider) || 'imap';
+  const host = ((a.server || {}).imap || {}).host || '';
+  return (HOSTS.find(([re]) => re.test(host)) || [])[1] || DOMAINS[String(a.email || '').split('@')[1]] || 'imap';
+};
 // The providers' marks, small enough to sit on an account row or a list line.
-const provLogo = (p) => p === 'imap' ? '<svg class="plogo own" viewBox="0 0 24 24" aria-label="Mail" role="img"><rect x="3" y="5" width="18" height="14" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.8 7.2 12 13l8.2-5.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>' : p === 'gmail'
-  ? '<svg class="plogo" viewBox="0 0 24 24" aria-label="Gmail" role="img"><path fill="#4285F4" d="M2 18.5V8l4 3v9H3.5A1.5 1.5 0 0 1 2 18.5z"/><path fill="#34A853" d="M18 20v-9l4-3v10.5a1.5 1.5 0 0 1-1.5 1.5z"/><path fill="#EA4335" d="M6 11V5.5l6 4.5 6-4.5V11l-6 4.5z"/><path fill="#C5221F" d="M2 6.6V8l4 3V5.5L4.9 4.7C3.7 3.8 2 4.7 2 6.6z"/><path fill="#FBBC04" d="M22 6.6V8l-4 3V5.5l1.1-.8c1.2-.9 2.9 0 2.9 1.9z"/></svg>'
-  : '<svg class="plogo" viewBox="0 0 24 24" aria-label="Outlook" role="img"><rect x="9" y="4" width="13" height="16" rx="1.5" fill="#28A8EA"/><path fill="#0A64AD" d="M9 12l6.5 4.5L22 12v7a1.5 1.5 0 0 1-1.5 1.5H10.5A1.5 1.5 0 0 1 9 19z"/><rect x="2" y="6.5" width="11" height="11" rx="1.8" fill="#0F6CBD"/><ellipse cx="7.5" cy="12" rx="2.6" ry="3" fill="none" stroke="#fff" stroke-width="1.6"/></svg>';
+const provLogo = (a) => {
+  const k = R.provKey(a);
+  if (k === 'imap') return '<svg class="plogo own" viewBox="0 0 24 24" aria-label="Mail" role="img"><rect x="3" y="5" width="18" height="14" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.8 7.2 12 13l8.2-5.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const img = (f, c) => `<img${c ? ` class="${c}"` : ''} src="${window.LETTER_BASE || '/'}assets/providers/${f}.svg" alt="">`;
+  return `<span class="plogo p-${k}" role="img" aria-label="${LOGOS[k]}">${TWO.includes(k) ? img(k, 'lt') + img(k + '-dark', 'dk') : img(k)}</span>`;
+};
 const meAv = (cls) => S.me.avatarUrl ? `<span class="av ${cls} pic"><img src="${esc(S.me.avatarUrl)}" alt=""></span>` : `<span class="av ${cls}">${esc(initials(S.me.name || S.me.email))}</span>`;
 function openMenu(at, items, opts = {}) {
   if (menuEl && at && menuEl._anchor === at) return closeMenu();

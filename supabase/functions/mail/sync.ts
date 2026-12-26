@@ -16,7 +16,6 @@ const OUTLOOK_PAGES = 4         // Outlook: 4 × 50 per folder per run
 // Returns a valid access token, refreshing (and re-sealing a rotated refresh token) when needed. If the provider
 // refuses the refresh token, the account is marked "reauth" with the reason, so it never fails silently.
 export async function accessToken(db: SupabaseClient, acct: Account): Promise<string> {
-  if ((acct.server as { bridge?: unknown })?.bridge) return ''   // signed in on the owner's computer, not here
   // A claimed account (mail_sync_claim) already carries its saved sign-in.
   let tok = acct.token
   if (tok === undefined) {
@@ -307,6 +306,5 @@ async function runOne(db: SupabaseClient, acct: Account, trigger: string, deadli
 export async function pruneRuns(db: SupabaseClient) {
   await db.from('mail_sync_runs').delete().lt('started_at', new Date(Date.now() - 7 * 864e5).toISOString())
   await db.from('mail_deleted').delete().lt('deleted_at', new Date(Date.now() - 30 * 864e5).toISOString())
-  await db.from('mail_bridge_commands').delete().lt('created_at', new Date(Date.now() - 3 * 864e5).toISOString())
   await db.from('mail_oauth_states').delete().lt('created_at', new Date(Date.now() - 3600_000).toISOString())
 }

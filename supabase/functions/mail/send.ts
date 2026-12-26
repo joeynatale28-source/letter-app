@@ -3,12 +3,11 @@
 // the provider files the sent copy in Sent, attachments come from Shelf, from the message being forwarded, or from
 // this device. Every send ends in "sent" or "failed" with the reason: nothing waits forever.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { replyFrom } from './own.ts'
 import { HttpError, ProviderError, clip, fetchJson, type Addr } from './util.ts'
 import { accessToken, type Account } from './sync.ts'
 import * as P from './providers.ts'
 import { imapAttachment, imapFileSent, secretOf } from './imap-mail.ts'
-import { isBridge, online, ask, answer, OFFLINE } from './bridge.ts'
-import { toB64 } from './imap.ts'
 import { smtpSend } from './smtp.ts'
 
 const ACCT_COLS = 'id,user_id,provider,email,status,sync_state,scopes,display_name,label,server'
@@ -107,10 +106,6 @@ export async function loadAttachments(db: SupabaseClient, uid: string, list: any
       if (!a0) throw new HttpError(404, 'no_account', 'The account that received this attachment was removed')
       const a = a0
       const token = await accessToken(db, a as Account)
-      if (isBridge(a)) {
-        const r = await answer(db, await ask(db, a as Account, 'attachment', { provider_id: m.provider_id, num: meta.id }), 'Fetching the attachment')
-        add({ name: meta.name, mime: meta.mime || 'application/octet-stream', bytes: Uint8Array.from(atob(String(r.data || '')), (x) => x.charCodeAt(0)) }); continue
-      }
       if (a.provider === 'imap') { add({ name: meta.name, mime: meta.mime || 'application/octet-stream', bytes: await imapAttachment(a as Account, token, m.provider_id, meta.id) }); continue }
       const data = a.provider === 'gmail' ? (await P.gmailAttachment(token, m.provider_id, meta.id)).data : (await P.graphGet(token, `/me/messages/${m.provider_id}/attachments/${meta.id}`)).contentBytes
       add({ name: meta.name, mime: meta.mime || 'application/octet-stream', bytes: fromB64(data || '') })
@@ -149,9 +144,7 @@ export async function sendMail(db: SupabaseClient, uid: string, o: Outgoing) {
   const { data: a } = await db.from('mail_accounts').select(ACCT_COLS).eq('id', o.account_id).eq('user_id', uid).maybeSingle()
   if (!a) throw new HttpError(404, 'no_account', 'Choose which account to send from')
   if (a.status === 'reauth') throw new HttpError(409, 'reauth', `${a.email} needs you to sign in again before it can send.`)
-  if (isBridge(a)) {
-    if (!online(a)) throw new HttpError(409, 'bridge_offline', OFFLINE)
-  } else if (a.provider === 'imap') {
+  if (a.provider === 'imap') {
     if (!a.server?.smtp) throw new HttpError(409, 'no_send', a.server?.send_note || `${a.email} can’t send from Letter.`)
   } else {
   const needScope = a.provider === 'gmail' ? 'https://www.googleapis.com/auth/gmail.send' : 'mail.send'
@@ -159,7 +152,7 @@ export async function sendMail(db: SupabaseClient, uid: string, o: Outgoing) {
   }
   let ref: any = null
   if (o.ref_message_id) {
-    const { data } = await db.from('mail_messages').select('id,account_id,provider_id,thread_key,internet_id,refs').eq('id', o.ref_message_id).eq('user_id', uid).maybeSingle()
+    const { data } = await db.from('mail_messages').select('id,account_id,provider_id,thread_key,internet_id,refs,to_addrs,cc_addrs').eq('id', o.ref_message_id).eq('user_id', uid).maybeSingle()
     ref = data
   }
   const pics: Att[] = []
@@ -169,17 +162,12 @@ export async function sendMail(db: SupabaseClient, uid: string, o: Outgoing) {
   const token = await accessToken(db, a as Account)
   const from = { name: a.display_name || '', email: a.email }
   const mode = o.mode || 'new'
-  if (isBridge(a)) {
-    // Built here, sent by the connector through Bridge. Proton keeps its own copy in Sent.
-    const threaded = ref && mode !== 'forward', id = `<${crypto.randomUUID()}@${a.email.split('@')[1]}>`
-    const raw = buildMime({ from, to, cc, bcc: [], subject, html, text, inReplyTo: threaded ? ref.internet_id : null, references: threaded ? [ref.refs, ref.internet_id].filter(Boolean).join(' ') : null, atts, auto: o.auto, id })
-    await answer(db, await ask(db, a as Account, 'send', { from: a.email, to: [...new Set([...to, ...cc, ...bcc].map((x) => clean(x.email)))], raw: toB64(raw) }), 'Sending')
-    return { provider: 'imap', id, thread: null, account: a as Account }
-  }
   if (a.provider === 'imap') {
-    const threaded = ref && mode !== 'forward', id = `<${crypto.randomUUID()}@${a.email.split('@')[1]}>`, s = secretOf(token)
+    // A reply to mail sent to an alias leaves from that alias.
+    from.email = replyFrom(a, ref && ref.account_id === a.id ? ref : null)
+    const threaded = ref && mode !== 'forward', id = `<${crypto.randomUUID()}@${from.email.split('@')[1]}>`, s = secretOf(token)
     const raw = buildMime({ from, to, cc, bcc: [], subject, html, text, inReplyTo: threaded ? ref.internet_id : null, references: threaded ? [ref.refs, ref.internet_id].filter(Boolean).join(' ') : null, atts, auto: o.auto, id })
-    await smtpSend(a.server.smtp, s.smtp_user || s.user, s.smtp_pass || s.pass, a.email, [...new Set([...to, ...cc, ...bcc].map((x) => clean(x.email)))], raw)
+    await smtpSend(a.server.smtp, s.smtp_user || s.user, s.smtp_pass || s.pass, from.email, [...new Set([...to, ...cc, ...bcc].map((x) => clean(x.email)))], raw)
     // It is sent from here on: a problem with the copy in Sent must not make it look failed.
     try {
       const hidden = bcc.length ? enc.encode(`Bcc: ${addrHeader(bcc)}\r\n`) : new Uint8Array(), copy = new Uint8Array(hidden.length + raw.length); copy.set(hidden); copy.set(raw, hidden.length)

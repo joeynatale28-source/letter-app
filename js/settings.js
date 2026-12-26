@@ -15,8 +15,8 @@ const STEPS = {
 };
 async function config() { if (S.config) return S.config; try { S.config = await R.mailApi('config'); } catch (e) { S.config = null; } return S.config; }
 R.connectAccount = async (provider, reconnectId) => {
-  if (provider === 'proton') return R.protonDialog();
   if (provider === 'imap') return connectOther(reconnectId);
+  if (PRESETS[provider]) return connectOther(null, provider);
   const cfg = await config();
   const pc = cfg && cfg[provider];
   if (pc && !pc.ready) {
@@ -42,17 +42,28 @@ R.connectAccount = async (provider, reconnectId) => {
     } });
 };
 // Any other mail service: an address and its password. Letter finds the servers itself; they can also be typed in.
-function connectOther(reconnectId) {
+// The services that have their own entry: where each one makes the password it wants here.
+const PRESETS = {
+  icloud: { name: 'iCloud', ph: 'name@icloud.com', pass: 'App-specific password', sub: '@icloud.com, @me.com, @mac.com', link: 'https://appleid.apple.com', linkText: 'Open appleid.apple.com',
+    steps: ['Sign in at appleid.apple.com. Two-factor authentication has to be on.', 'Open Sign-In and Security, then App-Specific Passwords.', 'Make one named Letter and paste it below. Your Apple ID password won’t work here.', 'Use your iCloud Mail address, not an alias or a Hide My Email address.'] },
+  yahoo: { name: 'Yahoo', ph: 'name@yahoo.com', pass: 'App password', sub: '@yahoo.com, @ymail.com', link: 'https://login.yahoo.com/account/security', linkText: 'Open Yahoo security', steps: ['In Yahoo’s account security, choose “Generate app password”.', 'Paste it below.'] },
+  fastmail: { name: 'Fastmail', ph: 'name@fastmail.com', pass: 'App password', sub: 'Fastmail and your own domain on it', link: 'https://app.fastmail.com/settings/security/apps', linkText: 'Open Fastmail', steps: ['In Fastmail, open Settings, Privacy & Security, then App passwords.', 'Make one with mail access (IMAP and SMTP) and paste it below.'] },
+  zoho: { name: 'Zoho', ph: 'name@zoho.com', pass: 'Password or app password', sub: 'Zoho Mail', link: 'https://accounts.zoho.com/home#security/app_password', linkText: 'Open Zoho security', steps: ['In Zoho Mail’s settings, turn on IMAP access.', 'With two-step sign-in on, make an app password and paste it below.'] },
+  aol: { name: 'AOL', ph: 'name@aol.com', pass: 'App password', sub: '@aol.com', link: 'https://login.aol.com/account/security', linkText: 'Open AOL security', steps: ['In AOL’s account security, choose “Generate app password”.', 'Paste it below.'] },
+};
+function connectOther(reconnectId, preset) {
   const acct = reconnectId && S.accounts.find((a) => a.id === reconnectId), srv = (acct && acct.server) || {};
+  const pre = PRESETS[preset || (acct && R.provKey(acct))];
   const f = (id, label, input, note = '') => `<div class="of"><label for="of-${id}">${label}</label>${input}${note}</div>`;
   const inp = (id, o = {}) => `<input class="inp" id="of-${id}" ${o.type ? `type="${o.type}"` : ''} value="${esc(o.value || '')}" placeholder="${esc(o.ph || '')}" autocomplete="${o.ac || 'off'}" autocapitalize="off" spellcheck="false" maxlength="300">`;
   const port = (id, list, on) => `<select class="inp" id="of-${id}" aria-label="Port">${list.map((p) => `<option value="${p}" ${p === on ? 'selected' : ''}>${p}</option>`).join('')}</select>`;
   const box = (k, title, h, ports) => `<div class="of-sv"><b>${title}</b><div class="of-host">${f(k + 'h', 'Server', inp(k + 'h', { value: h.host, ph: k === 'i' ? 'imap.example.com' : 'smtp.example.com' }))}${f(k + 'p', 'Port', port(k + 'p', ports, h.port || ports[0]))}</div>${f(k + 'u', 'User name', inp(k + 'u', { value: k === 'i' ? srv.user : '', ph: k === 'i' ? 'Your email address' : 'Same as incoming' }))}${k === 's' ? f('sw', 'Password', inp('sw', { type: 'password', ph: 'Same as incoming', ac: 'new-password' })) : ''}</div>`;
-  openDialog({ title: acct ? `Sign in again to ${acct.email}` : 'Add another email', cls: 'connect-dlg other-dlg',
+  openDialog({ title: acct ? `Sign in again to ${acct.email}` : pre ? `Add ${pre.name}` : 'Add another email', cls: 'connect-dlg other-dlg',
     body: `<form id="of" novalidate>
-      ${f('email', 'Email address', `<input class="inp" id="of-email" type="email" value="${esc(acct ? acct.email : '')}" ${acct ? 'readonly' : ''} placeholder="name@example.com" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="300">`)}
+      ${pre ? `<ol class="of-steps">${pre.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><a class="btn sm outline" href="${pre.link}" target="_blank" rel="noopener noreferrer" style="justify-self:start">${ic('ext', 'sm')}${pre.linkText}</a>` : ''}
+      ${f('email', 'Email address', `<input class="inp" id="of-email" type="email" value="${esc(acct ? acct.email : '')}" ${acct ? 'readonly' : ''} placeholder="${pre ? pre.ph : 'name@example.com'}" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="300">`)}
       <div class="of-tip" hidden role="status"></div>
-      ${f('pass', 'Password', inp('pass', { type: 'password', ac: 'current-password' }))}
+      ${f('pass', pre ? pre.pass : 'Password', inp('pass', { type: 'password', ac: 'current-password' }))}
       ${acct ? '' : f('name', 'Your name', inp('name', { value: S.me.name, ac: 'name' }))}
       <button type="button" class="link of-more" aria-expanded="false">${ic('chevR', 'xs')}Server settings</button>
       <div class="of-srv" hidden>${box('i', 'Incoming mail (IMAP)', srv.imap || {}, [993, 143])}${box('s', 'Outgoing mail (SMTP)', srv.smtp || srv.smtp_wanted || {}, [465, 587, 2525])}<p class="dlg-note">Leave the servers empty and Letter finds them from the address.</p></div>
@@ -69,15 +80,14 @@ function connectOther(reconnectId) {
       const look = async () => {
         const email = v('email'); if (acct || email === asked || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return; asked = email; oauth = null; tip.hidden = true; go.disabled = false;
         const r = await R.mailApi('imap_detect', { email }).catch(() => null); if (!r || v('email') !== email || !d.isConnected) return;
-        if (r.proton) { tip.innerHTML = `<span>${esc(r.note)}</span><button type="button" class="btn sm primary" data-proton>Proton options</button>`; tip.hidden = false; go.disabled = true; return; }
         if (r.oauth) { oauth = r.oauth; tip.innerHTML = `<span>This is a ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'} account, so it signs in on ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'}’s own page. No password needed here.</span><button type="button" class="btn sm primary" data-oauth>Continue with ${r.oauth === 'gmail' ? 'Google' : 'Microsoft'}</button>`; go.disabled = true; }
-        else if (r.note) tip.innerHTML = `<span>${esc(r.note)}</span>${/^https:/.test(r.help || '') ? `<a class="btn sm outline" href="${esc(r.help)}" target="_blank" rel="noopener noreferrer">${ic('ext', 'sm')}Make one</a>` : ''}`;
+        else if (r.note && !pre) tip.innerHTML = `<span>${esc(r.note)}</span>${/^https:/.test(r.help || '') ? `<a class="btn sm outline" href="${esc(r.help)}" target="_blank" rel="noopener noreferrer">${ic('ext', 'sm')}Make one</a>` : ''}`;
         else if (r.imap) tip.innerHTML = `<span>Found ${esc(r.imap.host)}</span>`;
         tip.hidden = !tip.innerHTML;
         if (!r.oauth && !r.found) unfold(true);
       };
       g('email').addEventListener('blur', look); g('pass').addEventListener('focus', look);
-      tip.onclick = (e) => { if (e.target.closest('[data-proton]')) { const x = v('email'); close(); return setTimeout(() => R.protonDialog(x), 180); } if (e.target.closest('[data-oauth]')) { const p = oauth; close(); setTimeout(() => R.connectAccount(p), 180); } };
+      tip.onclick = (e) => { if (e.target.closest('[data-oauth]')) { const p = oauth; close(); setTimeout(() => R.connectAccount(p), 180); } };
       const submit = async (test) => {
         show(''); if (oauth) return;
         const email = v('email'), password = g('pass').value;
@@ -102,11 +112,9 @@ function connectOther(reconnectId) {
       setTimeout(() => g(acct ? 'pass' : 'email').focus(), 60);
     } });
 }
+const pick = (key, name, sub) => `<button class="prov" data-p="${key}"><span class="prov-ic">${R.provLogo(key)}</span><span><b>${name}</b><small>${sub}</small></span>${ic('chevR', 'sm')}</button>`;
 R.addAccountDialog = () => openDialog({ title: 'Add an account', cls: 'pick-dlg',
-  body: `<div class="pick-prov"><button class="prov" data-p="gmail"><span class="prov-ic">${R.provLogo('gmail')}</span><span><b>Gmail</b><small>Personal Gmail or Google Workspace</small></span>${ic('chevR', 'sm')}</button>
-    <button class="prov" data-p="outlook"><span class="prov-ic">${R.provLogo('outlook')}</span><span><b>Outlook</b><small>Outlook.com, Hotmail, Live, work or school</small></span>${ic('chevR', 'sm')}</button>
-    <button class="prov" data-p="imap"><span class="prov-ic">${R.provLogo('imap')}</span><span><b>Other email</b><small>iCloud, Yahoo, Fastmail, your own domain (IMAP)</small></span>${ic('chevR', 'sm')}</button>
-    <button class="prov" data-p="proton"><span class="prov-ic">${R.provLogo('imap')}</span><span><b>Proton</b><small>Paid Proton plans only, through Bridge or forwarding</small></span>${ic('chevR', 'sm')}</button></div>`,
+  body: `<div class="pick-prov">${pick('icloud', 'iCloud', PRESETS.icloud.sub)}${pick('gmail', 'Gmail', 'Personal Gmail or Google Workspace')}${pick('outlook', 'Outlook', 'Outlook.com, Hotmail, Live, work or school')}${Object.keys(PRESETS).filter((k) => k !== 'icloud').map((k) => pick(k, PRESETS[k].name, PRESETS[k].sub)).join('')}${pick('imap', 'Other email', 'Your own domain or any other service (IMAP)')}</div>`,
   onMount: (d, close) => { $$('[data-p]', d).forEach((b) => { b.onclick = () => { close(); setTimeout(() => R.connectAccount(b.dataset.p), 180); }; }); } });
 
 // ---------- Settings ----------
@@ -147,11 +155,11 @@ function preview() { R.applyTheme(); R.renderSide(); }
 function acctCard(a) {
   const bad = a.status !== 'active' || R.isStale(a);
   return `<div class="set-group acct-card" data-acct="${a.id}">
-    <div class="set-row acct-head"><span class="prov-ic sm">${R.provLogo(a.provider)}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
-      ${R.isBridge(a) ? `<button class="btn sm outline" data-s="bridge-code" data-id="${a.id}">${R.bridgeState(a) === 'none' ? 'Set up' : 'New pairing code'}</button>` : a.status === 'reauth' ? `<button class="btn sm primary" data-s="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm outline" data-s="sync" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>
+    <div class="set-row acct-head"><span class="prov-ic sm">${R.provLogo(a)}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
+      ${a.status === 'reauth' ? `<button class="btn sm primary" data-s="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm outline" data-s="sync" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>
     ${bad ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('warn', 'sm')}</span><div class="k"><span>${esc(R.acctProblem(a))}${a.last_error && a.status !== 'reauth' ? ' · ' + esc(a.last_error) : ''}</span></div></div>` : ''}
-    ${R.isBridge(a) ? `<div class="set-row"><div class="k"><span>Proton reaches Letter through Bridge on your Mac. Older-mail search, new folders and delete forever stay in Proton’s apps.</span></div></div>` : ''}
     ${a.provider === 'imap' && !R.canSend(a) ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('info', 'sm')}</span><div class="k"><span>${esc((a.server || {}).send_note || 'This account receives mail in Letter but can’t send.')}</span></div><button class="btn sm outline" data-s="reconnect" data-id="${a.id}">Change</button></div>` : ''}
+    ${a.provider === 'imap' ? `<div class="set-row"><div class="k"><b>Aliases</b><span>Other addresses that deliver here. A reply goes from the one the message was sent to.</span></div><input class="inp inline" data-acct-alias="${a.id}" value="${esc(((a.server || {}).aliases || []).join(', '))}" placeholder="alias@${esc(a.email.split('@')[1])}" maxlength="600" autocapitalize="off" spellcheck="false" aria-label="Aliases for ${esc(a.email)}"></div>` : ''}
     <div class="set-row"><div class="k"><b>Name in Letter</b></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || '')}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
     <div class="set-row"><div class="k"><b>Color</b></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
     <div class="set-row sig-row"><div class="k"><b>Signature</b><span>Added to new messages, replies and forwards from this account. Saves as you type.</span></div>
@@ -199,7 +207,7 @@ const expiryText = (g) => !g.expires_at ? '' : new Date(g.expires_at) <= new Dat
 // Which accounts, until when, and a one-click way back to looking only.
 const limitsHtml = (g) => {
   const on = (id) => !Array.isArray(g.accounts) || g.accounts.includes(id), id = esc(g.client_id);
-  return `<div class="ai-limits"><div class="ai-limit"><span>Accounts</span><div class="ai-chips">${S.accounts.map((a) => `<button class="ai-chip ${on(a.id) ? 'on' : ''}" aria-pressed="${on(a.id)}" data-s="ai-account" data-id="${id}" data-a="${a.id}">${R.provLogo(a.provider)}<span>${esc(a.email)}</span></button>`).join('')}</div></div>
+  return `<div class="ai-limits"><div class="ai-limit"><span>Accounts</span><div class="ai-chips">${S.accounts.map((a) => `<button class="ai-chip ${on(a.id) ? 'on' : ''}" aria-pressed="${on(a.id)}" data-s="ai-account" data-id="${id}" data-a="${a.id}">${R.provLogo(a)}<span>${esc(a.email)}</span></button>`).join('')}</div></div>
     <div class="ai-limit"><label for="exp-${id}">Access ends</label><select class="inp ai-exp" id="exp-${id}" data-ai-exp="${id}"><option value="keep" selected>${g.expires_at ? expiryText(g) : 'Never (until revoked)'}</option>${g.expires_at ? '<option value="0">Never (until revoked)</option>' : ''}<option value="1">In 24 hours</option><option value="7">In 7 days</option><option value="30">In 30 days</option></select>
     <button class="btn sm outline" data-s="ai-readonly" data-id="${id}">Make read-only</button></div></div>`;
 };
@@ -406,6 +414,7 @@ function findRows(go) {
   if (row) { const at = row.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop; if (at - sec.offsetTop > pane.clientHeight * .6) { SET.pinned = null; pane.scrollTo({ top: at - 90, behavior: 'instant' }); } }
 }
 let labelT = 0;
+let aliasT = 0;
 async function act(a, b) {
   if (a === 'save') return save();
   if (a === 'copy-mcp') { try { await navigator.clipboard.writeText(MCP_URL()); toast('Connector address copied', { icon: 'check' }); } catch (e) { toast(MCP_URL()); } return; }
@@ -428,7 +437,6 @@ async function act(a, b) {
   if (a === 'avatar-remove') { await R.removeAvatar(); return draw(); }
   if (a === 'signout') return R.signOut();
   if (a === 'add') return R.connectAccount(b.dataset.p);
-  if (a === 'bridge-code') { const x = S.accounts.find((y) => y.id === b.dataset.id); return R.protonPair(x.email).catch((e) => toast(errMsg(e))); }
   if (a === 'reconnect') { const x = S.accounts.find((y) => y.id === b.dataset.id); return R.connectAccount(x.provider, x.id); }
   if (a === 'sync') {
     b.disabled = true; b.innerHTML = `<span class="spin sm"></span>Syncing`;
@@ -509,6 +517,12 @@ R.openSettings = (sec, onClose) => {
     if (e.target.dataset.cfg === 'name') { DRAFT.name = e.target.value; syncBar(); }
     if (e.target.id === 'blk-in' || e.target.id === 'alw-in') pane.querySelector(e.target.id === 'blk-in' ? '[data-s="block-add"]' : '[data-s="allow-add"]').disabled = !/^(@[^\s@]+\.[^\s@]+|[^\s@]+@[^\s@]+\.[^\s@]+)$/.test(e.target.value.trim());
     if (e.target.dataset.sig) saveSignature(e.target);
+    const al = e.target.dataset.acctAlias;
+    if (al) {
+      const acct = S.accounts.find((x) => x.id === al), list = e.target.value.toLowerCase().split(/[\s,;]+/).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)).slice(0, 10);
+      acct.server = { ...(acct.server || {}), aliases: list };
+      clearTimeout(aliasT); aliasT = setTimeout(() => { if (!R.demo) R.api('imap_aliases', { account_id: al, aliases: list }).catch((x) => fail(x, 'Couldn’t save the aliases')); }, 900);
+    }
     const id = e.target.dataset.acctLabel;
     if (id) {
       const acct = S.accounts.find((x) => x.id === id); acct.label = e.target.value.trim() || null; R.renderSide();

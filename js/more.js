@@ -304,7 +304,7 @@ function checkNew() {
       const vip = vips.has(String(m.from_email || '').toLowerCase());
       if (told.has(m.id) || !(vip || (notifyOn(m.account_id) && (!m.category || m.category === 'primary')))) continue;
       told.add(m.id);
-      const n = new Notification(R.nameFor(m.from_email, m.from_name) || m.from_email, { body: m.subject || '(no subject)', tag: m.id, icon: 'favicon.svg' });
+      const n = new Notification(R.nameFor(m.from_email, m.from_name) || m.from_email, { body: [m.subject || '(no subject)', m.snippet].filter(Boolean).join('\n'), tag: m.id, icon: R.noticeIcon(m) });
       n.onclick = () => { window.focus(); R.showMail({ folder: 'inbox', account: null, label: null, q: '' }); n.close(); };
     }
   } catch (e) {}

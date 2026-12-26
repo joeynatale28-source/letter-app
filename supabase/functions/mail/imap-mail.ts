@@ -28,8 +28,6 @@ export const placeOf = (pid: string) => { const [m, v, u] = pid.split('.'); retu
 // ---------- One connection per piece of work ----------
 type Live = Account & { _imap?: I.Imap }
 export async function withImap<T>(a: Account, token: string, fn: (c: I.Imap) => Promise<T>): Promise<T> {
-  // A Proton Bridge account lives on the owner's computer: there is nothing here to connect to (see bridge.ts).
-  if ((a.server as { bridge?: unknown })?.bridge) throw new ProviderError(503, 'On a Proton Bridge account this isn’t available in Letter. Do it in a Proton app.')
   const live = a as Live
   if (live._imap && !live._imap.dead) return fn(live._imap)
   const s = secretOf(token), h = (a.server as { imap?: I.Host })?.imap
@@ -60,9 +58,7 @@ export async function listBoxes(c: I.Imap): Promise<{ list: Box[]; sep: string; 
   for (const b of usable) { if (/^inbox$/i.test(b.name) || b.flags.includes('\\inbox')) role.set(b.name, 'inbox'); else { const u = b.flags.map((f) => USE[f]).find(Boolean); if (u && ![...role.values()].includes(u)) role.set(b.name, u) } }
   // Servers that don't say: by name, top level only.
   for (const [k, re] of NAMES) if (![...role.values()].includes(k)) { const b = usable.find((x) => !role.has(x.name) && re.test(shown(x.name))); if (b) role.set(b.name, k) }
-  // Proton Bridge also shows every label and "All Mail" as mailboxes holding copies, and your folders under "Folders/".
-  const own = c.local ? usable.filter((b) => role.has(b.name) || !/^(labels(\W.*)?|folders|all mail|starred)$/i.test(shown(b.name))) : usable
-  const list = own.map((b) => ({ name: b.name, role: role.get(b.name) || 'user' as Role, label: clip(shown(b.name).split(sep).join('/').replace(c.local ? /^Folders\// : /^$/, ''), 200) }))
+  const list = usable.map((b) => ({ name: b.name, role: role.get(b.name) || 'user' as Role, label: clip(shown(b.name).split(sep).join('/'), 200) }))
   list.sort((a, b) => Number(b.role === 'inbox') - Number(a.role === 'inbox') || Number(a.role === 'user') - Number(b.role === 'user'))
   return { list: list.slice(0, MAX_BOXES), sep, prefix }
 }
