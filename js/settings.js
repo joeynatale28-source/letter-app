@@ -198,7 +198,7 @@ async function testAi(cid) {
     set(true, 'Letter’s side is working. “Last used” updates when the assistant gets through.');
   } catch (e) { set(false, errMsg(e) || 'Couldn’t reach Letter’s connector.'); }
 }
-const SCOPES = [['can_read', 'Read', 'Open conversations'], ['can_search', 'Search', 'Search all mail'], ['can_triage', 'Triage', 'Archive, mark read, move to folders, snooze, spam'], ['can_draft', 'Draft', 'Write drafts for you to review'], ['can_organize', 'Organize', 'Rules, blocking, unsubscribing, adding events to your Daylight calendar']];
+const SCOPES = [['can_read', 'Read', 'Open conversations'], ['can_search', 'Search', 'Search all mail'], ['can_triage', 'Triage', 'Archive, mark read, move to folders, snooze, spam'], ['can_draft', 'Draft', 'Write drafts for you to review'], ['can_organize', 'Organize', 'Rules, blocking, unsubscribing']];
 // Off for every connection until you switch them on here. The Allow popup never offers them.
 const SENSITIVE = [['can_signature', 'Edit signature', 'Read and rewrite your signatures'], ['can_settings', 'Edit settings', 'Theme, density and reading settings'], ['can_send', 'Send email', 'Send mail as you, without asking first']];
 const scopeOn = (g, k) => k === 'can_read' ? !!g.can_read : k === 'can_search' ? !!(g.can_search ?? g.can_read) : SENSITIVE.some(([s]) => s === k) ? g[k] === true : !!(g[k] ?? g.can_write);

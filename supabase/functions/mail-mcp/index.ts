@@ -115,7 +115,7 @@ async function replyTo(uid: string, A: any[], a: any) {
   return { m, acct, to, cc, subject, mode: a.reply_all ? 'reply_all' : 'reply' }
 }
 
-async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
+async function run(uid: string, grant: any, tool: string, a: any) {
   const { data: accts } = await db.from('mail_accounts').select('id,provider,email,label,status,display_name,server').eq('user_id', uid).order('position')
   // A connection limited to some accounts sees and touches only those.
   const scoped = Array.isArray(grant.accounts)
@@ -364,13 +364,6 @@ async function run(uid: string, grant: any, tool: string, a: any, userDb: any) {
       await audit(r.sender, `Unsubscribed from ${r.sender}${r.moved ? `; ${r.moved} moved` : ''}`, { unsubscribe: r.sender })
       return r.open_url ? { ...r, note: 'Joey still has to open open_url to finish.' } : r
     }
-    case 'create_daylight_event': {
-      const args: any = { title: clip(a.title, 300), starts_at: a.starts_at, ends_at: a.ends_at || '', all_day: !!a.all_day, location: clip(a.location || '', 1500), description: clip(a.description || '', 9000) }
-      const { data, error } = await userDb.rpc('mail_add_daylight_event', { p_args: args })
-      if (error) throw Error(error.message)
-      await audit(args.title, `Added to Daylight (${data?.calendar_name || 'calendar'})`, { event: data.id })
-      return { event: { id: data.id, title: data.title, start: data.start, end: data.end, calendar: data.calendar_name } }
-    }
   }
   throw Error('Unknown tool')
 }
@@ -396,8 +389,7 @@ Deno.serve(pipeline([withOAuthProtectedResource(), withSupabase({ auth: 'user' }
   // Connecting and listing tools count as use too, so "not used yet" means the assistant never got through.
   await note({ last_used_at: new Date().toISOString() })
   const result = await dispatchMcp(body, grant, async (tool: string, args: any) => {
-    // The Daylight event is written as the user (mail_add_daylight_event checks auth.uid()), through the user client.
-    try { const value = await run(uid, grant, tool, args, supabase); if (g.last_error) await note({ last_error: null, last_error_at: null }); return value }
+    try { const value = await run(uid, grant, tool, args); if (g.last_error) await note({ last_error: null, last_error_at: null }); return value }
     catch (e) { await note({ last_error: clip(`${tool}: ${(e as Error).message}`, 300), last_error_at: new Date().toISOString() }); throw e }
   })
   if (result.data === null) return new Response(null, { status: result.status })
