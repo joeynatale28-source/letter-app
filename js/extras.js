@@ -1,11 +1,10 @@
-/* Letter — spam and triage, smart banners, unsubscribe cleanup, Daylight events, Shelf, contacts.
+/* Letter — spam and triage, smart banners, unsubscribe cleanup, Shelf, contacts.
    Everything here is reversible: nothing is ever deleted automatically, and each action offers Undo. */
 (() => {
 'use strict';
 const R = window.R;
 const { $, $$, esc, ic, S, sb, q, toast, fail, openMenu, openDialog, errMsg } = R;
 const X = (R.X = {});
-const DAYLIGHT = 'https://calendar.joeynatale.com/';
 const SHELF = 'https://drive.joeynatale.com/';
 const plural = (n, a, b) => `${n} ${n === 1 ? a : (b || a + 's')}`;
 
@@ -230,36 +229,8 @@ X.ruleDialog = (pre = {}, existing) => {
     } });
 };
 
-// ---------- Smart banners: events, packages, trips, payments, codes, invitations ----------
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+// ---------- Smart banners: verification codes and packages ----------
 const textOf = (m) => { const b = R.BRES.get(m.id); const h = b ? (b.html || '') : ''; const t = b && b.text ? b.text : h ? h.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’') : ''; return (m.subject || '') + '\n' + (t || m.snippet || ''); };
-function parseTime(s) { const m = /(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?/i.exec(s || ''); if (!m) return null; let h = +m[1], mi = +(m[2] || 0); const ap = (m[3] || '').toLowerCase(); if (ap.startsWith('p') && h < 12) h += 12; if (ap.startsWith('a') && h === 12) h = 0; if (!ap && !m[2]) return null; if (h > 23 || mi > 59) return null; return [h, mi]; }
-// Finds the first date (and time) in text: "Tue Dec 23, 10am", "December 23 · 10:00 – 10:30am", "on Sunday at 6pm", "tomorrow at 3"
-function findWhen(text, ref) {
-  const t = text.replace(/\s+/g, ' ');
-  const now = new Date(ref || Date.now());
-  let d = null, idx = -1;
-  // Every "Dec 23" in the text; the one followed by a time range (10:00 – 10:30am) wins over a bare "Dec 23, 10am"
-  const all = [...t.matchAll(/\b(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/gi)];
-  const RANGE = /(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:–|-|to)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i;
-  const md = all.find((x) => RANGE.test(t.slice(x.index + x[0].length, x.index + x[0].length + 60))) || all[0];
-  if (md) { const mo = MONTHS.indexOf(md[2].slice(0, 3).toLowerCase()); d = new Date(md[4] ? +md[4] : now.getFullYear(), mo, +md[3]); if (!md[4] && d < new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30)) d.setFullYear(d.getFullYear() + 1); idx = md.index + md[0].length; }
-  if (!d) { const wd = /\b(?:on|this|next)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(t); if (wd) { const k = DAYS.indexOf(wd[1].slice(0, 3).toLowerCase()); d = new Date(now); d.setHours(0, 0, 0, 0); let add = (k - d.getDay() + 7) % 7; if (add === 0) add = 7; d.setDate(d.getDate() + add); idx = wd.index + wd[0].length; } }
-  if (!d) { const tm = /\btomorrow\b/i.exec(t); if (tm) { d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1); idx = tm.index + tm[0].length; } }
-  if (!d) return null;
-  const after = t.slice(idx, idx + 60);
-  const range = /(?:at|@|·|,|from)?\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:–|-|to)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i.exec(after);
-  const one = /(?:at|@|·|,)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?)/i.exec(after);
-  let start = null, end = null;
-  if (range) { const ap = (range[2].match(/am|pm/i) || [''])[0]; start = parseTime(/am|pm/i.test(range[1]) ? range[1] : range[1] + ap); end = parseTime(range[2]); }
-  else if (one) { start = parseTime(one[1]); if (!start && /^\d{1,2}$/.test(one[1].trim()) && /at\s*$/i.test(after.slice(0, one.index + 4))) { const h = +one[1]; start = [h < 8 ? h + 12 : h, 0]; } }
-  if (!start && one) { const h = +(/(\d{1,2})/.exec(one[1]) || [])[1]; if (h && /\bat\s+\d/i.test(after)) start = [h < 8 ? h + 12 : h, 0]; }
-  const s = new Date(d); let e = null, allDay = true;
-  if (start) { s.setHours(start[0], start[1], 0, 0); allDay = false; e = new Date(s); if (end) { e.setHours(end[0], end[1], 0, 0); if (e <= s) e = new Date(s.getTime() + 3600e3); } else e = new Date(s.getTime() + 3600e3); }
-  return { start: s, end: e, allDay };
-}
-function locationOf(text) { const m = /\b(?:location|where|place|venue)\s*[:·]\s*([^\n]{3,90})/i.exec(text); return m ? m[1].trim() : ''; }
 // ---------- Package tracking ----------
 const CARRIERS = {
   ups: { name: 'UPS', host: /(^|\.)ups\.com$/, number: /\b(1Z[0-9A-Z]{16})\b/, url: (n) => `https://www.ups.com/track?tracknum=${n}` },
@@ -334,27 +305,6 @@ function detect(msgs) {
   // package tracking
   const parcel = tracking(msgs, text);
   if (parcel) out.push(parcel);
-  // trip / booking
-  const air = /\(([A-Z]{3})\)\s*(?:to|→|–|-)\s*[^()\n]{0,40}\(([A-Z]{3})\)/.exec(text);
-  const conf = /\b(?:confirmation|booking|record locator|reservation)(?:\s*(?:code|number|no\.?|#))?\s*[:#]?\s*([A-Z0-9]{5,8})\b/.exec(text);
-  if (air || (conf && /\b(flight|hotel|reservation|check-?in|boarding|trip|itinerary|stay)\b/i.test(text))) {
-    const w = findWhen(text, head.received_at);
-    out.push({ kind: 'trip', from: air && air[1], to: air && air[2], conf: conf && conf[1], when: w, title: air ? `Flight ${air[1]} → ${air[2]}` : subj.replace(/^(re|fwd?):\s*/i, '') });
-  }
-  // payment due
-  const amt = /(?:amount due|balance due|payment due|total due|minimum payment|amount)\D{0,20}(\$\s?[\d,]+(?:\.\d{2})?)/i.exec(text);
-  const due = /\bdue\b[^.\n]{0,24}?((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:,?\s+\d{4})?)/i.exec(text);
-  if (amt && due) { const w = findWhen(due[1], head.received_at); if (w) out.push({ kind: 'pay', amount: amt[1].replace(/\s/g, ''), when: w }); }
-  // events and invitations (skip if it's a trip, which has its own)
-  const invite = msgs.some((m) => m.is_invite || (m.attachments || []).some((a) => /calendar|\.ics$/i.test((a.mime || '') + ' ' + (a.name || ''))));
-  if (!out.some((x) => x.kind === 'trip')) {
-    const w = findWhen(text, head.received_at);
-    const eventy = invite || /\b(invitation|invite|meeting|dinner|lunch|call|sync|appointment|party|event|reservation|webinar|interview|coffee|class|game)\b/i.test(subj + ' ' + text.slice(0, 400));
-    if (w && eventy && w.start > new Date(Date.now() - 864e5)) {
-      const title = subj.replace(/^((re|fwd?|invitation|updated invitation|accepted|declined):\s*)+/i, '').replace(/\s*@\s.*$/, '').trim() || 'Event';
-      out.push({ kind: 'event', title, when: w, location: locationOf(text), invite });
-    }
-  }
   return out;
 }
 const dismissed = (id, kind) => (S.dismissed || []).some((x) => x.message_id === id && x.kind === kind) || localDis().includes(id + ':' + kind);
@@ -365,10 +315,6 @@ async function dismiss(id, kind, answer = 'no') {
   if (R.P3 && !R.demo) R.D.dismiss(id, kind, answer).catch(() => {});
   R.paintBanners();
 }
-const fmtWhen = (w) => !w ? '' : w.allDay ? w.start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : `${w.start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${w.start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${w.end ? ' – ' + w.end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}`;
-const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-const EXPANDED = new Set();
 R.paintBanners = () => {
   const box = $('#rd-banners'); const o = R.MAIL.open; if (!box || !o || !o.msgs) return;
   const msgs = o.msgs, head = msgs[msgs.length - 1], id = head.id;
@@ -394,35 +340,25 @@ R.paintBanners = () => {
   if (head.folder !== 'spam' && !risk) {
     for (const d of found) {
       if (d.kind === 'track' && (R.ordersFor(msgs).length || R.hasDelivery(msgs, d))) continue;
-      // Something already added to Daylight keeps its card, saying so.
-      const added = ['event', 'trip', 'pay'].includes(d.kind) && answered(id, d.kind) === 'yes';
-      if (!added && dismissed(id, d.kind)) continue;
-      if (added && answered(id, d.kind + '.done') === 'no') continue;
+      if (dismissed(id, d.kind)) continue;
       if (d.kind === 'code') {
         const ttl = R.findTtl(`${head.subject || ''}\n${textOf(head)}`);
         const sent = new Date(head.received_at).getTime(), until = ttl ? sent + ttl * 60000 : 0;
         if (until > Date.now()) expireAt(until);
-        html.push(C.code({ code: d.code, who, sent, until, expired: !!until && until <= Date.now(), copied: COPIED === d.code }));
+        html.push(C.code({ code: d.code, who, purpose: R.findPurpose(head.subject, textOf(head).slice((head.subject || '').length)), sent, until, expired: !!until && until <= Date.now(), copied: COPIED === d.code }));
       }
       if (d.kind === 'track') html.push(b('track', 'package', `${esc(d.carrier)}${d.status ? ' · ' + esc(d.status) : ''}`,
         [d.eta ? 'Estimated delivery ' + esc(d.eta) : '', d.number ? `Tracking <span class="b-num">${esc(d.number)}</span>` : ''].filter(Boolean).join('<br>'),
         `<a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener">${ic('ext', 'sm')}Track</a>`, x('track'),
         d.key ? `<img class="b-carrier" src="assets/carriers/${d.key}.svg" alt="${esc(d.carrier)}">` : ''));
-      if (d.kind === 'event' || d.kind === 'trip' || d.kind === 'pay') {
-        const open = !added && EXPANDED.has(id + d.kind);
-        const e = d.when ? evFrom(d) : null;
-        const day = d.kind === 'event' && e && !e.allDay ? dayFor(e, added) : null;
-        html.push(C.daylight({ d, e, who, added, open, day, form: open ? evPreview(d) : '' }));
-      }
     }
   }
   const next = html.join('');
   if (box._h !== next || (next && !box.firstChild)) { box._h = next; box.innerHTML = next; R.wireOrders(box); }
   box.onclick = async (e) => {
-    const bx = e.target.closest('[data-bx]'); if (bx) { const k = bx.dataset.bx; EXPANDED.delete(id + k.replace('.done', '')); return dismiss(id, k); }
+    const bx = e.target.closest('[data-bx]'); if (bx) { return dismiss(id, bx.dataset.bx); }
     const a = e.target.closest('[data-bact]'); if (!a) return;
-    const k = a.dataset.bact, ids = msgs.map((m) => m.id), kind = a.dataset.k;
-    const pick = () => detect(msgs).find((y) => y.kind === kind);
+    const k = a.dataset.bact, ids = msgs.map((m) => m.id);
     if (k === 'notspam') return X.notSpam(ids);
     if (k === 'unsub') return X.unsubscribe(o);
     if (k === 'images') return R.showImages(ids);
@@ -433,97 +369,11 @@ R.paintBanners = () => {
       try { await navigator.clipboard.writeText(a.dataset.v); } catch (x2) { return toast('Couldn’t copy. Select the code instead.', { err: true }); }
       COPIED = a.dataset.v; R.paintBanners(); setTimeout(() => { COPIED = ''; R.paintBanners(); }, 1800); return;
     }
-    if (k === 'details') { const key = id + kind; EXPANDED.has(key) ? EXPANDED.delete(key) : EXPANDED.add(key); return R.paintBanners(); }
-    if (k === 'rsvp') return rsvp(head, a.dataset.v);
-    if (k === 'thanks') { a.closest('.mc-meta').remove(); return toast('Thanks', { icon: 'check' }); }
-    if (k === 'add') {
-      const d = pick(); if (!d) return;
-      if (!d.when) return X.eventDialog(o, head, evFrom(d));
-      a.classList.add('busy');
-      const ev = evFrom(d);
-      try { const r = await addEvent(argsOf({ title: ev.title, date: ymd(ev.start), start: ev.allDay ? '' : hm(ev.start), end: ev.allDay || !ev.end ? '' : hm(ev.end), location: ev.location, description: ev.description }, head)); markAdded(head.id, kind, r); }
-      catch (x2) { a.classList.remove('busy'); fail(x2, 'Couldn’t add it to Daylight'); }
-      return;
-    }
-    if (k === 'open') return void window.open(DAYLIGHT, '_blank', 'noopener');
-    if (k === 'ev-save') return saveInline(box, head, a.closest('[data-kind]').dataset.kind);
   };
-  const cal = box.querySelector('[data-evcal]'); if (cal) cal.onclick = () => pickCal(cal);
 };
 let COPIED = '', expiry = 0;
 // One timer, so a code turns red the moment its time runs out.
 function expireAt(t) { clearTimeout(expiry); expiry = setTimeout(() => R.paintBanners(), Math.min(t - Date.now() + 500, 2e9)); }
-const answered = (id, kind) => { const x = (S.dismissed || []).find((y) => y.message_id === id && y.kind === kind); return x ? x.answer : localDis().includes(id + ':' + kind + ':yes') ? 'yes' : localDis().includes(id + ':' + kind) ? 'no' : ''; };
-function markAdded(id, kind, r) { EXPANDED.delete(id + kind); DAYS_SEEN.clear(); dismiss(id, kind, 'yes'); toast(`Added “${r.title}” to ${r.calendar_name || 'Daylight'}`, { icon: 'check' }); }
-// What else is on that day in Daylight. null until it has loaded, and if it can't be read the card goes without.
-const DAYS_SEEN = new Map();
-function dayFor(e, isAdded) {
-  const from = new Date(e.start); from.setHours(0, 0, 0, 0);
-  const to = new Date(from); to.setDate(to.getDate() + 1);
-  const key = from.getTime(), hit = DAYS_SEEN.get(key);
-  if (!hit || Date.now() - hit.at > 60000) {
-    DAYS_SEEN.set(key, { at: Date.now(), rows: hit ? hit.rows : null });
-    R.D.dayEvents(from.toISOString(), to.toISOString()).then((rows) => { DAYS_SEEN.set(key, { at: Date.now(), rows: rows || [] }); R.paintBanners(); }).catch(() => {});
-  }
-  const rows = DAYS_SEEN.get(key).rows;
-  return rows && R.cards.dayRows(rows, e, from, to, isAdded);
-}
-function evFrom(d) {
-  if (d.kind === 'pay') return { title: `Payment due ${d.amount}`, start: d.when.start, end: null, allDay: true, location: '', description: '' };
-  if (d.kind === 'trip') return { title: d.title, start: d.when ? d.when.start : new Date(), end: d.when && d.when.end, allDay: !d.when || d.when.allDay, location: d.from && d.to ? `${d.from} → ${d.to}` : '', description: d.conf ? 'Confirmation ' + d.conf : '' };
-  return { title: d.title, start: d.when.start, end: d.when.end, allDay: d.when.allDay, location: d.location || '', description: '' };
-}
-let CALS = null, CAL_PICK = null;
-async function calendars() { if (CALS) return CALS; try { CALS = R.demo ? R.demoCalendars() : await R.D.calendars(); } catch (e) { CALS = []; } return CALS; }
-function calLabel() { const c = (CALS || []).find((x) => String(x.id) === String(CAL_PICK)) || (CALS || []).find((x) => x.default) || (CALS || [])[0]; return c ? c.name : 'Default calendar'; }
-async function pickCal(btn) { const cs = await calendars(); openMenu(btn, [{ head: 'Daylight calendar' }, ...cs.map((c) => ({ label: c.name, dot: c.color || '#888', check: String(c.id) === String(CAL_PICK || (cs.find((x) => x.default) || cs[0] || {}).id), run: () => { CAL_PICK = c.id; btn.querySelector('span').textContent = c.name; } }))], { left: true }); }
-function evPreview(d) {
-  const e = evFrom(d); calendars().then(() => { const s = $('[data-evcal] span'); if (s) s.textContent = calLabel(); });
-  return `<div class="ev-prev" data-evform>
-    <label class="ev-f"><span>Title</span><input data-f="title" value="${esc(e.title)}"></label>
-    <div class="ev-f"><span>When</span><div class="ev-two"><input data-f="date" type="date" value="${ymd(e.start)}"><div class="ev-two"><input data-f="start" type="time" value="${e.allDay ? '' : hm(e.start)}" aria-label="Start time"><input data-f="end" type="time" value="${e.allDay || !e.end ? '' : hm(e.end)}" aria-label="End time"></div></div></div>
-    <label class="ev-f"><span>Where</span><input data-f="location" value="${esc(e.location)}" placeholder="Add a place"></label>
-    <div class="ev-f"><span>Calendar</span><button type="button" class="scope" data-evcal style="justify-self:start;height:32px;box-shadow:inset 0 0 0 1px var(--line2);border-radius:999px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;font-size:13px">${ic('cal', 'xs')}<span>${esc(calLabel())}</span>${ic('chevD', 'xs')}</button></div>
-    <div class="ev-btns"><button class="btn sm ghost" data-bx="${d.kind}">Not now</button><button class="btn sm primary" data-bact="ev-save">Save to Daylight</button></div></div>`;
-}
-async function addEvent(a) {
-  if (R.demo) { await R.sleep(300); return { id: 101, title: a.title, calendar_name: calLabel() }; }
-  return R.D.addEvent(a);
-}
-function argsOf(f, head) {
-  const date = f.date, st = f.start, en = f.end;
-  const desc = [f.description, `From an email in Letter: “${head.subject || ''}” from ${head.from_name || head.from_email}.`].filter(Boolean).join('\n\n');
-  const a = { title: f.title || 'Event', location: f.location || '', description: desc, ...(CAL_PICK ? { calendar_id: CAL_PICK } : {}) };
-  if (!st) return { ...a, all_day: true, starts_at: date, ends_at: date };
-  const s = new Date(`${date}T${st}`); let e = en ? new Date(`${date}T${en}`) : new Date(s.getTime() + 3600e3); if (e <= s) e = new Date(s.getTime() + 3600e3);
-  return { ...a, all_day: false, starts_at: s.toISOString(), ends_at: e.toISOString() };
-}
-async function saveInline(box, head, kind) {
-  const form = box.querySelector('[data-evform]'); const f = {}; form.querySelectorAll('[data-f]').forEach((i) => { f[i.dataset.f] = i.value.trim(); });
-  if (!f.date) return toast('Pick a date', { err: true });
-  const btn = form.querySelector('[data-bact="ev-save"]'); btn.classList.add('busy'); btn.innerHTML = '<span class="spin sm"></span>Adding';
-  try { markAdded(head.id, kind, await addEvent(argsOf(f, head))); }
-  catch (e) { btn.classList.remove('busy'); btn.textContent = 'Try again'; fail(e, 'Couldn’t add it to Daylight'); }
-}
-X.eventDialog = (o, head, pre) => {
-  const d = pre || (() => { const det = detect(o.msgs).find((y) => y.kind === 'event' || y.kind === 'trip' || y.kind === 'pay'); if (det) return evFrom(det); const s = new Date(); s.setDate(s.getDate() + 1); s.setHours(9, 0, 0, 0); return { title: String(head.subject || '').replace(/^((re|fwd?):\s*)+/i, ''), start: s, end: new Date(s.getTime() + 3600e3), allDay: false, location: '' }; })();
-  openDialog({ title: 'Add to Daylight', cls: 'wide', body: `<div class="field"><label>Title</label><input class="inp" data-f="title" value="${esc(d.title)}"></div>
-    <div class="field-row"><div class="field"><label>Date</label><input class="inp" type="date" data-f="date" value="${ymd(d.start)}"></div><div class="field-row"><div class="field"><label>Starts</label><input class="inp" type="time" data-f="start" value="${d.allDay ? '' : hm(d.start)}"></div><div class="field"><label>Ends</label><input class="inp" type="time" data-f="end" value="${d.allDay || !d.end ? '' : hm(d.end)}"></div></div></div>
-    <div class="field"><label>Where</label><input class="inp" data-f="location" value="${esc(d.location || '')}" placeholder="Add a place"></div>
-    <div class="field"><label>Notes</label><textarea class="inp" rows="2" data-f="description">${esc(d.description || '')}</textarea></div>
-    <div class="field"><span class="lab">Calendar</span><button type="button" class="btn outline sm" data-evcal style="justify-self:start">${ic('cal', 'xs')}<span>${esc(calLabel())}</span>${ic('chevD', 'xs')}</button></div>
-    <p class="dlg-note">Leave the times empty for an all-day event.</p>`,
-    foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Add to Daylight</button>',
-    onMount: (dl, close) => {
-      calendars().then(() => { const s = dl.querySelector('[data-evcal] span'); if (s) s.textContent = calLabel(); });
-      dl.querySelector('[data-evcal]').onclick = (e) => pickCal(e.currentTarget);
-      const ok = dl.querySelector('[data-ok]');
-      ok.onclick = async () => { const f = {}; dl.querySelectorAll('[data-f]').forEach((i) => { f[i.dataset.f] = i.value.trim(); }); if (!f.date) return toast('Pick a date', { err: true });
-        ok.classList.add('busy'); try { const r = await addEvent(argsOf(f, head)); close(); dismiss(head.id, 'event', 'yes'); toast(`Added “${r.title}” to ${r.calendar_name || 'Daylight'}`, { icon: 'check', undoLabel: 'Open Daylight', undo: () => window.open(DAYLIGHT, '_blank', 'noopener') }); } catch (e) { ok.classList.remove('busy'); fail(e, 'Couldn’t add it to Daylight'); } };
-    } });
-};
-function rsvp(m, word) { R.compose({ mode: 'reply', msg: m }).then(() => { setTimeout(() => { const s = $('.cs #cs-subj'); if (s) { s.value = `${word}: ${String(m.subject || '').replace(/^((re|invitation):\s*)+/i, '')}`; s.dispatchEvent(new Event('input')); } const b = $('.cs .cs-body'); if (b) { b.innerHTML = `<p>${word === 'Accepted' ? 'I’ll be there.' : word === 'Tentative' ? 'I might be able to make it. I’ll confirm soon.' : 'Sorry, I can’t make it.'}</p>`; b.dispatchEvent(new Event('input')); } }, 80); }); }
-
 // ---------- Notes above the list ----------
 R.listNotes = () => {
   const M = R.MAIL;

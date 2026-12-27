@@ -48,14 +48,28 @@ const NO = [
   ['Text message with a sale code', 'New text message from (844) 841-2584', 'Trump Store: Use code SMSTMP15 at checkout and save! To respond to this text message, reply to this email or visit Google Voice.'],
   ['Boarding pass', 'American Airlines mobile boarding pass', 'Your boarding pass\r\nConfirmation code: QSM5MI\r\nHere’s how to retrieve and store your boarding pass. Log in to the app.'],
   ['A law, not a code', 'Records request, Virginia Code § 22.1-287', 'Under Virginia Code 2232 I am asking you to verify your records. Case 482913.'],
+  ['Order number', 'Order 482913 confirmed', 'Thanks for your order. Order number 482913. Sign in to see it.'],
+  ['Team message', 'Numbers for Friday', 'We had 4821 visitors and 482913 page views. Can you verify the chart?'],
+  ['Address', 'New place', 'We moved to 48291 Ridge Road, Suite 2100. Log in to update your records.'],
+  ['Score', 'Meet results', 'Heat 3: 10482 points. Sign in to see the full verification of times.'],
+  ['Ticket', 'Re: your request', 'Your support ticket 482913 is open. Sign in to reply.'],
   ['Prices', 'Price drop', 'Now $1,299. Was $1,499. Model 482913. Sign in to save.'],
 ];
 let bad = 0;
 for (const [n, s, b, want] of YES) { const got = find(s, b); if (got !== want) bad++; console.log(got === want ? 'ok  ' : 'FAIL', 'shows', n, '->', got || '(nothing)', got === want ? '' : `(want ${want})`); }
 for (const [n, s, b] of NO) { const got = find(s, b); if (got) bad++; console.log(got ? 'FAIL' : 'ok  ', 'hidden', n, got ? '-> ' + got : ''); }
-console.log(`${YES.length + NO.length - bad}/${YES.length + NO.length} passed`); process.exit(bad ? 1 : 0);
-
 // How long a code lasts.
 for (const [text, mins] of [['It expires in 10 minutes.', 10], ['This code is valid for the next 15 mins', 15], ['Code expires after 1 hour', 60], ['Your code will expire in 24 hours.', 1440], ['Do not share this code.', 0], ['Your plan expires in June. Code 482913', 0]]) {
-  const got = globalThis.findTtl(text); if (got !== mins) { console.error('ttl', JSON.stringify(text), 'got', got, 'want', mins); process.exitCode = 1; }
+  const got = globalThis.findTtl(text); if (got !== mins) { console.error('ttl', JSON.stringify(text), 'got', got, 'want', mins); bad++; }
 }
+
+// What the card says the code is for.
+for (const [subject, body, want] of [
+  ['Your Acme verification code', 'Use 482913 to sign in.', 'Sign-in code'],
+  ['Reset your password', 'Your password reset code is 482913.', 'Password reset code'],
+  ['Verify your email', 'Your code is 482913. If you want to change your password, sign in.', 'Email verification code'],
+  ['482913 is your code', 'Enter it to finish creating your account.', 'Account sign-up code'],
+  ['Your code', 'Your verification code is 482913.', 'Verification code'],
+]) { const got = globalThis.findPurpose(subject, body); if (got !== want) { console.error('purpose', subject, 'got', got, 'want', want); bad++; } }
+
+console.log(`${YES.length + NO.length - bad}/${YES.length + NO.length} passed`); process.exit(bad ? 1 : 0);

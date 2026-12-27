@@ -111,7 +111,7 @@ R.D = Object.assign(R.D || {}, {
   async snooze(ids, until) { rows.forEach((m) => { if (ids.includes(m.id)) m.snoozed_until = until; }); },
 });
 
-// ---------- Phase 3 fixtures: drafts, rules, senders, contacts, AI access, Shelf, Daylight ----------
+// ---------- Phase 3 fixtures: drafts, rules, senders, contacts, AI access, Shelf ----------
 const uid = () => '00000000-0000-4000-9000-' + String(Math.floor(Math.random() * 1e12)).padStart(12, '0');
 const drafts = EMPTY_STATE ? [] : [
   { id: uid(), account_id: 'a2', mode: 'reply', ref_message_id: rows[0].id, to_addrs: [{ name: 'Maya Chen', email: 'maya@northstudio.example' }], cc_addrs: [], bcc_addrs: [], subject: 'Re: Homepage review, final round', html: '<p>Hi Maya, the headline works on mobile. Let’s keep testimonials above pricing.</p>', attachments: [], status: 'draft', source: 'muse', source_name: 'Muse', updated_at: ago(0.2 * H) },
@@ -142,7 +142,6 @@ const SHELF = [
   { id: 's5', name: 'Budget 2027.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 41e3, library: 'drive', updated_at: ago(12 * D) },
 ];
 R.demoShelf = async (qs) => { await new Promise((r) => setTimeout(r, 200)); return SHELF.filter((f) => !qs || f.name.toLowerCase().includes(qs.toLowerCase())).map((f) => ({ ...f })); };
-R.demoCalendars = () => [{ id: 'c1', name: 'Personal', color: '#e07a52', default: true }, { id: 'c2', name: 'Studio', color: '#4C8DFF', default: false }];
 R.demoSent = [];
 const baseApi = R.demoApi;
 R.demoApi = async (path, b) => {
@@ -220,12 +219,6 @@ Object.assign(R.D, {
   async saveContact(c) { let x = contacts.find((y) => y.email === c.email); if (!x) { x = { id: uid(), email: c.email, name: c.name || '', last_at: nowIso() }; contacts.unshift(x); } Object.assign(x, c); return { ...x }; },
   async grants() { return grants.map((x) => ({ ...x })); },
   async audit() { return audit.map((x) => ({ ...x })); },
-  async calendars() { return R.demoCalendars(); },
-  async dayEvents(from) {
-    const at = (h, m) => { const d = new Date(from); d.setHours(h, m || 0, 0, 0); return d.toISOString(); };
-    return [{ title: 'Swim practice', start: at(16), end: at(17, 15), allDay: false, color: '#3b82c4' }];
-  },
-  async addEvent(a) { await new Promise((r) => setTimeout(r, 300)); return { id: uid(), title: a.title, start: a.starts_at, end: a.ends_at, calendar_name: 'Personal' }; },
   async shelfFiles(qs) { return R.demoShelf(qs); },
   async recentPeople() { return rows.map((m) => ({ from_name: m.from_name, from_email: m.from_email, to_addrs: m.to_addrs, folder: m.folder, received_at: m.received_at })); },
 });

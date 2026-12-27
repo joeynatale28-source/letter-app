@@ -89,6 +89,19 @@ function findTtl(text) {
   const u = m[2][0].toLowerCase();
   return u === 'h' ? n * 60 : u === 'd' ? n * 1440 : u === 's' ? Math.ceil(n / 60) : n;
 }
+// What the code is for, in the card's words. Only asked once a code has been found.
+function findPurpose(subject, body) {
+  const text = `${subject || ''}\n${body || ''}`.replace(/\s+/g, ' ').slice(0, 4000);
+  const kinds = [
+    [/\b(?:reset(?:ting)?|forgot(?:ten)?|change) (?:your |the )?password\b|\bpassword (?:reset|change|recovery)\b/i, 'Password reset code'],
+    [/\b(?:sign(?:ing)?[- ]?up|creat(?:e|ing) (?:your |an )?account|finish (?:creating|setting up|signing up)|complete (?:your )?registration)\b/i, 'Account sign-up code'],
+    [/\b(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|login|two[- ](?:factor|step)|2[- ]step|2fa|new device)\b/i, 'Sign-in code'],
+    [/\b(?:verify|confirm)(?:ing)? (?:your |this |the )?(?:new )?e-?mail\b|\bemail verification\b/i, 'Email verification code'],
+  ];
+  const at = (s) => { const k = kinds.find(([re]) => re.test(s)); return k && k[1]; };
+  // The subject says it best; the body's small print often mentions passwords and sign-in in passing.
+  return at(String(subject || '')) || at(text) || 'Verification code';
+}
 const out = typeof window !== 'undefined' ? window.R : globalThis;
-out.findCode = findCode; out.findTtl = findTtl;
+out.findCode = findCode; out.findTtl = findTtl; out.findPurpose = findPurpose;
 })();

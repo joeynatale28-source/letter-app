@@ -323,7 +323,7 @@ const SEC = {
       <div class="set-row"><div class="k"><b>Your mail</b><span>A copy of the last 60 days lives in your own database rows (only you can read them). Gmail and Outlook stay the source of truth.</span></div></div>
       <div class="set-row"><div class="k"><b>Sign-ins</b><span>Google and Microsoft tokens are encrypted on Letter’s server and never reach the browser.</span></div></div>
       <div class="set-row"><div class="k"><b>Staying current</b><span>Every account is checked every 2 minutes. Letter warns you if one falls behind.</span></div></div>
-      <div class="set-row"><div class="k"><b>Shelf and Daylight</b><span>Attach from Shelf, save attachments to Shelf, and add events to Daylight, all with the same account.</span></div><a class="btn sm outline" href="https://drive.joeynatale.com/" target="_blank" rel="noopener">Shelf</a><a class="btn sm outline" href="https://calendar.joeynatale.com/" target="_blank" rel="noopener">Daylight</a></div>
+      <div class="set-row"><div class="k"><b>Shelf and Daylight</b><span>Attach from Shelf and save attachments to Shelf, all with the same account.</span></div><a class="btn sm outline" href="https://drive.joeynatale.com/" target="_blank" rel="noopener">Shelf</a><a class="btn sm outline" href="https://calendar.joeynatale.com/" target="_blank" rel="noopener">Daylight</a></div>
       <div class="set-row"><div class="k"><b>Privacy policy</b><span>How Letter uses Google and Microsoft data</span></div><a class="btn sm outline" href="privacy/" target="_blank" rel="noopener">${ic('ext', 'sm')}Open</a></div></div>`,
 };
 function draw(keepTyping) {

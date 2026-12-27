@@ -149,9 +149,6 @@ const D = {
   async saveContact(c) { return q(sb.from('mail_contacts').upsert({ ...c, user_id: S.me.id }, { onConflict: 'user_id,email' }).select('*').single()); },
   async grants() { return q(sb.from('mail_mcp_grants').select('*').order('granted_at', { ascending: false })); },
   async audit() { return q(sb.from('mail_mcp_audit').select('*').order('created_at', { ascending: false }).limit(500)); },
-  async calendars() { return q(sb.rpc('mail_daylight_calendars')); },
-  async dayEvents(from, to) { return q(sb.rpc('mail_daylight_events', { p_from: from, p_to: to })); },
-  async addEvent(a) { return q(sb.rpc('mail_add_daylight_event', { p_args: a })); },
   async shelfFiles(qs) { let x = sb.from('shelf_files').select('id,name,mime,size,library,updated_at,owner').is('trashed_at', null).eq('ready', true).order('updated_at', { ascending: false }).limit(120); if (qs) x = x.ilike('name', '%' + qs.replace(/[%,]/g, '') + '%'); return q(x); },
   async recentPeople() { return R.store.all().slice(0, 600); },
   async list(v) {
@@ -1805,7 +1802,6 @@ function moreMenu(b) {
     { label: 'Print', icon: 'printer', hint: '⌘P', run: () => R.printThread() },
     { label: 'Move to…', icon: 'moveTo', hint: 'v', run: () => moveMenu(b, ids, () => moreMenu(b)) },
     { sep: 1 },
-    { label: 'Add to Daylight…', icon: 'calPlus', run: () => R.X.eventDialog(t, h) },
     { label: 'Create a rule from this…', icon: 'filter', run: () => R.X.ruleDialog({ from: from }) },
     ...(R.P3 && R.X.isBulk(h) ? [{ label: 'Unsubscribe', icon: 'mailX', run: () => R.X.unsubscribe(t) }] : []),
     ...(R.P3 && h.folder === 'inbox' ? ['primary', 'updates', 'promotions'].filter((c) => c !== (h.category === 'social' ? 'promotions' : h.category || 'primary')).map((c) => ({ label: `Move to ${c[0].toUpperCase() + c.slice(1)}`, icon: c === 'primary' ? 'inbox' : c === 'updates' ? 'bell' : 'promo', run: () => setCategory(t.msgs.map((m) => m.id), c) })) : []),
