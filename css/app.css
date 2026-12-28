@@ -832,9 +832,11 @@ html, body { overflow: hidden; } .mx-read, .rd-col, .bn { min-width: 0; } .bn .e
 .radio-opt .s { overflow-wrap: anywhere; }
 .bn.unfamiliar .b-ic, .bn.images .b-ic, .bn.unsub .b-ic { color: var(--ink2); }
 .cs-send [data-send]:disabled { opacity: .45; cursor: default; }
+/* the sign-in pill carries the focus ring itself; the field inside it draws none */
+.auth-pill-input:focus-visible { outline: none; }
 /* the consent popup's two marks: Letter's on nothing, an unknown assistant on a soft tile, in both themes */
 :root .ai-tile.shelf, :root[data-theme="light"] .ai-tile.shelf { background: none; box-shadow: none; }
-.ai-tile.shelf img { opacity: 1; }
+.ai-tile img { opacity: 1; }
 :root .ai-tile.other, :root[data-theme="light"] .ai-tile.other { background: var(--field); color: var(--ink2); }
 
 /* ======================================================================= the sidebar, measured off Daylight:
@@ -1006,7 +1008,6 @@ textarea.inp { height: auto; }
 .av.pav.logo.full img { padding: 0; }
 .av.pav.logo.full { position: relative; }
 .rd-empty .es { min-height: 0; padding: 24px; margin: 0; align-content: center; }
-.set-row .ai-tile img { opacity: 1; }
 .row.picked .r-chk .bx { border: 0; width: 24px; height: 24px; }
 .row.picked .r-chk .bx .svg { width: 22px; height: 22px; stroke-width: 2.4; }
 /* pictures are plain circles: no ring, outline or border on any of them */
