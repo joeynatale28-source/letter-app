@@ -1307,13 +1307,14 @@ function paintRow(m) {
     : t.state === 'on' ? `<span class="m-said" role="status">Translated from ${lang.name}</span><button type="button" class="m-chip" data-m="original" data-id="${m.id}">Show original</button>`
     : `<button type="button" class="m-chip" data-m="translate" data-id="${m.id}">${ic('translate', 'xs')}Translate from ${lang.name}</button>`}`);
 }
+const SPY = new Set(['Mailtrack', 'Yesware', 'Streak', 'Litmus', 'Superhuman', 'Mixpanel']);   // made to report opens, not to send mail
 const SVC = { Google: 'Google', Meta: 'Meta', LinkedIn: 'LinkedIn', Discord: 'Discord', PayPal: 'PayPal' };
 function trackersPop(at, m) {
   const old = $('.tk-pop'); if (old) { const same = old._for === at; old.remove(); at.setAttribute('aria-expanded', 'false'); if (same) return; }
   const res = R.BRES.get(m.id), found = clean(res).found, by = new Map(); if (!found.length) return;
   for (const f of found) { const k = f.name + '|' + f.host; by.set(k, { ...f, n: ((by.get(k) || {}).n || 0) + 1 }); }
   const from = String(m.from_email || '').toLowerCase(), on = (S.senders || []).some((x) => x.kind === 'allow' && x.address === from), who = R.nameFor(m.from_email, m.from_name) || from;
-  const line = (f) => `<li><b>${f.name ? `${esc(f.name)}${SVC[f.name] ? '' : ', an email sending service'}` : 'A hidden picture'}</b>${f.n > 1 ? ` <span>${f.n} times</span>` : ''}<small>${esc(f.host)}</small></li>`;
+  const line = (f) => `<li><b>${f.name ? `${esc(f.name)}${SVC[f.name] ? '' : SPY.has(f.name) ? ', an email tracking service' : ', an email sending service'}` : 'A hidden picture'}</b>${f.n > 1 ? ` <span>${f.n} times</span>` : ''}<small>${esc(f.host)}</small></li>`;
   const p = document.createElement('div'); p.className = 'tk-pop'; p._for = at; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Trackers blocked');
   p.innerHTML = `<p>This email carried ${found.length === 1 ? 'a hidden picture that tells' : found.length + ' hidden pictures that tell'} the sender when you open it, how often, and roughly where you are. Letter took ${found.length === 1 ? 'it' : 'them'} out before showing the message, so ${esc(who)} learns nothing.</p><ul>${[...by.values()].map(line).join('')}</ul>
     ${from ? `<label class="tk-img"><span><b>Always show images</b><small>From ${esc(from)}. Trackers stay blocked.</small></span><button type="button" class="tog ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="Always show images from ${esc(from)}"></button></label>` : ''}`;
