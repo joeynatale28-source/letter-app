@@ -35,7 +35,7 @@ R.printThread = async () => {
   const doc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${pictures ? 'https: ' : ''}data:; style-src 'unsafe-inline'"><title>${esc(subject)}</title><style>
     body{font:13px/1.55 -apple-system,"Segoe UI",Arial,sans-serif;color:#111;background:#fff;margin:0;padding:8px} h1{font-size:19px;margin:0 0 12px} .m{border-top:1px solid #bbb;padding:12px 0} .h{font-size:12px;color:#444;margin-bottom:10px} .h b{color:#111} .b{overflow-wrap:anywhere} .b img{max-width:100%;height:auto} .b table{max-width:100%} pre{white-space:pre-wrap;font:inherit;margin:0} .at{margin-top:10px;font-size:12px;color:#333}</style></head><body><h1>${esc(subject)}</h1>
     ${msgs.map((m, i) => { const b = bodies[i] || {}, atts = b.attachments || m.attachments || [];
-      return `<div class="m"><div class="h"><div><b>From:</b> ${people([{ name: m.from_name, email: m.from_email }])}</div><div><b>Date:</b> ${esc(day(m.received_at))}</div><div><b>To:</b> ${people(m.to_addrs)}</div>${(m.cc_addrs || []).length ? `<div><b>Cc:</b> ${people(m.cc_addrs)}</div>` : ''}<div><b>Subject:</b> ${esc(m.subject || '(no subject)')}</div></div><div class="b">${b.html ? R.cleanBody(b) : `<pre>${esc(b.text || '')}</pre>`}</div>${atts.length ? `<div class="at"><b>Attachments:</b> ${atts.map((a) => `${esc(a.name)}${a.size ? ` (${esc(R.fmtSize(a.size))})` : ''}`).join(', ')}</div>` : ''}</div>`; }).join('')}</body></html>`;
+      return `<div class="m"><div class="h"><div><b>From:</b> ${people([{ name: m.from_name, email: m.from_email }])}</div><div><b>Date:</b> ${esc(day(m.received_at))}</div><div><b>To:</b> ${people(m.to_addrs)}</div>${(m.cc_addrs || []).length ? `<div><b>Cc:</b> ${people(m.cc_addrs)}</div>` : ''}<div><b>Subject:</b> ${esc(m.subject || '(no subject)')}</div></div><div class="b">${b.html ? b.html : `<pre>${esc(b.text || '')}</pre>`}</div>${atts.length ? `<div class="at"><b>Attachments:</b> ${atts.map((a) => `${esc(a.name)}${a.size ? ` (${esc(R.fmtSize(a.size))})` : ''}`).join(', ')}</div>` : ''}</div>`; }).join('')}</body></html>`;
   $$('iframe.print-frame').forEach((x) => x.remove());
   const f = document.createElement('iframe');
   f.className = 'print-frame'; f.setAttribute('aria-hidden', 'true'); f.setAttribute('sandbox', 'allow-same-origin allow-modals'); f.setAttribute('referrerpolicy', 'no-referrer');
@@ -133,7 +133,7 @@ const labelFields = (name, skip) => {
 };
 const fullName = (d) => { const leaf = d.querySelector('#lb-n').value.trim().replace(/\//g, '-'), p = d.querySelector('#lb-p'), parent = p ? p.value : ''; return leaf ? (parent ? parent + '/' : '') + leaf : ''; };
 // Names Letter's own mailboxes already use would be two things called the same.
-const TAKEN = new Set(['inbox', 'needs reply', 'set aside', 'reply', 'aside', 'starred', 'snoozed', 'sent', 'drafts', 'archive', 'spam', 'trash']);
+const TAKEN = new Set(['inbox', 'starred', 'snoozed', 'sent', 'drafts', 'archive', 'spam', 'trash']);
 function nameProblem(name, was) {
   if (TAKEN.has(lkey(name))) return `${name} is already a mailbox. Try another name.`;
   if (lkey(name) !== lkey(was) && userNames().some((y) => lkey(y) === lkey(name))) return 'You already have a folder with that name.';

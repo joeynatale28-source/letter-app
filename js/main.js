@@ -73,7 +73,7 @@ R.routeNow = route;
 R.rerender = () => { if (S.loaded) { const r = ROUTES.find((x) => x.name === R.route.name); if (r) r.fn($('#content'), ...R.route.params); } };
 addEventListener('popstate', () => {
   if (R.guard) { const back = location.pathname; history.pushState(null, '', R.guardPath || back); return R.guard(() => { R.guard = null; history.back(); }); }
-  R.popping = true; try { route(); } finally { R.popping = false; }
+  route();
 });
 // Top bar: 17px title, pill search with "/", then the page's grouped tools (segmented filter, account scope, refresh).
 function renderToolbar(title, actions = '', opts = {}) {
@@ -82,14 +82,10 @@ function renderToolbar(title, actions = '', opts = {}) {
   const keep = document.activeElement && document.activeElement.id === 'tb-q';
   const qv = opts.q != null ? opts.q : (R.MAIL ? R.MAIL.q : '');
   closePop();
-  tb.classList.remove('seek', 'away', 'tight', 'snug'); tb.classList.toggle('mail', !!opts.accts);
-  // Search is an icon on the line; pressing it (or /) opens the field over the same line.
   tb.innerHTML = `<div class="tb-left"><button class="icon-btn menu-btn" data-act="side" aria-label="Open navigation">${ic('menu')}</button>
     <h1 class="tb-title">${esc(title || '')}${opts.sub ? `<small>${esc(opts.sub)}</small>` : ''}</h1></div>
-    ${opts.accts ? '<div class="ab" role="group" aria-label="Accounts"></div><div class="tb-cats" role="group" aria-label="Categories"></div>' : ''}
-    <div class="tb-right">${actions || ''}</div>
-    ${opts.noSearch ? '' : `<button class="icon-btn tb-find" data-act="search" aria-label="${esc(opts.ph || 'Search mail')}" data-tip="Search  /">${ic('search', 'sm')}</button>
-    <div class="tb-mid"><label class="tb-search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="${esc(opts.ph || 'Search mail')}" autocomplete="off" spellcheck="false" aria-label="${esc(opts.ph || 'Search mail')}" value="${esc(qv)}"><button type="button" class="x" data-search-x aria-label="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label></div>`}`;
+    <div class="tb-mid">${opts.noSearch ? '' : `<label class="tb-search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="${esc(opts.ph || 'Search mail')}" autocomplete="off" spellcheck="false" aria-label="${esc(opts.ph || 'Search mail')}" value="${esc(qv)}"><button type="button" class="x" data-search-x aria-label="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label>`}</div>
+    <div class="tb-right">${actions || ''}</div>`;
   const qi = $('#tb-q'); if (!qi) return;
   const qx = tb.querySelector('[data-search-x]'), kb = tb.querySelector('.tb-search kbd');
   let t = 0;
@@ -97,21 +93,19 @@ function renderToolbar(title, actions = '', opts = {}) {
   const onQ = opts.onSearch || ((v) => R.search && R.search(v));
   const setQ = (v, now) => { qx.hidden = !v; kb.hidden = !!v; clearTimeout(t); t = setTimeout(() => onQ(v), now ? 0 : R.store && R.store.complete ? 110 : 240); };
   // The suggestions step aside as you type, so the results can be seen filtering.
-  tb.classList.toggle('seek', !!qv);
-  qx.onmousedown = (e) => e.preventDefault();
-  qi.oninput = () => { tb.classList.toggle('seek', !!qi.value); setQ(qi.value); if (opts.popup && !qi.value) openPop(qi, setQ); else closePop(); };
+  qi.oninput = () => { setQ(qi.value); if (opts.popup && !qi.value) openPop(qi, setQ); else closePop(); };
   qi.addEventListener('search', () => { if (!qi.value) { setQ('', true); closePop(); } });
-  if (opts.popup) { qi.onfocus = () => { const M = R.MAIL || {}; if (!M.label && !M.account && M.folder !== 'reply' && M.folder !== 'aside') qi.placeholder = 'Try from: or has:attachment'; openPop(qi, setQ); }; qi.onclick = () => openPop(qi, setQ); qi.onblur = () => { qi.placeholder = qi.getAttribute('aria-label'); setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }; }
+  if (opts.popup) { qi.onfocus = () => { if (!(R.MAIL || {}).label) qi.placeholder = 'Try from: or has:attachment'; openPop(qi, setQ); }; qi.onclick = () => openPop(qi, setQ); qi.onblur = () => { qi.placeholder = qi.getAttribute('aria-label'); setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }; }
   qi.onkeydown = (e) => {
     const its = POP ? [...POP.querySelectorAll('[data-pi]')] : [], cur = its.findIndex((x) => x.classList.contains('kb'));
     const mark = (n) => its.forEach((x, i) => x.classList.toggle('kb', i === n));
     if (its.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); return mark(e.key === 'ArrowDown' ? (cur + 1) % its.length : (cur <= 0 ? its.length - 1 : cur - 1)); }
     if (e.key === 'Enter') { if (cur >= 0) { e.preventDefault(); return its[cur].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); } remember(qi.value); closePop(); setQ(qi.value, true); }
-    if (e.key === 'Escape') { e.stopPropagation(); if (POP) return closePop(); if (qi.value) { qi.value = ''; tb.classList.remove('seek'); setQ('', true); } else qi.blur(); }
+    if (e.key === 'Escape') { e.stopPropagation(); if (POP) return closePop(); if (qi.value) { qi.value = ''; setQ('', true); } else qi.blur(); }
     if (e.key === 'ArrowDown') { e.preventDefault(); qi.blur(); R.MAIL && (R.MAIL.kb = true); }
   };
   // Clearing shows the real list at once, and leaves the filter popup shut.
-  qx.onclick = (e) => { e.preventDefault(); qi.value = ''; tb.classList.remove('seek'); setQ('', true); clearTimeout(t); onQ(''); closePop(); qi.blur(); };
+  qx.onclick = (e) => { e.preventDefault(); qi.value = ''; setQ('', true); clearTimeout(t); onQ(''); closePop(); qi.blur(); };
   if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); closePop(); }
 }
 // ---------- Search popup: recent searches, one-tap filters, operator hints ----------
@@ -124,7 +118,7 @@ function openPop(qi, setQ) {
   const has = qi.value.trim();
   const chips = [['From', 'from:'], ['To', 'to:'], ['Subject', 'subject:'], ['Has attachment', 'has:attachment'], ['Unread', 'is:unread'], ['Starred', 'is:starred'], ['Past 7 days', 'newer_than:7d'], ['Past 30 days', 'newer_than:30d']];
   const rec = recents().filter((x) => x !== has);
-  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.accDot(a)}<span>${esc(R.acctName(a))}</span></button>`).join('') : '';
+  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a)}<span>${esc(R.accFull(a))}</span></button>`).join('') : '';
   const folders = (R.MAIL || {}).label ? '' : (R.folderNames ? R.folderNames() : []).slice(0, 8).map((n) => `<button data-pi data-add="${esc(/\s/.test(n) ? `folder:"${n}"` : 'folder:' + n)}">${ic('folder', 'xs')}<span>${esc(n.split('/').join(' / '))}</span></button>`).join('');
   if (!POP) { POP = document.createElement('div'); POP.className = 'spop'; POP.setAttribute('role', 'listbox'); POP.setAttribute('aria-label', 'Search suggestions'); document.body.appendChild(POP); }
   const saved = R.savedSearches ? R.savedSearches() : [];
@@ -198,8 +192,7 @@ R.accInitial = (a) => {
   let i = 1; while (i < k.length - 1 && same.every((o) => o[i] === k[i])) i++;   // the first letter that tells them apart
   return k[0] + (k[i] || '');
 };
-// The one mark an account wears: a quiet dot in its own tone.
-R.accDot = (a) => `<i class="adot" style="--c:${esc(a.color)}" aria-hidden="true"></i>`;
+R.accName = (a) => a.label && a.label !== S.me.name ? a.label : a.email;
 // How an account is named wherever mail is tied to it: its provider and full address.
 R.accFull = (a) => `${R.provName(a)} (${a.email})`;
 R.accAv = (a, cls = '') => `<i class="acc-av ${cls}" style="--c:${a.color}" aria-hidden="true">${esc(R.accInitial(a))}</i>`;
@@ -217,9 +210,6 @@ const rowIcon = (name) => ic(name).replace('<svg class="', '<svg width="18" heig
 // Collapsed, unread is a dot; waiting drafts show nothing there.
 const sideCount = (n, what) => `<span class="rail-hide side-num" aria-label="${n} ${what}">${num(n)}</span>${what === 'unread' ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}`;
 let sideHtml = '';
-// The last sidebar is kept, so the next visit starts with every mailbox and folder in place (index.html puts it back).
-const SIDE_KEY = 'letter.side';
-const keepSide = (html) => { if (R.demo || !S.me.id || !S.loaded) return; try { localStorage.setItem(SIDE_KEY, JSON.stringify({ rail: railOn(), html })); } catch (e) {} };
 const tabletRail = matchMedia('(min-width: 640px) and (max-width: 899px)');   // the width where the sidebar is only its icons
 tabletRail.addEventListener('change', () => { closeMenu(); if (S.me && $('#sidebar').firstElementChild) renderSide(); });
 function renderSide() {
@@ -230,27 +220,30 @@ function renderSide() {
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
   const showCount = (R.lookOf ? R.lookOf('unreadCount') : S.cfg.unreadCount) !== 'hide';
-  // Counts: unread mail on Inbox, how many drafts are waiting, and what the two smart views hold. Nothing waiting, nothing said.
-  const WHAT = { inbox: 'unread', drafts: 'saved', reply: 'waiting', aside: 'set aside' }, KEY = { reply: 'g then n', aside: 'g then w' };
-  const sideRow = (attrs, icon, label, on, extra = '', tip = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(tip || label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
+  // One rule for counts: unread mail on Inbox and each account, and how many drafts are waiting. Zero shows nothing.
+  const WHAT = { inbox: 'unread', drafts: 'saved' };
+  const sideRow = (attrs, icon, label, on, extra = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
-    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '', KEY[key] ? `${label}${rail && n ? ` · ${n}` : ''}${S.cfg.shortcuts ? ` (${KEY[key]})` : ''}` : '');
+    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '');
   };
-  // Folders use Daylight's calendar rows: its section header with + and collapse, then one row each.
-  const uls = (S.labels || []).filter((l) => l.kind === 'user');
-  // With one account chosen, folders that belong to others stay where they are, greyed.
-  const elsewhere = (name) => !!M.account && !uls.some((l) => l.account_id === M.account && l.name.toLowerCase() === name.toLowerCase());
-  const scope = M.account && S.accounts.length > 1 ? S.accounts.find((a) => a.id === M.account) : null;
-  // One account chosen: whose folders these are is said beside the heading.
-  const whose = scope ? `<small class="side-scope" title="${esc(R.accFull(scope))}">${R.accDot(scope)}<b>${esc(R.acctName(scope))}</b></small>` : '';
+  // Accounts and folders use Daylight's calendar rows: its section header with + and collapse, then one row each.
   const section = (k, title, addAct, addTitle, rows) => {
     // With no folders there is just the one "New folder" row under the heading.
-    if (k === 'labels' && !byName.length) return `<div class="side-label rail-hide"><span>${title}</span>${whose}</div><div class="cal-list">${rows}</div>`;
+    if (k === 'labels' && !byName.length) return `<div class="side-label rail-hide"><span>${title}</span></div><div class="cal-list">${rows}</div>`;
     const open = !closed.includes(k);
-    return `<div class="side-label rail-hide"><span>${title}</span>${whose}<span class="side-label-actions"><button class="side-label-btn add" data-act="${addAct}" title="${addTitle}" aria-label="${addTitle}">${dlIcon('plus', 16)}</button><button class="side-label-btn" data-act="sec" data-k="${k}" title="${open ? 'Collapse section' : 'Expand section'}" aria-label="${open ? 'Collapse' : 'Expand'} ${title}" aria-expanded="${open}">${dlIcon(open ? 'chevU' : 'chevD', 16)}</button></span></div>`
+    return `<div class="side-label rail-hide"><span>${title}</span><span class="side-label-actions"><button class="side-label-btn add" data-act="${addAct}" title="${addTitle}" aria-label="${addTitle}">${dlIcon('plus', 16)}</button><button class="side-label-btn" data-act="sec" data-k="${k}" title="${open ? 'Collapse section' : 'Expand section'}" aria-label="${open ? 'Collapse' : 'Expand'} ${title}" aria-expanded="${open}">${dlIcon(open ? 'chevU' : 'chevD', 16)}</button></span></div>`
       + (rail || open ? `<div class="cal-list">${rows}</div>` : '');
   };
+  // The account filter. The mailbox above stays the one highlighted row; the chosen account gets a tick, and
+  // choosing it again goes back to every account.
+  const acctRow = (a) => {
+    const on = M.account === a.id;
+    const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
+    const tip = `${a.email}${warn ? ' · ' + R.acctProblem(a) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}`;
+    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a)}${n && showCount ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">@${esc(a.email.split('@')[1] || '')}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}${showCount ? `<span class="row-end side-num rail-hide">${n ? num(n) : ''}</span>` : ''}</button>`;
+  };
+  const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
   byName.sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()));
   const openName = onMail && M.label ? R.folderName().toLowerCase() : '';
@@ -258,7 +251,7 @@ function renderSide() {
     const path = l.name.split('/'), depth = path.length > 1 && byName.some((x) => x.name.toLowerCase() === path.slice(0, -1).join('/').toLowerCase()) ? path.length - 1 : 0;
     const sel = openName === l.name.toLowerCase(), n = S.counts['f:' + l.name.toLowerCase()] || 0, leaf = depth ? path[path.length - 1] : path.join(' / ');
     const tint = l.color ? ` style="color:${esc(l.color)}"` : '';
-    return `<div class="cal-row folder${sel ? ' active' : ''}${elsewhere(l.name) ? ' away' : ''}"${rail ? '' : ` style="padding-left:${8 + Math.min(depth, 3) * 16}px"`}><button class="folder-hit" data-act="label" data-id="${l.id}" aria-current="${sel}" title="${esc(l.name)}${elsewhere(l.name) ? ` · not in ${esc(R.acctName(scope || { email: '' }))}` : n ? ` · ${n} unread` : ''}"><span class="cal-check row-prov"${tint}>${ic('folder', 'sm')}${n && showCount ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}</span><span class="cal-name">${esc(leaf)}</span></button>${n && showCount ? `<span class="row-end side-num rail-hide" aria-label="${n} unread">${num(n)}</span>` : ''}<button class="cal-menu-btn icon-btn" data-x="folder-menu" data-n="${esc(l.name)}" aria-haspopup="menu" aria-label="Options for ${esc(l.name)}">${dlIcon('dotsV', 15)}</button></div>`;
+    return `<div class="cal-row folder${sel ? ' active' : ''}"${rail ? '' : ` style="padding-left:${8 + Math.min(depth, 3) * 16}px"`}><button class="folder-hit" data-act="label" data-id="${l.id}" aria-current="${sel}" title="${esc(l.name)}${n ? ` · ${n} unread` : ''}"><span class="cal-check row-prov"${tint}>${ic('folder', 'sm')}${n && showCount ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}</span><span class="cal-name">${esc(leaf)}</span></button>${n && showCount ? `<span class="row-end side-num rail-hide" aria-label="${n} unread">${num(n)}</span>` : ''}<button class="cal-menu-btn icon-btn" data-x="folder-menu" data-n="${esc(l.name)}" aria-haspopup="menu" aria-label="Options for ${esc(l.name)}">${dlIcon('dotsV', 15)}</button></div>`;
   };
   const labels = (labelsAll ? byName : byName.slice(0, 6)).map(labelRow).join('')
     + (!byName.length ? `<button class="cal-row" data-act="add-label"><span class="cal-check row-prov">${dlIcon('plus', 16)}</span><span class="cal-name off">New folder</span></button>` : '')
@@ -273,7 +266,7 @@ function renderSide() {
   const shut = rail || tabletRail.matches;
   const brandInner = `${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span>`;
   const brand = rail && !tabletRail.matches ? `<button type="button" class="brand-home app-switch" data-act="rail-apps" title="Switch app" aria-label="Expand sidebar and switch app">${brandInner}<span class="app-chev app-grid" aria-hidden="true">${[5, 12, 19].map((y) => [5, 12, 19].map((x) => `<i style="left:${x - 2}px;top:${y - 2}px"></i>`).join('')).join('')}</span></button>`
-    : shut ? `<button type="button" class="brand-home" data-act="home" aria-label="Letter home" title="Letter home">${brandInner}</button>`
+    : shut ? `<button type="button" class="brand-home" data-act="account" data-id="" aria-label="Letter home" title="Letter home">${brandInner}</button>`
     : `<button type="button" class="brand-home app-switch" data-act="apps" title="Switch app" aria-label="Letter, switch app" aria-haspopup="menu" aria-expanded="false">${brandInner}<span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>`;
   const html = `<div class="side-top">
       <div class="brand-row">
@@ -284,6 +277,7 @@ function renderSide() {
     </div>
     <nav class="side-scroll" aria-label="Mailboxes">
       <div class="side-nav">${FOLDERS.map(nav).join('')}${sideRow('data-go="contacts"', 'contact', 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
+      ${section('accounts', 'Accounts', 'add-account', 'Add account', S.accounts.map(acctRow).join(''))}
       ${rail && !byName.length ? '' : section('labels', 'Folders', 'add-label', 'New folder', labels)}
     </nav>
     <div class="side-bottom">
@@ -299,7 +293,7 @@ function renderSide() {
     const top = (side.querySelector('.side-scroll') || {}).scrollTop || 0;
     const had = side.contains(document.activeElement) && document.activeElement.closest('[data-act],[data-go]');
     const key = had ? ['act', 'f', 'id', 'k', 'go', 'v'].filter((n) => had.dataset[n] != null).map((n) => `[data-${n}="${CSS.escape(had.dataset[n])}"]`).join('') : '';
-    side.innerHTML = sideHtml = html; keepSide(html);
+    side.innerHTML = sideHtml = html;
     side.querySelector('.side-scroll').scrollTop = top;
     if (key) { const again = side.querySelector(key); if (again) again.focus({ preventScroll: true }); }
     // An open switcher stays tied to the redrawn brand block, so clicking it again still closes it.
@@ -322,7 +316,7 @@ const APPS = [['daylight', 'Daylight', 'https://calendar.joeynatale.com/'], ['sh
 const ACT = {
   // The switcher beside the logo: a menu over the page, with the app you're in ticked.
   apps: (b) => {
-    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); else ACT.home(); } })), { under: true, cls: 'app-menu' });   // your own app's row goes home
+    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); else ACT.account({ dataset: {} }); } })), { under: true, cls: 'app-menu' });   // your own app's row goes home
     const cur = R.menu.el && R.menu.el.querySelector('[aria-checked="true"]');
     if (cur) cur.focus({ preventScroll: true });
   },
@@ -330,17 +324,17 @@ const ACT = {
   rail: (b) => setRail(b.dataset.v === '1'),
   'rail-apps': () => { setRail(false); setTimeout(() => { const s = $('#sidebar .app-switch[data-act="apps"]'); if (s) s.click(); }, 60); },
   settings: (b) => { closeDrawer(); R.openSettings(b && b.dataset.sec); },
-  account: (b) => { closeDrawer(); if (R.MAIL.q) R.MAIL.q = ''; R.pickAccount(b.dataset.id); },
-  home: () => { closeDrawer(); R.showMail({ folder: 'inbox', account: (R.MAIL || {}).account || null, label: null, q: '' }); },
+  account: (b) => { closeDrawer(); R.showMail({ folder: R.route.name === 'mail' && !(R.MAIL || {}).label && !(R.MAIL || {}).q ? (R.MAIL || {}).folder || 'inbox' : 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
   folder: (b) => { closeDrawer(); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },
   'add-label': () => { closeDrawer(); if (S.accounts.length) R.newFolder(); else R.addAccountDialog(); },
-  label: (b) => { closeDrawer(); const l = S.labels.find((x) => x.id === b.dataset.id), at = (R.MAIL || {}).account; R.showMail({ folder: 'all', account: at && S.labels.some((x) => x.account_id === at && x.kind === 'user' && l && x.name.toLowerCase() === l.name.toLowerCase()) ? at : null, label: b.dataset.id, q: '' }); },
+  label: (b) => { closeDrawer(); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: (R.MAIL || {}).account || null, label: b.dataset.id, q: '' }); },
   'add-account': () => { closeDrawer(); R.addAccountDialog(); },
   compose: () => { closeDrawer(); R.compose(); },
   search: () => { const i = $('#tb-q'); if (i) i.focus(); },
   profile: (b) => {
-    openMenu(b, [{ label: 'Settings', icon: 'gear', run: () => R.openSettings() },
-      { label: 'Log out', icon: 'signout', run: signOut }], railOn() ? { beside: true } : { above: true });
+    openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true },
+      { label: 'Settings', icon: 'gear', run: () => R.openSettings() },
+      { label: 'Log out', icon: 'signout', danger: true, run: signOut }], railOn() ? { beside: true } : { above: true });
   },
   sec: (b) => toggleSec(b.dataset.k),
   'labels-more': () => { labelsAll = !labelsAll; renderSide(); },
@@ -629,17 +623,17 @@ function showBoot() {
   b.innerHTML = `<div class="boot-shell" aria-hidden="true"><div class="bs-side"><span class="bs-brand"><img class="l" src="assets/letter-light.svg" alt=""><img class="d" src="assets/letter-dark.svg" alt=""><b>Letter</b></span>${'<i class="sk"></i>'.repeat(9)}</div><div class="bs-list">${'<div class="bs-row"><i class="sk"></i><span><i class="sk"></i><i class="sk"></i><i class="sk"></i></span></div>'.repeat(8)}</div><div class="bs-read"></div></div><span class="sr-only" role="progressbar" aria-label="Loading Letter"></span>`;
   document.body.appendChild(b);
 }
-function clearData(keepSidebar) {
+function clearData() {
   R.stopProfileSync && R.stopProfileSync();
   Object.assign(S, { me: { id: null, email: '', name: '', avatarUrl: null }, meta: {}, accounts: [], labels: [], counts: {}, config: null, loaded: false });
   R.stopLive && R.stopLive();
-  if (!keepSidebar) $('#sidebar').innerHTML = ''; $('#content').innerHTML = '';
+  $('#sidebar').innerHTML = ''; $('#content').innerHTML = '';
 }
 // One loading screen for the whole start: the page paints once, with real data, in its final place.
 async function enterApp(user) {
   if (!user) return;
   if (S.me.id === user.id) { S.meta = user.user_metadata || {}; JNLook.account(user.id, S.meta); R.applyProfile(); if (S.loaded) renderSide(); if (!recovering()) hideAuth(); return; }
-  clearData(document.documentElement.classList.contains('side-known'));
+  clearData();
   S.me = { id: user.id, email: user.email || '', name: '' }; S.meta = user.user_metadata || {}; JNLook.account(user.id, S.meta); R.applyProfile();
   if (!R.demo) refreshProfile(); // the saved sign-in can be older than the account: name, photo, theme
   if (!recovering()) { showBoot(); hideAuth(true); }
@@ -687,7 +681,6 @@ function onAuth(ev, session) {
   if (ev === 'PASSWORD_RECOVERY') { hideBoot(); return showAuth('newpw'); }
   if (session && session.user) { if (ev !== 'TOKEN_REFRESHED') enterApp(session.user); return; }
   if (ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') {
-    document.documentElement.classList.remove('side-known'); try { localStorage.removeItem(SIDE_KEY); } catch (e) {}
     if (ev === 'SIGNED_OUT') { R.store.drop(); if (R.dropBodies) R.dropBodies(); R.dropLogos(); S.wroteTo = null; }
     const wasIn = !!S.me.id;
     JNLook.signedOut(); showAuth('in'); clearData(); hideBoot(); R.updateTitle();

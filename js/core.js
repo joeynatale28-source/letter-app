@@ -50,8 +50,6 @@ const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // ---------- Icons (Shelf/Daylight set, plus study icons) ----------
 const P = {
   promo: '<path d="M3.5 12.2V5a1.5 1.5 0 0 1 1.5-1.5h7.2a1.5 1.5 0 0 1 1 .4l7.4 7.4a1.5 1.5 0 0 1 0 2.1l-7 7a1.5 1.5 0 0 1-2.1 0l-7.6-7.4a1.5 1.5 0 0 1-.4-.8z"/><path d="m9 15 6-6"/><circle cx="9.5" cy="9.5" r="1"/><circle cx="14.5" cy="14.5" r="1"/>',
-  aside: '<path d="M7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-4.2L6 20V5.5A1.5 1.5 0 0 1 7.5 4z"/>',
-  translate: '<path d="M3.5 6h9M8 4v2M5 11.5c3 0 5.6-2.4 6-5.5M5.8 8.2c.8 1.8 2.6 3 5 3.3M12 20l4.2-9.5L20.5 20M13.4 17h5.6"/>',
   inbox: '<path d="M3.5 13.5 6 5.5A2 2 0 0 1 7.9 4h8.2A2 2 0 0 1 18 5.5l2.5 8"/><path d="M3.5 13.5V18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4.5H16l-1.5 2.5h-5L8 13.5z"/>',
   send: '<path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/>',
   sent: '<path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/>',

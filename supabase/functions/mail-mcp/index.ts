@@ -61,7 +61,8 @@ function conversations(rows: any[]) {
     if (!first) { if (k) seen.set(k, t); out.push(t); continue }
     first.ids.push(...t.ids); first.unread = first.unread || t.unread
   }
-  for (const t of out) t.category = t.category || 'primary'
+  // Social mail sits under Promotions, as in the app.
+  for (const t of out) t.category = !t.category ? 'primary' : t.category === 'social' ? 'promotions' : t.category
   return out
 }
 // Archiving or reading a conversation means all of it, as in the app: acting on one message alone left the rest
@@ -147,7 +148,7 @@ async function run(uid: string, grant: any, tool: string, a: any) {
       if (a.account_id) q = q.eq('account_id', a.account_id)
       if (a.before) q = q.lt('received_at', String(a.before))
       const { data } = await q
-      const cat = a.category
+      const cat = a.category === 'social' ? 'promotions' : a.category
       const all = conversations(data || []).filter((t) => (!cat || t.category === cat) && (!a.unread_only || t.unread))
       const page = all.slice(0, lim)
       const out = await briefs(uid, page.map((t) => t.last), A)

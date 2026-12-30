@@ -213,7 +213,6 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
           }
         }
         if (b.move === 'inbox' || b.move === 'archive' || b.move === 'trash') patch.snoozed_until = null
-        if (b.move) patch.set_aside_at = null   // moved on purpose, so it is no longer set aside
         if (Object.keys(patch).length) await db.from('mail_messages').update(patch).eq('id', r.id)
         done.push(r.id)
       } catch (e) {
@@ -561,7 +560,7 @@ async function unsubscribeInfo(db: ReturnType<typeof admin>, uid: string, id: st
 // "This belongs in Updates": move every message from that sender and remember it for new mail.
 async function setCategory(db: ReturnType<typeof admin>, uid: string, b: any) {
   const category = String(b.category || '')
-  if (!['primary', 'updates', 'promotions', 'social'].includes(category)) throw new HttpError(400, 'bad_category', 'category must be primary, updates, promotions or social')
+  if (!['primary', 'updates', 'promotions'].includes(category)) throw new HttpError(400, 'bad_category', 'category must be primary, updates or promotions')
   const ids: string[] = Array.isArray(b.ids) ? b.ids.slice(0, 200) : []
   const { data: rows } = await db.from('mail_messages').select('from_email').eq('user_id', uid).in('id', ids)
   const from = [...new Set((rows || []).map((r) => String(r.from_email || '')).filter(Boolean))]

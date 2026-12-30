@@ -4,7 +4,7 @@
 const R = window.R;
 const { $, $$, esc, ic, S, sb, q, toast, fail, openDialog, confirmDialog, errMsg } = R;
 const BASE = window.LETTER_BASE || '/';
-const COLORS = ['#7089AE', '#AE945C', '#769A7C', '#A284AD', '#5F9698', '#A1867A', '#8E9362', '#8C8C8C'], TONES = ['Slate', 'Sand', 'Sage', 'Mauve', 'Teal', 'Taupe', 'Olive', 'Grey'];
+const COLORS = ['#4C8DFF', '#E5534B', '#4DBDB3', '#E0AE57', '#A58BEF', '#E57FA6', '#7CB86A', '#5FB7E5', '#8C8C8C'];
 const provName = R.provName;
 
 // ---------- Connecting an account ----------
@@ -155,13 +155,13 @@ function preview() { R.applyTheme(); R.renderSide(); }
 function acctCard(a) {
   const bad = a.status !== 'active' || R.isStale(a);
   return `<div class="set-group acct-card" data-acct="${a.id}">
-    <div class="set-row acct-head"><span class="prov-ic sm acct-dot">${R.accDot(a)}</span><div class="k"><b>${esc(R.acctName(a))}</b><span>${esc(a.email)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
+    <div class="set-row acct-head"><span class="prov-ic sm">${R.provLogo(a)}</span><div class="k"><b>${esc(a.email)}</b><span>${provName(a)}${a.account_kind === 'work' ? ' · work or school' : a.account_kind === 'workspace' ? ' · Google Workspace' : ''} · <span class="${bad ? 'bad-txt' : ''}">${esc(R.syncLine(a))}</span></span></div>
       ${a.status === 'reauth' ? `<button class="btn sm primary" data-s="reconnect" data-id="${a.id}">Sign in again</button>` : `<button class="btn sm outline" data-s="sync" data-id="${a.id}">${ic('refresh', 'sm')}Sync now</button>`}</div>
     ${bad ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('warn', 'sm')}</span><div class="k"><span>${esc(R.acctProblem(a))}${a.last_error && a.status !== 'reauth' ? ' · ' + esc(a.last_error) : ''}</span></div></div>` : ''}
     ${a.provider === 'imap' && !R.canSend(a) ? `<div class="set-row acct-problem"><span class="mb-ic">${ic('info', 'sm')}</span><div class="k"><span>${esc((a.server || {}).send_note || 'This account receives mail in Letter but can’t send.')}</span></div><button class="btn sm outline" data-s="reconnect" data-id="${a.id}">Change</button></div>` : ''}
     ${a.provider === 'imap' ? `<div class="set-row"><div class="k"><b>Aliases</b><span>Other addresses that deliver here. A reply goes from the one the message was sent to.</span></div><input class="inp inline" data-acct-alias="${a.id}" value="${esc(((a.server || {}).aliases || []).join(', '))}" placeholder="alias@${esc(a.email.split('@')[1])}" maxlength="600" autocapitalize="off" spellcheck="false" aria-label="Aliases for ${esc(a.email)}"></div>` : ''}
-    <div class="set-row"><div class="k"><b>Name in Letter</b></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || a.email.split('@')[0])}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
-    <div class="set-row"><div class="k"><b>Color</b></div><div class="swatches">${COLORS.map((c, i) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="${TONES[i]}" title="${TONES[i]}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
+    <div class="set-row"><div class="k"><b>Name in Letter</b></div><input class="inp inline" data-acct-label="${a.id}" value="${esc(a.label || '')}" placeholder="${esc(a.email.split('@')[0])}" maxlength="40" aria-label="Name in Letter"></div>
+    <div class="set-row"><div class="k"><b>Color</b></div><div class="swatches">${COLORS.map((c) => `<button class="sw ${a.color.toUpperCase() === c ? 'on' : ''}" style="--c:${c}" data-s="color" data-id="${a.id}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${a.color.toUpperCase() === c}"><i></i></button>`).join('')}</div></div>
     <div class="set-row sig-row"><div class="k"><b>Signature</b><span>Added to new messages, replies and forwards from this account. Saves as you type.</span></div>
       <div class="sig-ed">${R.rich.toolbar()}<div class="sig-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Signature for ${esc(a.email)}" data-sig="${a.id}" data-ph="Your name, title, links…">${R.rich.clean(a.signature_html)}</div></div></div>
     <div class="set-row"><div class="k"><b>Remove from Letter</b><span>Deletes Letter’s copy. Nothing changes in ${provName(a)}.</span></div><button class="link subtle-danger" data-s="remove" data-id="${a.id}">Remove</button></div>
@@ -269,7 +269,7 @@ const SEC = {
       <div class="set-row"><div class="k"><b>Designed emails in dark mode</b><span>White card shows the sender’s own colors. Darkened flips them to match Letter.</span></div>${R.seg('darkMail', DRAFT.cfg.darkMail === 'invert' ? 'invert' : 'original', [['original', 'White card'], ['invert', 'Darkened']])}</div></div>`,
   reading: () => `<h2>Inbox & reading</h2><p class="lede">How your inbox is arranged and how conversations open.</p>
     <div class="set-group"><div class="set-group-title">Inbox</div>
-      <div class="set-row"><div class="k"><b>Group by category</b><span>Primary, Updates, Promotions and Social tabs at the top of the Inbox</span></div>${R.tog('categories', DRAFT.cfg.categories !== false, R.P3 ? '' : 'disabled')}</div>
+      <div class="set-row"><div class="k"><b>Group by category</b><span>Primary, Updates and Promotions tabs at the top of the Inbox</span></div>${R.tog('categories', DRAFT.cfg.categories !== false, R.P3 ? '' : 'disabled')}</div>
       <div class="set-row"><div class="k"><b>Reading pane</b><span>Side by side, or the conversation takes the whole page</span></div>${R.seg('readingPane', DRAFT.cfg.readingPane || 'right', [['right', 'Side by side'], ['off', 'Full page']])}</div>
       ${panePreview(DRAFT.cfg.readingPane || 'right')}
       <div class="set-row"><div class="k"><b>Mark as read</b><span>When a conversation counts as read</span></div>${R.seg('markRead', DRAFT.cfg.markRead, [['open', 'When opened'], ['manual', 'Only when I say']])}</div></div>

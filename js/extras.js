@@ -139,11 +139,6 @@ function unsubLink(msgs) {
 R.looksLikeNewsletter = (msgs) => !!R.P3 && !!unsubLink(msgs);
 // Bulk mail only: something with a list behind it that isn't a receipt, tracking or account notice.
 X.isBulk = (m) => !!m && m.folder !== 'spam' && m.folder !== 'sent' && m.folder !== 'drafts' && (m.category === 'promotions' || (!!m.list_unsub && m.category !== 'updates'));
-// Offered once, under the sender of the newest message of a list you can leave.
-// A forward carries somebody else's list: what counts is the mail inside, and its own unsubscribe link.
-const isForward = (m) => /^\s*(fwd?|fw)\s*:/i.test(String(m.subject || '')) && !m.list_unsub;
-X.canLeave = (o, m) => (canLeave(o, m) ? (isForward(m) ? 'forwarded' : 'list') : '');
-const canLeave = (o, m) => !!R.P3 && !!o && !!o.msgs && (o.msgs[o.msgs.length - 1] || {}).id === m.id && !o.msgs.some((x) => x.risk) && X.isBulk(m) && !!(m.list_unsub || unsubLink(o.msgs));
 // Unsubscribe is one press: nothing to fill in. It waits a few seconds so Undo can stop it, then tells the sender in
 // the background (one-click request, or the unsubscribe email), moves their mail to Trash and sends what still
 // arrives to Spam. Nothing opens, and the address with your personal token is never shown.
@@ -193,15 +188,7 @@ X.unsubscribeMany = async (msgs, done) => {
   if (ok.length < all.length) toast(`${plural(all.length - ok.length, 'sender')} can’t be unsubscribed automatically`);
   start(ok);
 };
-// The person who forwarded it is not the list, so nothing of theirs is moved or blocked: the list's own page opens.
-function leaveForwarded(o, m) {
-  const url = unsubLink([m]) || unsubLink(o.msgs), who = R.nameFor(m.from_email, m.from_name) || m.from_email; if (!url) return;
-  openDialog({ title: 'Unsubscribe from the forwarded list', body: `<p>${esc(who)} forwarded this to you, so the link inside belongs to the address the list was sent to. Its page at <b>${esc(new URL(url).hostname)}</b> opens in a new tab. Mail from ${esc(who)} isn’t touched.</p>`,
-    foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok>Open the page</button>',
-    onMount: (d, close) => { d.querySelector('[data-ok]').onclick = () => { window.open(url, '_blank', 'noopener,noreferrer'); close(); }; } });
-}
 X.unsubscribe = async (o) => {
-  const latest = (o.msgs || [])[(o.msgs || []).length - 1]; if (latest && X.canLeave(o, latest) === 'forwarded') return leaveForwarded(o, latest);
   if (!R.P3) return toast('Unsubscribe turns on with Letter’s server update.', { err: true });
   const msgs = o.msgs || [], mine = (x) => S.accounts.some((a) => a.email.toLowerCase() === String(x.from_email).toLowerCase());
   const m = [...msgs].reverse().find((x) => x.from_email && !mine(x)); if (!m) return;
@@ -343,7 +330,8 @@ R.paintBanners = () => {
   const unfamiliar = !risk && head.folder === 'inbox' && !mine && !msgs.some((m) => m.folder === 'sent') && !dismissed(id, 'unfamiliar') && R.unfamiliar(head);
   if (unfamiliar) html.push(C.notice('unfamiliar', 'user', from ? `You haven’t written to ${esc(who)} before` : 'This message has no sender address', from ? esc(from) : 'Treat its links and attachments with care', `${C.btn('safe', 'I know them')}${C.quiet('report', 'Report')}${x('unfamiliar')}`));
   const hidden = msgs.filter((m) => R.imagesHidden(m));
-  if (hidden.length) html.push(C.notice('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this', `${from && hidden.every((m) => String(m.from_email || '').toLowerCase() === from) ? C.quiet('images-always', 'Always') : ''}${C.btn('images', 'Show')}`));
+  if (hidden.length) html.push(C.notice('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this', C.btn('images', 'Show')));
+  if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(C.notice('unsub', 'mailX', 'Mailing list', esc(who), `${C.btn('unsub', 'Unsubscribe')}${x('unsub')}`));
   const found = head.folder !== 'spam' && !risk ? detect(msgs) : [];
   const parcel = found.find((d) => d.kind === 'track');
   // A delivered parcel always uses the order card, never the small banner.
@@ -372,8 +360,8 @@ R.paintBanners = () => {
     const a = e.target.closest('[data-bact]'); if (!a) return;
     const k = a.dataset.bact, ids = msgs.map((m) => m.id);
     if (k === 'notspam') return X.notSpam(ids);
+    if (k === 'unsub') return X.unsubscribe(o);
     if (k === 'images') return R.showImages(ids);
-    if (k === 'images-always') { ids.length && R.showImages(ids); return R.alwaysImages(from, true); }
     if (k === 'report') return R.modify(ids, { move: 'spam' });
     if (k === 'block') return X.block(from);
     if (k === 'safe') return X.allow(from, ids);
@@ -497,7 +485,7 @@ async function contactsView(c) {
     const chip = (k, l) => `<button class="ai-chip ${CX.tab === k ? 'on' : ''}" data-cx="tab" data-v="${esc(k)}" aria-pressed="${CX.tab === k}">${esc(l)}</button>`;
     head.innerHTML = `<div class="ai-chips">${chip('all', 'All') + chip('fav', 'Favorites') + chip('vip', 'VIP') + groups.map((g) => chip('g:' + g, g)).join('')}</div>
       <p class="cx-count">${every.filter((e) => !e.company).length} people and ${every.filter((e) => e.company).length} companies. A company’s addresses are combined.${autos.length && !CX.q ? ` ${autos.length} automated addresses (no-reply, alerts) are ${CX.auto ? 'included' : 'left out'} · <button class="link" data-cx="auto">${CX.auto ? 'Hide' : 'Show'} them</button>` : ''}</p>`;
-    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(e.name, e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(e.name)}</b>${e.vip ? '<i class="cx-vip">VIP</i>' : ''}${e.favorite ? `<i class="on-star">${ic('star', 'xs filled')}</i>` : ''}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` · ${e.more.length} more` : ''}</span></span></button>`;
+    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(e.name, e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(e.name)}</b>${tick(e.x.email, e.name)}${e.vip ? '<i class="cx-vip">VIP</i>' : ''}${e.favorite ? `<i class="on-star">${ic('star', 'xs filled')}</i>` : ''}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` · ${e.more.length} more` : ''}</span></span></button>`;
     const group = (title, xs, n) => xs.length ? `<div class="grp">${title} <span>${n}</span></div>${xs.map(rowOf).join('')}` : '';
     const dups = CX.tab === 'all' && !CX.q ? duplicates(people) : [];
     const shown = people.slice(0, CX.limit), rest = companies.slice(0, Math.max(0, CX.limit - shown.length));

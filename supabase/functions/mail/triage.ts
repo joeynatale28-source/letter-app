@@ -4,7 +4,7 @@
 // the same provider-first modify() as the app, so Gmail and Outlook stay in step.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { clip } from './util.ts'
-import { classify, riskOf, isPerson, isBulk, trustOf, type SenderDomain, type Sensitivity } from './classify.ts'
+import { classify, riskOf, isBulk, trustOf, type SenderDomain, type Sensitivity } from './classify.ts'
 import { orgDomain } from './brands.ts'
 export { classify, riskOf }
 
@@ -76,13 +76,11 @@ export async function triage(db: SupabaseClient, modify: Modify, onlyUser?: stri
     const push = (b: any, id: string) => { const k = JSON.stringify(b); actions.set(k, [...(actions.get(k) || []), id]) }
     const saves: (() => PromiseLike<unknown>)[] = []
     for (const m of mine) {
-      const ctx = { bulk, byAddress: prefs.categoryBySender, own, wroteTo }
-      const upd: any = { triaged: true, category: classify(m as any, ctx) }
+      const upd: any = { triaged: true, category: classify(m as any, { bulk, byAddress: prefs.categoryBySender, own, wroteTo }) }
       const fromMe = own.has(String(m.from_email).toLowerCase())
       // A failed DMARC check stays flagged even for a trusted sender: the point is that it may not be them.
       const forged = (m as any).auth?.dmarc === 'fail'
       upd.risk = !fromMe && m.folder !== 'drafts' && (forged || !isIn(allowed, m.from_email)) ? riskOf(m as any, level, trustOf(m as any, domains)) : null
-      upd.person = !['sent', 'drafts'].includes(m.folder) && isPerson(m as any, ctx, upd.category, !!upd.risk)
       saves.push(() => db.from('mail_messages').update(upd).eq('id', m.id))
       if (fromMe) for (const a of [...(m.to_addrs || []), ...(m.cc_addrs || [])]) see(a, m.received_at)
       else see({ email: m.from_email, name: m.from_name }, m.received_at)
