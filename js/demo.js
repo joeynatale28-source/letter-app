@@ -23,11 +23,12 @@ const labels = [
   { id: 'l3', account_id: 'a1', provider_id: 'Label_3', name: 'Travel', kind: 'user' },
 ];
 let n = 0;
+const PEOPLE = new Set(['maya@northstudio.example', 'sam.ortiz@mail.example', 'priya@family.example', 'leo@clientco.example', 'lena@werkraum.example']);
 const me = (a) => ({ name: 'Joey Natale', email: accounts.find((x) => x.id === a).email });
 function msg(a, thread, t, from, subject, snippet, o = {}) {
   n++; return { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, account_id: a, thread_key: thread, folder: o.folder || 'inbox', labels: o.labels || [], subject, from_name: from[0], from_email: from[1],
     to_addrs: o.to || [me(a)], cc_addrs: o.cc || [], reply_to: [], snippet, received_at: ago(t), is_read: !!o.read, is_starred: !!o.star, has_attachments: !!o.att, is_invite: !!o.invite, snoozed_until: o.snz || null,
-    attachments: o.atts || [], body: o.body, category: o.cat || (o.folder === 'spam' ? null : 'primary'), risk: o.risk || null, list_unsub: o.unsub || null, list_unsub_post: !!o.post };
+    attachments: o.atts || [], body: o.body, category: o.cat || (o.folder === 'spam' ? null : 'primary'), risk: o.risk || null, list_unsub: o.unsub || null, list_unsub_post: !!o.post, person: !!o.person || PEOPLE.has(from[1]), reply_dismissed: false, needs_reply: false, set_aside_at: o.aside || null };
 }
 const P = (...xs) => xs.map((x) => `<p>${x}</p>`).join('');
 const rows = [
@@ -57,6 +58,12 @@ const rows = [
   msg('a1', 't23', 7 * H, ['Bloom & Co', 'news@bloomco.example'], 'Winter sale: 30% off everything', 'Our biggest sale of the season. Free shipping on orders over $50, this weekend only.', { cat: 'promotions', unsub: '<https://bloomco.example/u/1>', post: true, body: P('<b>30% off everything</b>, this weekend only.', 'Free shipping on orders over $50.', '<a href="https://bloomco.example/u/1">Unsubscribe</a>') }),
   msg('a1', 't24', 1.1 * D, ['Bloom & Co', 'news@bloomco.example'], 'New arrivals you’ll love', 'Fresh picks for the week, plus a coupon inside.', { cat: 'promotions', read: true, unsub: '<https://bloomco.example/u/1>', post: true }),
   msg('a3', 't25', 1.4 * D, ['The Weekly Brief', 'hello@brief.example'], 'Five things to know this week', 'A short read on design, tools and the web.', { cat: 'updates', read: true, unsub: '<mailto:leave@brief.example>' }),
+  msg('a3', 't30', 6 * H, ['Lena Hoffmann', 'lena@werkraum.example'], 'Termin für die Werkstatt', 'Guten Tag Joey, vielen Dank für deine Nachricht. Wir haben am Donnerstag um 10 Uhr noch einen Platz frei.', { read: true,
+    body: P('Guten Tag Joey,', 'vielen Dank für deine Nachricht. Wir haben am <b>Donnerstag um 10 Uhr</b> noch einen Platz in der Werkstatt frei. Passt das für dich?', 'Bitte bring die Zeichnungen mit, wenn sie schon fertig sind. Den Rest haben wir hier.', 'Viele Grüße<br>Lena') + '<img src="https://track.werkraum.example/r/?id=h8f3a2b1c9d8e7" width="1" height="1">' }),
+  msg('a1', 't31', 8 * H, ['Trailhead Outfitters', 'hello@trailhead.example'], 'Your winter gear guide', 'Boots, layers and the one jacket our staff keeps buying.', { read: true, unsub: '<https://trailhead.example/u/1>', post: true,
+    body: P('<b>Your winter gear guide</b>', 'Boots, layers and the one jacket our staff keeps buying. Everything in here has been through at least one bad February.', 'Read it with something warm.') + '<img src="https://u1.ct.sendgrid.net/wf/open?upn=u001.aBcD1234efGh5678ijKL" width="1" height="1"><img src="https://x.us1.list-manage.com/track/open.php?u=1&amp;id=2" width="1" height="1">' }),
+  msg('a2', 't32', 1.8 * D, ['Leo Park', 'leo@clientco.example'], 'Brand guidelines, second draft', 'No rush on this one. Have a look when you have a quiet hour.', { read: true, aside: ago(20 * H) }),
+  msg('a1', 't33', 2.6 * D, ['Coastline Gym', 'hello@coastline.example'], 'Your membership renews in February', 'Nothing to do now. Here is what changes with the new plan.', { read: true, aside: ago(30 * H) }),
   msg('a1', 't26', 2 * D, ['Win Big Promotions', 'prize@winbig.example'], 'You have won a $500 gift card', 'Claim your prize today. Reply with your details.', { folder: 'spam', read: true, risk: { score: 0.5, why: ['Pressure or money language (“You have won”)', 'Replies go to claims@other.example, not to winbig.example'] } }),
 ];
 // Older than Letter's 60-day copy: only "Search older mail" brings these in (stands in for Gmail q= / Outlook $search)
@@ -71,7 +78,14 @@ if (EMPTY_STATE) { rows.length = 0; labels.length = 0; }
 const BODIES = Object.fromEntries([...rows, ...OLDER].map((m) => [m.id, { html: m.body || P(m.snippet), text: '', attachments: m.attachments }]));
 [...rows, ...OLDER].forEach((m) => { delete m.body; });
 const nowIso = () => new Date().toISOString();
-const visibleInbox = (m) => m.folder === 'inbox' && (!m.snoozed_until || m.snoozed_until < nowIso());
+// What the database works out for each conversation: the last message is a person's, and nothing has gone back.
+function think() {
+  const by = new Map(); for (const m of rows) if (m.folder !== 'drafts') { const k = m.account_id + '|' + m.thread_key, l = by.get(k); if (!l || m.received_at > l.received_at) by.set(k, m); }
+  for (const m of rows) { const l = by.get(m.account_id + '|' + m.thread_key); m.needs_reply = m === l && m.person && m.folder !== 'sent' && !m.reply_dismissed; if (l && l.folder === 'sent' && m.set_aside_at && l.received_at > m.set_aside_at) m.set_aside_at = null; }
+}
+think();
+const threadIds = (ids) => { const ks = new Set(rows.filter((m) => ids.includes(m.id)).map((m) => m.account_id + '|' + m.thread_key)); return rows.filter((m) => ks.has(m.account_id + '|' + m.thread_key)); };
+const visibleInbox = (m) => m.folder === 'inbox' && !m.set_aside_at && (!m.snoozed_until || m.snoozed_until < nowIso());
 R.demoApi = async (path, b) => {
   await new Promise((r) => setTimeout(r, 120));
   // A short stand-in for the Google Fonts list; ?fonts=setup shows the state before the key is added.
@@ -81,7 +95,7 @@ R.demoApi = async (path, b) => {
   if (b.action === 'body') { await new Promise((r) => setTimeout(r, 250)); return BODIES[b.id] || { html: '', text: '(empty)', attachments: [] }; }
   if (b.action === 'attachment') throw new R.ApiError('demo', 'Sample attachments can’t be downloaded.');
   if (b.action === 'sync') { await new Promise((r) => setTimeout(r, 600)); accounts.forEach((a) => { if (a.status === 'active') a.last_sync_at = a.last_sync_ok_at = nowIso(); }); return { ok: true, results: accounts.map(() => ({ ok: true })) }; }
-  if (b.action === 'modify') { rows.forEach((m) => { if (!b.ids.includes(m.id)) return; if ('read' in b) m.is_read = b.read; if ('starred' in b) m.is_starred = b.starred; if (b.move) { m.folder = b.move; if (b.move !== 'spam') m.snoozed_until = null; } if (b.add_labels || b.remove_labels) m.labels = [...new Set([...m.labels.filter((l) => !(b.remove_labels || []).includes(l)), ...(b.add_labels || [])])]; }); return { done: b.ids, failed: [] }; }
+  if (b.action === 'modify') { rows.forEach((m) => { if (!b.ids.includes(m.id)) return; if ('read' in b) m.is_read = b.read; if ('starred' in b) m.is_starred = b.starred; if (b.move) { m.folder = b.move; m.set_aside_at = null; if (b.move !== 'spam') m.snoozed_until = null; } if (b.add_labels || b.remove_labels) m.labels = [...new Set([...m.labels.filter((l) => !(b.remove_labels || []).includes(l)), ...(b.add_labels || [])])]; }); return { done: b.ids, failed: [] }; }
   if (b.action === 'imap_detect') return /gmail/.test(b.email) ? { oauth: 'gmail', found: false } : /icloud/.test(b.email) ? { found: true, imap: { host: 'imap.mail.me.com', port: 993 }, note: 'iCloud needs an app password here, not your usual one.', help: 'https://account.apple.com/account/manage' } : { found: true, imap: { host: 'imap.' + b.email.split('@')[1], port: 993 } };
   if (b.action === 'imap_test') { if (b.password === 'wrong') throw new R.ApiError('bad_login', 'The mail server didn’t accept this email and password.'); return { ok: true, folders: 7, can_send: true, note: null }; }
   if (b.action === 'imap_connect') { if (b.password === 'wrong') throw new R.ApiError('bad_login', 'The mail server didn’t accept this email and password.'); const n = accounts.length + 1; if (!b.account_id) accounts.push({ ...accounts[0], id: 'a' + n, provider: 'imap', email: b.email, label: '', color: '#A58BEF', position: n, account_kind: 'imap', scopes: /nosend/.test(b.email) ? ['imap'] : ['imap', 'smtp'], server: { imap: { host: 'imap.' + b.email.split('@')[1], port: 993 }, send_note: /nosend/.test(b.email) ? 'Mail comes in, but sending from this address isn’t possible in Letter.' : null }, signature_html: '' }); return { ok: true, account_id: 'a' + n, email: b.email, can_send: true, note: null }; }
@@ -99,16 +113,18 @@ R.D = Object.assign(R.D || {}, {
   async list(v) {
     await new Promise((r) => setTimeout(r, 300));
     const pq = v.q ? R.parseQuery(v.q) : null; const lab = v.label && labels.find((l) => l.id === v.label), pids = lab ? labels.filter((l) => l.name.toLowerCase() === lab.name.toLowerCase()).map((l) => l.provider_id) : [];
-    const f = pq ? R.searchFolder(pq) : v.folder;
+    const f = pq ? R.searchFolder(pq, v) : v.folder; think(); const asks = R.withThreads(rows);
     return rows.filter((m) => (!m.older || (pq && R.MAIL.remote && R.MAIL.remote.q === v.q)) && (!v.account || m.account_id === v.account) && (!lab || m.labels.some((x) => pids.includes(x))) && (!pq || R.matchesQuery(m, pq, true))
-      && (f === 'inbox' ? visibleInbox(m) : f === 'starred' ? m.is_starred && m.folder !== 'trash' : f === 'snoozed' ? m.snoozed_until > nowIso() : f === 'all' ? m.folder !== 'trash' && m.folder !== 'spam' : f === 'any' ? true : m.folder === f))
+      && (f === 'inbox' ? visibleInbox(m) : f === 'reply' ? asks(m) : f === 'aside' ? !!m.set_aside_at && m.folder !== 'trash' && m.folder !== 'spam' : f === 'starred' ? m.is_starred && m.folder !== 'trash' : f === 'snoozed' ? m.snoozed_until > nowIso() : f === 'all' ? m.folder !== 'trash' && m.folder !== 'spam' : f === 'any' ? true : m.folder === f))
       .sort((x, y) => (x.received_at < y.received_at ? 1 : -1)).map((m) => ({ ...m }));
   },
   async threads(keys) { return rows.filter((m) => keys.includes(m.thread_key)).sort((x, y) => (x.received_at > y.received_at ? 1 : -1)).map((m) => ({ ...m })); },
   async thread(a, k, inTrash) { return rows.filter((m) => m.account_id === a && m.thread_key === k && (inTrash || m.folder !== 'trash')).sort((x, y) => (x.received_at > y.received_at ? 1 : -1)).map((m) => ({ ...m })); },
   async message(id) { return rows.find((m) => m.id === id) || null; },
+  async setAside(ids, on) { threadIds(ids).forEach((m) => { m.set_aside_at = on ? nowIso() : null; if (on) m.snoozed_until = null; }); },
+  async dismissReply(ids, on) { rows.forEach((m) => { if (ids.includes(m.id)) m.reply_dismissed = on; }); think(); },
   async nextWake() { const n = rows.filter((m) => m.snoozed_until > nowIso()).map((m) => m.snoozed_until).sort()[0]; return n || null; },
-  async snooze(ids, until) { rows.forEach((m) => { if (ids.includes(m.id)) m.snoozed_until = until; }); },
+  async snooze(ids, until) { rows.forEach((m) => { if (ids.includes(m.id)) { m.snoozed_until = until; if (until) m.set_aside_at = null; } }); },
 });
 
 // ---------- Phase 3 fixtures: drafts, rules, senders, contacts, AI access, Shelf ----------
@@ -154,7 +170,7 @@ R.demoApi = async (path, b) => {
     const a = accounts.find((x) => x.id === d.account_id);
     const ref = rows.find((m) => m.id === d.ref_message_id);
     const m = msg(d.account_id, ref && d.mode !== 'forward' ? ref.thread_key : 'sent' + Date.now(), 0, ['Joey Natale', a.email], d.subject, String(d.html || '').replace(/<[^>]+>/g, ' ').slice(0, 200), { folder: 'sent', read: true, to: d.to_addrs });
-    BODIES[m.id] = { html: d.html, text: '', attachments: [] }; delete m.body; rows.push(m);
+    BODIES[m.id] = { html: d.html, text: '', attachments: [] }; delete m.body; rows.push(m); think();
     return { ok: true, id: 'demo-' + m.id };
   }
   if (b.action === 'not_spam') { rows.forEach((m) => { if (b.ids.includes(m.id)) { m.folder = 'inbox'; m.risk = null; } }); return { done: b.ids, failed: [] }; }
@@ -208,6 +224,7 @@ Object.assign(R.D, {
   async deleteDraft(id) { const i = drafts.findIndex((d) => d.id === id); if (i >= 0) drafts.splice(i, 1); },
   async drafts(id) { return drafts.filter((d) => ['draft', 'scheduled', 'failed'].includes(d.status) && (!id || d.account_id === id)).length; },
   async senders() { return senders.map((x) => ({ ...x })); },
+  async allowImages(address, on) { const i = senders.findIndex((x) => x.address === address && x.kind === 'allow'); if (on && i < 0) senders.push({ id: uid(), address, kind: 'allow', created_at: nowIso() }); if (!on && i >= 0) senders.splice(i, 1); },
   async rules() { return rules.map((x) => ({ ...x })); },
   async saveRule(r) { let x = r.id && rules.find((y) => y.id === r.id); if (!x) { x = { id: uid(), enabled: true, hits: 0, created_by: 'user', created_at: nowIso() }; rules.push(x); } Object.assign(x, r, { id: x.id }); return { ...x }; },
   async deleteRule(id) { const i = rules.findIndex((r) => r.id === id); if (i >= 0) rules.splice(i, 1); },

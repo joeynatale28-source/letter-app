@@ -1663,3 +1663,43 @@ span.plogo .dk, :root[data-theme="dark"] span.plogo .lt { display: none; }
 .oc-code .oc-chip.bad { background: var(--danger-soft); color: var(--danger); }
 .oc-code .oc-track.oc-done { background: var(--ok-soft); color: var(--ok); cursor: default; }
 @container (max-width: 460px) { .oc-code .oc-top { padding-bottom: 12px; } .oc-big.oc-num { font-size: 24px; } }
+
+/* ---------- Accounts across the top of the mail ---------- */
+.adot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); display: block; flex: none; }
+.ab { flex: none; display: flex; align-items: center; gap: 2px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.ab::-webkit-scrollbar { display: none; }
+.ab[hidden] { display: none; }
+.ab-tab { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: var(--r-nav); font-size: 13px; font-weight: 550; color: var(--ink2); white-space: nowrap; }
+.ab-tab:hover { color: var(--ink); background: var(--hover); }
+.ab-tab.on { color: var(--ink); font-weight: 600; background: var(--sel); }
+:root:not([data-theme="light"]) .ab-tab.on { background: #333; color: #fff; box-shadow: inset 0 0 0 1px #4a4a4a; }
+.ab-n { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.ab-tab .n { font-size: 11.5px; font-weight: 500; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.ab-tab.on .n { color: var(--ink2); }
+.r-prov .adot { width: 7px; height: 7px; }
+/* the categories have the row to themselves now: every count shows, and a narrow row scrolls instead of squeezing */
+.mx-head .mx-tabs { overflow-x: auto; scrollbar-width: none; }
+.mx-head .mx-tabs::-webkit-scrollbar { display: none; }
+.mx-head .mx-tabs .mx-tab { flex: none; }
+@container (max-width: 420px) { .mx-head .mx-tab:not(.on) .n { display: inline; } }
+.chip.nr { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line2); }
+
+/* ---------- Under the sender line: trackers and Translate ---------- */
+.m-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0 48px; }
+.m-row:empty { display: none; }
+.m-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--pill); background: var(--fill); color: var(--ink2); font-size: 12px; font-weight: 550; white-space: nowrap; }
+.m-chip .svg { width: 13px; height: 13px; }
+button.m-chip:hover, .m-chip[aria-expanded="true"] { background: var(--press); color: var(--ink); }
+.m-said { font-size: 12px; color: var(--ink3); padding: 0 4px 0 2px; }
+.tk-pop { position: fixed; z-index: 900; width: min(340px, calc(100vw - 16px)); padding: 14px 16px; border-radius: var(--r-menu); background: var(--menu-bg); box-shadow: inset 0 0 0 1px var(--line2), var(--shadow-md); font-size: 13px; line-height: 1.5; color: var(--ink2); animation: menuIn 120ms var(--ease); }
+.tk-pop b { color: var(--ink); font-weight: 600; }
+.tk-pop p { margin: 0; overflow-wrap: anywhere; }
+.tk-pop ul { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 180px; overflow-y: auto; }
+.tk-pop small { display: block; font-size: 12px; color: var(--ink3); overflow-wrap: anywhere; line-height: 1.4; }
+.tk-img { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.tk-img > span { flex: 1; min-width: 0; }
+@media (max-width: 639px) {
+  .ab { height: 48px; padding: 0 10px; } .ab-tab { height: 36px; }
+  .ab:has(+ .mx.reading) { display: none; }
+  .m-row { margin-left: 0; } .m-chip { height: 32px; }
+}

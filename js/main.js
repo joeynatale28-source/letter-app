@@ -73,7 +73,7 @@ R.routeNow = route;
 R.rerender = () => { if (S.loaded) { const r = ROUTES.find((x) => x.name === R.route.name); if (r) r.fn($('#content'), ...R.route.params); } };
 addEventListener('popstate', () => {
   if (R.guard) { const back = location.pathname; history.pushState(null, '', R.guardPath || back); return R.guard(() => { R.guard = null; history.back(); }); }
-  route();
+  R.popping = true; try { route(); } finally { R.popping = false; }
 });
 // Top bar: 17px title, pill search with "/", then the page's grouped tools (segmented filter, account scope, refresh).
 function renderToolbar(title, actions = '', opts = {}) {
@@ -95,7 +95,7 @@ function renderToolbar(title, actions = '', opts = {}) {
   // The suggestions step aside as you type, so the results can be seen filtering.
   qi.oninput = () => { setQ(qi.value); if (opts.popup && !qi.value) openPop(qi, setQ); else closePop(); };
   qi.addEventListener('search', () => { if (!qi.value) { setQ('', true); closePop(); } });
-  if (opts.popup) { qi.onfocus = () => { if (!(R.MAIL || {}).label) qi.placeholder = 'Try from: or has:attachment'; openPop(qi, setQ); }; qi.onclick = () => openPop(qi, setQ); qi.onblur = () => { qi.placeholder = qi.getAttribute('aria-label'); setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }; }
+  if (opts.popup) { qi.onfocus = () => { const M = R.MAIL || {}; if (!M.label && !M.account && M.folder !== 'reply' && M.folder !== 'aside') qi.placeholder = 'Try from: or has:attachment'; openPop(qi, setQ); }; qi.onclick = () => openPop(qi, setQ); qi.onblur = () => { qi.placeholder = qi.getAttribute('aria-label'); setTimeout(() => { if (document.activeElement !== qi) closePop(); }, 150); }; }
   qi.onkeydown = (e) => {
     const its = POP ? [...POP.querySelectorAll('[data-pi]')] : [], cur = its.findIndex((x) => x.classList.contains('kb'));
     const mark = (n) => its.forEach((x, i) => x.classList.toggle('kb', i === n));
@@ -221,11 +221,11 @@ function renderSide() {
   const closed = closedSecs();
   const showCount = (R.lookOf ? R.lookOf('unreadCount') : S.cfg.unreadCount) !== 'hide';
   // One rule for counts: unread mail on Inbox and each account, and how many drafts are waiting. Zero shows nothing.
-  const WHAT = { inbox: 'unread', drafts: 'saved' };
-  const sideRow = (attrs, icon, label, on, extra = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
+  const WHAT = { inbox: 'unread', drafts: 'saved', reply: 'waiting', aside: 'set aside' }, KEY = { reply: 'g then n', aside: 'g then w' };
+  const sideRow = (attrs, icon, label, on, extra = '', tip = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(tip || label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
-    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '');
+    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '', KEY[key] ? `${label}${rail && n ? ` · ${n}` : ''}${S.cfg.shortcuts ? ` (${KEY[key]})` : ''}` : '');
   };
   // Accounts and folders use Daylight's calendar rows: its section header with + and collapse, then one row each.
   const section = (k, title, addAct, addTitle, rows) => {
@@ -266,7 +266,7 @@ function renderSide() {
   const shut = rail || tabletRail.matches;
   const brandInner = `${mark}<span class="rail-hide brand-text"><span class="brand-name">Letter</span><span class="brand-sub">Personal mail</span></span>`;
   const brand = rail && !tabletRail.matches ? `<button type="button" class="brand-home app-switch" data-act="rail-apps" title="Switch app" aria-label="Expand sidebar and switch app">${brandInner}<span class="app-chev app-grid" aria-hidden="true">${[5, 12, 19].map((y) => [5, 12, 19].map((x) => `<i style="left:${x - 2}px;top:${y - 2}px"></i>`).join('')).join('')}</span></button>`
-    : shut ? `<button type="button" class="brand-home" data-act="account" data-id="" aria-label="Letter home" title="Letter home">${brandInner}</button>`
+    : shut ? `<button type="button" class="brand-home" data-act="home" aria-label="Letter home" title="Letter home">${brandInner}</button>`
     : `<button type="button" class="brand-home app-switch" data-act="apps" title="Switch app" aria-label="Letter, switch app" aria-haspopup="menu" aria-expanded="false">${brandInner}<span class="app-chev" aria-hidden="true">${dlIcon('switch', 16)}</span></button>`;
   const html = `<div class="side-top">
       <div class="brand-row">
@@ -316,7 +316,7 @@ const APPS = [['daylight', 'Daylight', 'https://calendar.joeynatale.com/'], ['sh
 const ACT = {
   // The switcher beside the logo: a menu over the page, with the app you're in ticked.
   apps: (b) => {
-    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); else ACT.account({ dataset: {} }); } })), { under: true, cls: 'app-menu' });   // your own app's row goes home
+    openMenu(b, APPS.map(([k, label, url]) => ({ label, lead: appLogo(k), check: !url, run: () => { if (url) location.assign(url); else ACT.home(); } })), { under: true, cls: 'app-menu' });   // your own app's row goes home
     const cur = R.menu.el && R.menu.el.querySelector('[aria-checked="true"]');
     if (cur) cur.focus({ preventScroll: true });
   },
@@ -324,7 +324,8 @@ const ACT = {
   rail: (b) => setRail(b.dataset.v === '1'),
   'rail-apps': () => { setRail(false); setTimeout(() => { const s = $('#sidebar .app-switch[data-act="apps"]'); if (s) s.click(); }, 60); },
   settings: (b) => { closeDrawer(); R.openSettings(b && b.dataset.sec); },
-  account: (b) => { closeDrawer(); R.showMail({ folder: R.route.name === 'mail' && !(R.MAIL || {}).label && !(R.MAIL || {}).q ? (R.MAIL || {}).folder || 'inbox' : 'inbox', account: b.dataset.id || null, label: null, q: '' }); },
+  account: (b) => { closeDrawer(); if (R.MAIL.q) R.MAIL.q = ''; R.pickAccount(b.dataset.id); },
+  home: () => { closeDrawer(); R.showMail({ folder: 'inbox', account: (R.MAIL || {}).account || null, label: null, q: '' }); },
   folder: (b) => { closeDrawer(); R.showMail({ folder: b.dataset.f, account: (R.MAIL || {}).account || null, label: null, q: '' }); },
   'add-label': () => { closeDrawer(); if (S.accounts.length) R.newFolder(); else R.addAccountDialog(); },
   label: (b) => { closeDrawer(); const l = S.labels.find((x) => x.id === b.dataset.id); R.showMail({ folder: 'all', account: (R.MAIL || {}).account || null, label: b.dataset.id, q: '' }); },

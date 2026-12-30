@@ -104,7 +104,7 @@ ST.fill = () => filling || (filling = (async () => {
   }
   if (!ST.complete && floor && !meta.badges) {
     for (let from = 0; from < 5000; from += 1000) {
-      const rows = await q(sb.from('mail_list').select('*').eq('older', false).lte('received_at', floor.at).or(`folder.eq.inbox,and(folder.in.(spam,trash),is_read.eq.false),is_starred.is.true,snoozed_until.gt.${new Date().toISOString()},and(labels.neq.{},is_read.eq.false)`).order('received_at', { ascending: false }).order('id').range(from, from + 999));
+      const rows = await q(sb.from('mail_list').select('*').eq('older', false).lte('received_at', floor.at).or(`folder.eq.inbox,and(folder.in.(spam,trash),is_read.eq.false),is_starred.is.true,set_aside_at.not.is.null,snoozed_until.gt.${new Date().toISOString()},and(labels.neq.{},is_read.eq.false)`).order('received_at', { ascending: false }).order('id').range(from, from + 999));
       if (S.me.id !== uid || uidOf !== uid) return 0;
       const put = add(rows); n += put.length; keep(put, []); if (rows.length < 1000) break;
     }
@@ -112,8 +112,8 @@ ST.fill = () => filling || (filling = (async () => {
   }
   return n;
 })().finally(() => { filling = null; }));
-// Everything in the Inbox, Starred and Snoozed is always here; other mailboxes may continue on the server.
-const whole = (v) => ST.complete || ['inbox', 'starred', 'snoozed'].includes(v.folder) && !v.label;
+// Everything in the Inbox, Needs Reply, Set Aside, Starred and Snoozed is always here; other mailboxes may continue on the server.
+const whole = (v) => ST.complete || ['inbox', 'reply', 'aside', 'starred', 'snoozed'].includes(v.folder) && !v.label;
 const keyOf = (v) => [v.folder, v.account || '', v.label || ''].join('|');
 ST.more = (v) => ST.on && !v.q && !whole(v) && PAGES.get(keyOf(v)) !== null;
 // How far back a mailbox has been read without a gap. Anything kept from before that waits its turn.

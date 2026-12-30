@@ -60,7 +60,7 @@ async function seedFrom(mode, m) {
   const base = String(m.subject || '').replace(/^((re|fwd?|aw|sv):\s*)+/i, '');
   const subject = mode === 'forward' ? 'Fwd: ' + base : 'Re: ' + base;
   let orig = '', bAtts = null;
-  try { const b = await (R.BODY.get(m.id) || R.mailApi('body', { id: m.id })); bAtts = b.attachments || null; orig = b.html || `<pre style="white-space:pre-wrap;font:inherit">${esc(b.text || '')}</pre>`; } catch (e) { orig = `<p>${esc(m.snippet || '')}</p>`; }
+  try { const b = await (R.BODY.get(m.id) || R.mailApi('body', { id: m.id })); bAtts = b.attachments || null; orig = R.cleanBody(b) || `<pre style="white-space:pre-wrap;font:inherit">${esc(b.text || '')}</pre>`; } catch (e) { orig = `<p>${esc(m.snippet || '')}</p>`; }
   const quoted = mode === 'forward'
     ? `<div class="q-prev">---------- Forwarded message ---------<br>From: ${esc(m.from_name || '')} &lt;${esc(m.from_email)}&gt;<br>Date: ${esc(new Date(m.received_at).toLocaleString())}<br>Subject: ${esc(m.subject || '')}<br>To: ${esc((m.to_addrs || []).map((x) => x.email).join(', '))}</div><br>${orig}`
     : `<div class="q-prev">${quoteHead(m)}</div><blockquote type="cite">${orig}</blockquote>`;
@@ -459,7 +459,7 @@ async function deliver(snap) {
     await Promise.race([R.mailApi('send', { draft_id: snap.id }), new Promise((_, rej) => ctl.signal.addEventListener('abort', () => rej(Object.assign(new Error('timeout'), { code: 'timeout' }))))]);
     clearTimeout(t); pending.close();
     const acct = S.accounts.find((a) => a.id === snap.account_id);
-    toast(`Sent${acct && S.accounts.length > 1 ? ' from ' + acct.email : ''}`, { icon: 'check', undoLabel: 'View', undo: () => R.showMail({ folder: 'sent', account: null, label: null, q: '' }) });
+    toast(`Sent${acct && S.accounts.length > 1 ? ' from ' + acct.email : ''}`, { icon: 'check', undoLabel: 'View', undo: () => R.showMail({ folder: 'sent', account: acct && R.MAIL.account === acct.id ? acct.id : null, label: null, q: '' }) });
     R.loadCounts && R.loadCounts().then(R.renderSide);
     setTimeout(() => R.fetchList && R.route.name === 'mail' && R.fetchList(), 2500);
   } catch (e) {

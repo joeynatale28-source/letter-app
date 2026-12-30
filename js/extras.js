@@ -330,7 +330,7 @@ R.paintBanners = () => {
   const unfamiliar = !risk && head.folder === 'inbox' && !mine && !msgs.some((m) => m.folder === 'sent') && !dismissed(id, 'unfamiliar') && R.unfamiliar(head);
   if (unfamiliar) html.push(C.notice('unfamiliar', 'user', from ? `You haven’t written to ${esc(who)} before` : 'This message has no sender address', from ? esc(from) : 'Treat its links and attachments with care', `${C.btn('safe', 'I know them')}${C.quiet('report', 'Report')}${x('unfamiliar')}`));
   const hidden = msgs.filter((m) => R.imagesHidden(m));
-  if (hidden.length) html.push(C.notice('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this', C.btn('images', 'Show')));
+  if (hidden.length) html.push(C.notice('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this', `${from && hidden.every((m) => String(m.from_email || '').toLowerCase() === from) ? C.quiet('images-always', 'Always') : ''}${C.btn('images', 'Show')}`));
   if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(C.notice('unsub', 'mailX', 'Mailing list', esc(who), `${C.btn('unsub', 'Unsubscribe')}${x('unsub')}`));
   const found = head.folder !== 'spam' && !risk ? detect(msgs) : [];
   const parcel = found.find((d) => d.kind === 'track');
@@ -362,6 +362,7 @@ R.paintBanners = () => {
     if (k === 'notspam') return X.notSpam(ids);
     if (k === 'unsub') return X.unsubscribe(o);
     if (k === 'images') return R.showImages(ids);
+    if (k === 'images-always') { ids.length && R.showImages(ids); return R.alwaysImages(from, true); }
     if (k === 'report') return R.modify(ids, { move: 'spam' });
     if (k === 'block') return X.block(from);
     if (k === 'safe') return X.allow(from, ids);
