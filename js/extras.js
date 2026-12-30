@@ -139,6 +139,8 @@ function unsubLink(msgs) {
 R.looksLikeNewsletter = (msgs) => !!R.P3 && !!unsubLink(msgs);
 // Bulk mail only: something with a list behind it that isn't a receipt, tracking or account notice.
 X.isBulk = (m) => !!m && m.folder !== 'spam' && m.folder !== 'sent' && m.folder !== 'drafts' && (m.category === 'promotions' || (!!m.list_unsub && m.category !== 'updates'));
+// Offered once, under the sender of the newest message of a list you can leave.
+X.canLeave = (o, m) => !!R.P3 && !!o && !!o.msgs && (o.msgs[o.msgs.length - 1] || {}).id === m.id && !o.msgs.some((x) => x.risk) && X.isBulk(m) && !!(m.list_unsub || unsubLink(o.msgs));
 // Unsubscribe is one press: nothing to fill in. It waits a few seconds so Undo can stop it, then tells the sender in
 // the background (one-click request, or the unsubscribe email), moves their mail to Trash and sends what still
 // arrives to Spam. Nothing opens, and the address with your personal token is never shown.
@@ -331,7 +333,6 @@ R.paintBanners = () => {
   if (unfamiliar) html.push(C.notice('unfamiliar', 'user', from ? `You haven’t written to ${esc(who)} before` : 'This message has no sender address', from ? esc(from) : 'Treat its links and attachments with care', `${C.btn('safe', 'I know them')}${C.quiet('report', 'Report')}${x('unfamiliar')}`));
   const hidden = msgs.filter((m) => R.imagesHidden(m));
   if (hidden.length) html.push(C.notice('images', 'image', 'Pictures are hidden', 'Loading them can tell the sender you opened this', `${from && hidden.every((m) => String(m.from_email || '').toLowerCase() === from) ? C.quiet('images-always', 'Always') : ''}${C.btn('images', 'Show')}`));
-  if (head.folder !== 'spam' && !risk && X.isBulk(head) && !dismissed(id, 'unsub') && (head.list_unsub || unsubLink(msgs))) html.push(C.notice('unsub', 'mailX', 'Mailing list', esc(who), `${C.btn('unsub', 'Unsubscribe')}${x('unsub')}`));
   const found = head.folder !== 'spam' && !risk ? detect(msgs) : [];
   const parcel = found.find((d) => d.kind === 'track');
   // A delivered parcel always uses the order card, never the small banner.
@@ -360,7 +361,6 @@ R.paintBanners = () => {
     const a = e.target.closest('[data-bact]'); if (!a) return;
     const k = a.dataset.bact, ids = msgs.map((m) => m.id);
     if (k === 'notspam') return X.notSpam(ids);
-    if (k === 'unsub') return X.unsubscribe(o);
     if (k === 'images') return R.showImages(ids);
     if (k === 'images-always') { ids.length && R.showImages(ids); return R.alwaysImages(from, true); }
     if (k === 'report') return R.modify(ids, { move: 'spam' });

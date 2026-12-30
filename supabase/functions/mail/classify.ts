@@ -2,7 +2,7 @@
 //   primary    = people, and anything that is not clearly one of the others
 //   updates    = transactional: tracking, receipts, confirmations, security and account notices, service alerts
 //   promotions = bulk and marketing: newsletters, offers, "we miss you"
-//   social     = what providers call social; Letter files social digests under Promotions
+//   social     = social networks: posts, follows, messages waiting there
 // One sender lands in one place. The only exception is a receipt or notice from a sender who also markets: that
 // message still goes to Updates. Moving a message teaches Letter where that sender belongs.
 import { CLAIMS, SHOP_SENDERS, FREEMAIL_DOMAIN, lookalike, orgDomain } from './brands.ts'
@@ -42,7 +42,7 @@ export function isTransactional(m: Msg) {
 export function classify(m: Msg, ctx: Ctx = {}): Category {
   const email = String(m.from_email || '').toLowerCase()
   const chosen = ctx.byAddress?.[email]
-  if (chosen === 'primary' || chosen === 'updates' || chosen === 'promotions') return chosen
+  if (chosen === 'primary' || chosen === 'updates' || chosen === 'promotions' || chosen === 'social') return chosen
   if (ctx.own?.has(email)) return 'primary'
   // What Gmail keeps in its Primary tab, or Outlook in Focused (mailing lists aside), stays in Primary here too.
   if (m.auth?.hint === 'primary' || (m.auth?.hint === 'focused' && !isBulk(m, ctx) && !SOCIAL.test(email.split('@')[1] || ''))) return 'primary'
@@ -58,7 +58,7 @@ export function classify(m: Msg, ctx: Ctx = {}): Category {
   if (ctx.wroteTo?.has(email) && !bulk) return 'primary'
   if (FREEMAIL_DOMAIN.test(domain) && !bulk && !automated) return 'primary'
   if (isTransactional(m)) return 'updates'
-  if (SOCIAL.test(domain)) return 'promotions'
+  if (SOCIAL.test(domain) || m.auth?.hint === 'social') return 'social'
   // Service alerts stay in Updates even when they are sent like a newsletter.
   if (/^alerts?$/i.test(local) && !SALES.test(String(m.subject || ''))) return 'updates'
   if (MARKETING_LOCAL.test(local)) return 'promotions'

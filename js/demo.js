@@ -11,10 +11,12 @@ const H = 3600e3, D = 864e5, now = Date.now();
 const ago = (ms) => new Date(now - ms).toISOString();
 const okSync = ago(40e3);
 const accounts = [
-  { id: 'a1', provider: 'gmail', email: 'joey.personal@gmail.example', label: 'Personal', color: '#4C8DFF', position: 0, status: 'active', account_kind: 'consumer', last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(9 * D), signature_html: '' },
-  { id: 'a2', provider: 'gmail', email: 'joey@studio.example', label: 'Studio', color: '#E0AE57', position: 1, status: 'active', account_kind: 'workspace', last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(8 * D), signature_html: '' },
-  { id: 'a3', provider: 'outlook', email: 'joey.natale@outlook.example', label: 'Outlook', color: '#4DBDB3', position: 2, status: 'active', account_kind: 'personal', last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(7 * D), signature_html: '' },
+  { id: 'a1', provider: 'gmail', email: 'joey.personal@gmail.example', label: null, color: '#7089AE', position: 0, status: 'active', account_kind: 'consumer', last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(9 * D), signature_html: '' },
+  { id: 'a2', provider: 'gmail', email: 'joey@studio.example', label: null, color: '#AE945C', position: 1, status: 'active', account_kind: 'workspace', last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(8 * D), signature_html: '' },
+  { id: 'a3', provider: 'outlook', email: 'joey.natale@outlook.example', label: null, color: '#769A7C', position: 2, status: 'active', account_kind: 'personal', last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(7 * D), signature_html: '' },
+  { id: 'a4', provider: 'imap', email: 'joey.personal@icloud.example', label: null, color: '#A284AD', position: 3, status: 'active', account_kind: 'personal', scopes: ['smtp'], server: { imap: { host: 'imap.mail.me.com' } }, last_sync_at: okSync, last_sync_ok_at: okSync, created_at: ago(6 * D), signature_html: '' },
 ];
+const NONE_ASIDE = new URLSearchParams(location.search).get('state') === 'noaside';
 const EMPTY_STATE = new URLSearchParams(location.search).get('state') === 'empty';
 if (new URLSearchParams(location.search).get('state') === 'reauth') { accounts[2].status = 'reauth'; accounts[2].status_detail = 'Microsoft stopped accepting Letter’s access.'; }
 const labels = [
@@ -28,7 +30,7 @@ const me = (a) => ({ name: 'Joey Natale', email: accounts.find((x) => x.id === a
 function msg(a, thread, t, from, subject, snippet, o = {}) {
   n++; return { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, account_id: a, thread_key: thread, folder: o.folder || 'inbox', labels: o.labels || [], subject, from_name: from[0], from_email: from[1],
     to_addrs: o.to || [me(a)], cc_addrs: o.cc || [], reply_to: [], snippet, received_at: ago(t), is_read: !!o.read, is_starred: !!o.star, has_attachments: !!o.att, is_invite: !!o.invite, snoozed_until: o.snz || null,
-    attachments: o.atts || [], body: o.body, category: o.cat || (o.folder === 'spam' ? null : 'primary'), risk: o.risk || null, list_unsub: o.unsub || null, list_unsub_post: !!o.post, person: !!o.person || PEOPLE.has(from[1]), reply_dismissed: false, needs_reply: false, set_aside_at: o.aside || null };
+    attachments: o.atts || [], body: o.body, category: o.cat || (o.folder === 'spam' ? null : 'primary'), risk: o.risk || null, list_unsub: o.unsub || null, list_unsub_post: !!o.post, person: !!o.person || PEOPLE.has(from[1]), reply_dismissed: false, needs_reply: false, set_aside_at: (!NONE_ASIDE && o.aside) || null };
 }
 const P = (...xs) => xs.map((x) => `<p>${x}</p>`).join('');
 const rows = [
@@ -64,6 +66,10 @@ const rows = [
     body: P('<b>Your winter gear guide</b>', 'Boots, layers and the one jacket our staff keeps buying. Everything in here has been through at least one bad February.', 'Read it with something warm.') + '<img src="https://u1.ct.sendgrid.net/wf/open?upn=u001.aBcD1234efGh5678ijKL" width="1" height="1"><img src="https://x.us1.list-manage.com/track/open.php?u=1&amp;id=2" width="1" height="1">' }),
   msg('a2', 't32', 1.8 * D, ['Leo Park', 'leo@clientco.example'], 'Brand guidelines, second draft', 'No rush on this one. Have a look when you have a quiet hour.', { read: true, aside: ago(20 * H) }),
   msg('a1', 't33', 2.6 * D, ['Coastline Gym', 'hello@coastline.example'], 'Your membership renews in February', 'Nothing to do now. Here is what changes with the new plan.', { read: true, aside: ago(30 * H) }),
+  msg('a1', 't34', 3.4 * H, ['Café Lumbre', 'hola@lumbre.example'], 'El café de enero ya está aquí', 'Tres orígenes nuevos, tostados esta semana. Envío gratis para los pedidos de más de 40 €.', { cat: 'promotions', unsub: '<https://lumbre.example/u/1>', post: true,
+    body: `<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px"><tr><td style="background:#22382F;color:#F3EFE4;padding:44px 36px;border-radius:6px"><p style="margin:0 0 14px;font-size:12px;letter-spacing:1.5px;color:#B9CBBE">CAFÉ LUMBRE</p><h1 style="margin:0 0 12px;font-size:34px;line-height:1.15;color:#F3EFE4">El café de enero ya está aquí</h1><p style="margin:0;font-size:16px;color:#D9E0D6">Tres orígenes nuevos, tostados esta semana.</p></td></tr><tr><td style="padding:26px 4px 8px"><p>Hola Joey,</p><p>Este mes tenemos un café de Huehuetenango con notas de cacao, uno de Nariño más ligero y una mezcla para la cafetera de siempre.</p><p>El envío es gratis para los pedidos de más de 40 € hasta el domingo.</p><p>Gracias por estar con nosotros.</p></td></tr></table><img src="https://email.lumbre.example/e/o/eyJlbWFpbF9pZCI6ImFiYzEyMyJ9" width="1" height="1"><img src="https://u1.ct.sendgrid.net/wf/open?upn=u001.aBcD1234efGh5678ijKL" width="1" height="1"><img src="https://ctrk.klclick.com/o/01MAPXT2DCE7G9YQADM36JMK9Q" width="1" height="1">` }),
+  msg('a4', 't35', 10 * H, ['Nora Bell', 'nora@people.example'], 'Photos from the lake', 'I put them all in one album. The one of the dog is the best by far.', { read: true, body: P('I put them all in one album. The one of the dog is the best by far.', 'Nora') }),
+  msg('a1', 't36', 12 * H, ['Linkline', 'updates@linkline.example'], 'Maya Chen and 2 others viewed your profile', 'See who has been looking at your work this week.', { cat: 'social', read: true, unsub: '<https://linkline.example/u/1>', post: true }),
   msg('a1', 't26', 2 * D, ['Win Big Promotions', 'prize@winbig.example'], 'You have won a $500 gift card', 'Claim your prize today. Reply with your details.', { folder: 'spam', read: true, risk: { score: 0.5, why: ['Pressure or money language (“You have won”)', 'Replies go to claims@other.example, not to winbig.example'] } }),
 ];
 // Older than Letter's 60-day copy: only "Search older mail" brings these in (stands in for Gmail q= / Outlook $search)
@@ -212,7 +218,7 @@ Object.assign(R.D, {
   async countRows() { return rows.filter((m) => !m.older).map((m) => ({ ...m })); },
   async draftAccounts() { return drafts.filter((d) => ['draft', 'scheduled', 'failed'].includes(d.status)).map((d) => d.account_id); },
   async counts() {
-    return Object.fromEntries(accounts.map((a) => { const x = rows.filter((m) => m.account_id === a.id), n = (f) => x.filter(f).length, cat = (m) => (m.category === 'social' ? 'promotions' : m.category || 'primary');
+    return Object.fromEntries(accounts.map((a) => { const x = rows.filter((m) => m.account_id === a.id), n = (f) => x.filter(f).length, cat = (m) => m.category || 'primary';
       return [a.id, { inbox: n(live), primary: n((m) => live(m) && cat(m) === 'primary'), updates: n((m) => live(m) && cat(m) === 'updates'), promotions: n((m) => live(m) && cat(m) === 'promotions'),
         starred: n((m) => m.is_starred && m.folder !== 'trash' && m.folder !== 'spam'), snoozed: n((m) => m.snoozed_until > nowIso()), spam: n((m) => m.folder === 'spam' && !m.is_read), trash: n((m) => m.folder === 'trash' && !m.is_read) }]; }));
   },

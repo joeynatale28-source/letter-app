@@ -14,6 +14,8 @@ T('unknown hidden pixel', `<img src='https://t.shop.example/r/?id=h8f3a2b1c9d8e7
 T('hidden by style', `<img src="https://px.shop.example/a/${id}" style="display:none">`, 1, '');
 T('two of them', `<img src="https://a.example/wf/open?upn=${id}"><img src="https://b.example/t?e=abcdef123456" width="0" height="0">`, 2);
 T('background', `<div style="background:url('https://x.us1.list-manage.com/track/open.php?u=1')">x</div>`, 1, 'Mailchimp');
+T('one dot with a number', '<img src="https://ninja.example/ot/v2-1102712685.png" width="1" height="1" style="opacity:0">', 1, '');
+T('dark-mode logo', '<img src="https://cdn.shop.example/lifecycle/97123456789c1.png" width="133" style="display:none">', 0);
 T('spacer', '<img src="https://shop.example/spacer.gif" width="1" height="1"><img src="https://www.gstatic.com/images/transparent.png" width="1" height="20">', 0);
 T('hidden real picture', '<img src="https://cdn.shop.example/files/logo-dark@2x.png" style="display:none">', 0);
 T('photo', `<img src="https://cdn.shop.example/p/${id}.jpg?v=1699999999" width="600" height="400">`, 0);

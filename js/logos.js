@@ -165,7 +165,7 @@ document.addEventListener('load', (e) => {
   if (!out) return box.classList.add('raw');
   done.set(url, out); keepFit(url); box.classList.add('full'); img.src = out;
 }, true);
-document.addEventListener('error', (e) => { const box = e.target && e.target.parentElement; if (e.target.tagName === 'IMG' && box && box.classList.contains('logo')) box.classList.add('raw'); }, true);
+document.addEventListener('error', (e) => { const box = e.target && e.target.parentElement; if (e.target.tagName === 'IMG' && box && (box.classList.contains('logo') || box.classList.contains('pic'))) { done.set(e.target.getAttribute('src'), ''); box.classList.remove('logo', 'pic'); box.textContent = box.dataset.l || R.initials(R.S.me.name || R.S.me.email); } }, true);   // a picture that won't load gives way to initials, here and in every later row
 R.fitLogo = fit;
 
 // ---------- Logos kept in this browser ----------

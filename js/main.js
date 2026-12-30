@@ -84,6 +84,7 @@ function renderToolbar(title, actions = '', opts = {}) {
   closePop();
   tb.innerHTML = `<div class="tb-left"><button class="icon-btn menu-btn" data-act="side" aria-label="Open navigation">${ic('menu')}</button>
     <h1 class="tb-title">${esc(title || '')}${opts.sub ? `<small>${esc(opts.sub)}</small>` : ''}</h1></div>
+    ${opts.accts ? '<div class="ab" role="group" aria-label="Accounts" hidden></div>' : ''}
     <div class="tb-mid">${opts.noSearch ? '' : `<label class="tb-search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="${esc(opts.ph || 'Search mail')}" autocomplete="off" spellcheck="false" aria-label="${esc(opts.ph || 'Search mail')}" value="${esc(qv)}"><button type="button" class="x" data-search-x aria-label="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label>`}</div>
     <div class="tb-right">${actions || ''}</div>`;
   const qi = $('#tb-q'); if (!qi) return;
@@ -118,7 +119,7 @@ function openPop(qi, setQ) {
   const has = qi.value.trim();
   const chips = [['From', 'from:'], ['To', 'to:'], ['Subject', 'subject:'], ['Has attachment', 'has:attachment'], ['Unread', 'is:unread'], ['Starred', 'is:starred'], ['Past 7 days', 'newer_than:7d'], ['Past 30 days', 'newer_than:30d']];
   const rec = recents().filter((x) => x !== has);
-  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.provLogo(a)}<span>${esc(R.accFull(a))}</span></button>`).join('') : '';
+  const accts = S.accounts.length > 1 ? S.accounts.map((a) => `<button data-pi data-add="account:${esc(a.email)}">${R.accDot(a)}<span>${esc(R.acctName(a))}</span></button>`).join('') : '';
   const folders = (R.MAIL || {}).label ? '' : (R.folderNames ? R.folderNames() : []).slice(0, 8).map((n) => `<button data-pi data-add="${esc(/\s/.test(n) ? `folder:"${n}"` : 'folder:' + n)}">${ic('folder', 'xs')}<span>${esc(n.split('/').join(' / '))}</span></button>`).join('');
   if (!POP) { POP = document.createElement('div'); POP.className = 'spop'; POP.setAttribute('role', 'listbox'); POP.setAttribute('aria-label', 'Search suggestions'); document.body.appendChild(POP); }
   const saved = R.savedSearches ? R.savedSearches() : [];
@@ -192,7 +193,8 @@ R.accInitial = (a) => {
   let i = 1; while (i < k.length - 1 && same.every((o) => o[i] === k[i])) i++;   // the first letter that tells them apart
   return k[0] + (k[i] || '');
 };
-R.accName = (a) => a.label && a.label !== S.me.name ? a.label : a.email;
+// The one mark an account wears: a quiet dot in its own tone.
+R.accDot = (a) => `<i class="adot" style="--c:${esc(a.color)}" aria-hidden="true"></i>`;
 // How an account is named wherever mail is tied to it: its provider and full address.
 R.accFull = (a) => `${R.provName(a)} (${a.email})`;
 R.accAv = (a, cls = '') => `<i class="acc-av ${cls}" style="--c:${a.color}" aria-hidden="true">${esc(R.accInitial(a))}</i>`;
@@ -220,28 +222,20 @@ function renderSide() {
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
   const showCount = (R.lookOf ? R.lookOf('unreadCount') : S.cfg.unreadCount) !== 'hide';
-  // One rule for counts: unread mail on Inbox and each account, and how many drafts are waiting. Zero shows nothing.
+  // Counts: unread mail on Inbox, how many drafts are waiting, and what the two smart views hold (those say 0 too).
   const WHAT = { inbox: 'unread', drafts: 'saved', reply: 'waiting', aside: 'set aside' }, KEY = { reply: 'g then n', aside: 'g then w' };
   const sideRow = (attrs, icon, label, on, extra = '', tip = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(tip || label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
-    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '', KEY[key] ? `${label}${rail && n ? ` · ${n}` : ''}${S.cfg.shortcuts ? ` (${KEY[key]})` : ''}` : '');
+    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, (n || key === 'reply' || key === 'aside') && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '', KEY[key] ? `${label}${rail && n ? ` · ${n}` : ''}${S.cfg.shortcuts ? ` (${KEY[key]})` : ''}` : '');
   };
-  // Accounts and folders use Daylight's calendar rows: its section header with + and collapse, then one row each.
+  // Folders use Daylight's calendar rows: its section header with + and collapse, then one row each.
   const section = (k, title, addAct, addTitle, rows) => {
     // With no folders there is just the one "New folder" row under the heading.
     if (k === 'labels' && !byName.length) return `<div class="side-label rail-hide"><span>${title}</span></div><div class="cal-list">${rows}</div>`;
     const open = !closed.includes(k);
     return `<div class="side-label rail-hide"><span>${title}</span><span class="side-label-actions"><button class="side-label-btn add" data-act="${addAct}" title="${addTitle}" aria-label="${addTitle}">${dlIcon('plus', 16)}</button><button class="side-label-btn" data-act="sec" data-k="${k}" title="${open ? 'Collapse section' : 'Expand section'}" aria-label="${open ? 'Collapse' : 'Expand'} ${title}" aria-expanded="${open}">${dlIcon(open ? 'chevU' : 'chevD', 16)}</button></span></div>`
       + (rail || open ? `<div class="cal-list">${rows}</div>` : '');
-  };
-  // The account filter. The mailbox above stays the one highlighted row; the chosen account gets a tick, and
-  // choosing it again goes back to every account.
-  const acctRow = (a) => {
-    const on = M.account === a.id;
-    const n = S.counts['a:' + a.id] || 0, warn = a.status !== 'active' || R.isStale(a);
-    const tip = `${a.email}${warn ? ' · ' + R.acctProblem(a) : ''}${n ? ' · ' + n + ' unread' : ''}${on ? ' · showing only this account. Choose again to show all.' : ''}`;
-    return `<button class="cal-row acct" data-act="account" data-id="${on && onMail ? '' : a.id}" aria-pressed="${on}" title="${esc(tip)}"><span class="cal-check row-prov">${R.provLogo(a)}${n && showCount ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}</span><span class="cal-name"><span class="em-user">${esc(a.email.split('@')[0])}</span><span class="em-host">@${esc(a.email.split('@')[1] || '')}</span></span>${warn ? `<span class="row-warn">${ic('warn', 'xs')}</span>` : ''}${on ? `<span class="row-end">${ic('check', 'xs')}</span>` : ''}${showCount ? `<span class="row-end side-num rail-hide">${n ? num(n) : ''}</span>` : ''}</button>`;
   };
   const uls = (S.labels || []).filter((l) => l.kind === 'user' && (!M.account || l.account_id === M.account));
   const byName = []; uls.forEach((l) => { if (!byName.some((x) => x.name.toLowerCase() === l.name.toLowerCase())) byName.push(l); });
@@ -277,7 +271,6 @@ function renderSide() {
     </div>
     <nav class="side-scroll" aria-label="Mailboxes">
       <div class="side-nav">${FOLDERS.map(nav).join('')}${sideRow('data-go="contacts"', 'contact', 'Contacts', R.route.name === 'contacts' && !setOpen)}</div>
-      ${section('accounts', 'Accounts', 'add-account', 'Add account', S.accounts.map(acctRow).join(''))}
       ${rail && !byName.length ? '' : section('labels', 'Folders', 'add-label', 'New folder', labels)}
     </nav>
     <div class="side-bottom">

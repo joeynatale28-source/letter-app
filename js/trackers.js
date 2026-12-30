@@ -40,7 +40,7 @@ function shape(tag) {
   const st = attr(tag, 'style') || '', css = (k) => (new RegExp(`(?:^|;)\\s*${k}\\s*:\\s*([^;]+)`, 'i').exec(st) || [])[1];
   const w = px(css('width')) ?? px(attr(tag, 'width')), h = px(css('height')) ?? px(attr(tag, 'height'));
   const gone = /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\s*(?:;|!|$)|max-height\s*:\s*0/i.test(st) || attr(tag, 'hidden') !== null;
-  return { w, h, hidden: gone || (w !== null && h !== null ? w <= 2 && h <= 2 : w === 0 || h === 0 || (w !== null && w <= 1) || (h !== null && h <= 1 && w === null)), big: w !== null && h !== null && w > 24 && h > 24 };
+  return { w, h, dot: w !== null && h !== null && w <= 2 && h <= 2, hidden: gone || (w !== null && h !== null ? w <= 2 && h <= 2 : w === 0 || h === 0 || (w !== null && w <= 1) || (h !== null && h <= 1 && w === null)), big: w !== null && h !== null && w > 24 && h > 24 };
 }
 const SPACER = /(?:spacer|blank|clear|transparent|shim|1x1|dot|empty|S)\.(?:gif|png)$/;
 // Something in the address that tells one reader from another: a long mixed run, or a query with a value of its own.
@@ -54,7 +54,8 @@ function trackerIn(src, box) {
   const u = plain(src), host = hostOf(u); if (!host) return null;
   const path = u.split(/[?#]/)[0], k = KNOWN.find(([, re]) => re.test(u));
   if (k && !box.big && !(SPACER.test(path) && !personal(u))) return { name: k[0], host };
-  if (box.hidden && !SPACER.test(path) && personal(u)) return { name: '', host };
+  // A picture one dot in size with a long number in its address has no other purpose, whatever its file type.
+  if (box.hidden && !SPACER.test(path) && (personal(u) || (box.dot && /[0-9]{8,}/.test(path.slice(path.indexOf(host) + host.length))))) return { name: '', host };
   return null;
 }
 function scrub(html) {
