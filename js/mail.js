@@ -245,7 +245,7 @@ async function countNow() {
   S.idx = pending(rows);
   S.nextWake = S.idx.map((m) => m.snoozed_until).filter((x) => x && x > nowIso()).sort()[0] || null;
   recount();
-  if (R.route.name === 'mail' && !MAIL.loading) paintTabs();
+  if (R.route.name === 'mail' && !MAIL.loading) paintHead();
 }
 // Changes on their way to Gmail or Outlook. Rows read meanwhile still show them, so nothing flickers back.
 const PENDING = new Map(), SEEN = new Map();
@@ -511,11 +511,11 @@ const leafOf = (n) => String(n || '').split('/').pop();
 const pidsOf = (name) => new Set(S.labels.filter((l) => l.kind === 'user' && l.name.toLowerCase() === String(name).toLowerCase()).map((l) => l.provider_id));
 const pathOf = (n) => String(n || '').split('/').join(' / ');
 R.folderName = folderName;
-// One name per account, the same in the bar, search and Settings: yours from Settings, else the part before the @, whole.
-// Where two would read the same, every account also says whose it is, so the names keep one format.
+// One name per account, the same in the header, search and Settings: yours from Settings, else the part before the @, whole.
+// The first to have a name keeps it bare; a second one with the same name also says whose it is: "alex", "alex iCloud".
 const ownName = (a) => { const l = String(a.label || '').trim(); return l && l !== S.me.name ? l : a.email.split('@')[0]; };
-const twins = () => new Set(S.accounts.map((a) => ownName(a).toLowerCase())).size < S.accounts.length;
-const acctName = (a) => (twins() ? `${ownName(a)} (${provName(a)})` : ownName(a));
+const twinOf = (a) => { const n = ownName(a).toLowerCase(), i = S.accounts.findIndex((x) => x.id === a.id); return S.accounts.some((x, j) => (i < 0 || j < i) && x.id !== a.id && ownName(x).toLowerCase() === n); };
+const acctName = (a) => (twinOf(a) ? `${ownName(a)} ${provName(a)}` : ownName(a));
 R.acctName = acctName;
 const scoped = () => { const a = acctOf(MAIL.account); return a && S.accounts.length > 1 ? acctName(a) : ''; };
 const searchPh = () => `Search ${MAIL.label ? 'in ' + title0() : smartView(MAIL.folder) ? FOLDER_NAME[MAIL.folder] : 'mail'}${scoped() ? ` in ${scoped()}` : ''}`;
@@ -531,53 +531,66 @@ function scopeSub() {
   const at = list.map((a) => a.last_sync_ok_at).filter(Boolean).sort()[0];
   return at ? `Synced ${R.fmtAgo(at)}` : 'First sync running…';
 }
-function paintSync() { const h = R.route.name === 'mail' && $('#toolbar .tb-title'); if (h) h.innerHTML = `${esc(title())}${scopeSub() ? `<small>${esc(scopeSub())}</small>` : ''}`; }
+function paintSync() {
+  if (R.route.name !== 'mail') return;
+  const h = $('#toolbar .tb-title'); if (h && h.textContent !== title()) h.textContent = title();
+  const b = $('#toolbar .tb-sync'); if (b) { b.dataset.tip = syncTip(); b.classList.toggle('spinning', !!S.syncing); }
+}
 // Writes only what changed, so a background refresh never redraws (or flickers) what is already right.
 function setHtml(el, html) { if (el._h !== html || (html && !el.firstChild)) { el._h = html; el.innerHTML = html; } }
-const folderTools = () => (MAIL.label ? `<button class="icon-btn" data-x="folder-menu" data-n="${esc(folderName())}" aria-haspopup="menu" aria-label="Folder options" data-tip="Folder options">${ic('more', 'sm')}</button>` : '');
-function toolbar() { R.renderToolbar(title(), folderTools(), { q: MAIL.q, sub: scopeSub(), popup: true, ph: searchPh(), accts: true, hintOnFocus: !MAIL.label }); paintAccts(); }
-// ---------- Accounts, in the header: everything mixed, or one at a time ----------
+const syncTip = () => ['Check for new mail', scopeSub()].filter(Boolean).join(' · ');
+const folderTools = () => `${MAIL.label ? `<button class="icon-btn" data-x="folder-menu" data-n="${esc(folderName())}" aria-haspopup="menu" aria-label="Folder options" data-tip="Folder options">${ic('more', 'sm')}</button>` : ''}<button class="icon-btn tb-sync" data-m="sync" aria-label="Check for new mail" data-tip="">${ic('refresh', 'sm')}</button>`;
+// ---------- The header: accounts, categories, refresh and search on one line, the same in every view ----------
+function toolbar() { R.renderToolbar(title(), folderTools(), { q: MAIL.q, popup: true, ph: searchPh(), accts: true, hintOnFocus: !MAIL.label }); paintHead(); }
+const tabWord = (name) => `<span class="tw" data-t="${esc(name)}">${esc(name)}</span>`;
+const tabNum = (n) => (n ? `<span class="n">${n > 999 ? '999+' : n}</span>` : '');
+const acctMark = (a) => (a.status !== 'active' || R.isStale(a) ? `<span class="ab-warn" title="${esc(R.acctProblem(a))}">${ic('warn', 'xs')}</span>` : R.accDot(a));
+function acctCounts() {
+  const view = !MAIL.label && smartView(MAIL.folder) ? MAIL.folder : 'inbox', pre = { inbox: 'a:', reply: 'r:', aside: 's:' }[view];
+  const of = (id) => (S.counts || {})[pre + id] || 0;
+  return { what: { inbox: 'in Inbox', reply: 'waiting for a reply', aside: 'set aside' }[view], n: (id) => (id ? of(id) : S.accounts.reduce((t, a) => t + of(a.id), 0)) };
+}
 function acctBarHtml() {
   if (S.accounts.length < 2) return '';
-  const view = !MAIL.label && smartView(MAIL.folder) ? MAIL.folder : 'inbox', pre = { inbox: 'a:', reply: 'r:', aside: 's:' }[view], what = { inbox: 'in Inbox', reply: 'waiting for a reply', aside: 'set aside' }[view];
-  const keys = S.cfg.shortcuts, n = (id) => (S.counts || {})[pre + id] || 0, two = twins();
-  const tab = (id, mark, name, prov, count, tip, key) => `<button class="ab-tab${(MAIL.account || '') === id ? ' on' : ''}" data-m="acct" data-id="${id}" aria-pressed="${(MAIL.account || '') === id}" aria-label="${esc(tip)}, ${count} ${what}" data-tip="${esc(tip)}${keys && key < 10 ? `  ${key}` : ''}">${mark}<span class="ab-n"><span>${esc(name)}</span>${prov ? `<small>${esc(prov)}</small>` : ''}</span><span class="n">${count > 999 ? '999+' : count}</span></button>`;
-  const mark = (a) => (a.status !== 'active' || R.isStale(a) ? `<span class="ab-warn" title="${esc(R.acctProblem(a))}">${ic('warn', 'xs')}</span>` : R.accDot(a));
-  return tab('', '', 'All Accounts', '', S.accounts.reduce((t, a) => t + n(a.id), 0), 'All Accounts', 0)
-    + S.accounts.map((a, i) => tab(a.id, mark(a), ownName(a), two ? provName(a) : '', n(a.id), `${provName(a)} · ${a.email}`, i + 1)).join('');
+  const { what, n } = acctCounts(), keys = S.cfg.shortcuts, cur = acctOf(MAIL.account);
+  const tab = (id, mark, name, tip, key) => `<button class="ht" data-m="acct" data-id="${id}" aria-pressed="${(MAIL.account || '') === id}" aria-label="${esc(tip)}, ${n(id)} ${what}" data-tip="${esc(tip)}${keys && key < 10 ? `  ${key}` : ''}">${mark}${tabWord(name)}${tabNum(n(id))}</button>`;
+  return tab('', '', 'All', 'All accounts', 0) + S.accounts.map((a, i) => tab(a.id, acctMark(a), acctName(a), `${provName(a)} · ${a.email}`, i + 1)).join('')
+    // Where the names don't fit beside the categories, the one you're in stands for all of them.
+    + `<button class="ht ab-one" data-m="acct-menu" aria-haspopup="menu" aria-label="Account: ${esc(cur ? acctName(cur) : 'All accounts')}">${cur ? acctMark(cur) : ''}<span class="tw">${esc(cur ? acctName(cur) : 'All')}</span>${tabNum(n(cur ? cur.id : ''))}${ic('chevD', 'xs')}</button>`;
 }
-function paintAccts() {
-  const box = $('#toolbar .ab'); if (!box) return;
-  const h = acctBarHtml(), was = box._on; box.hidden = !h; if (box._h !== h) { const x = box.scrollLeft; setHtml(box, h); box.scrollLeft = x; }
-  box._on = MAIL.account || '';
-  fitAccts();
-  // The chosen tab is brought into view when it changes, never while you are scrolling the bar yourself.
-  const on = was !== box._on && box.querySelector('.on');
-  if (on && box.scrollWidth > box.clientWidth) box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2);
+function acctMenu(b) {
+  const { n } = acctCounts(), row = (id, name, a) => ({ label: name, hint: n(id) ? String(n(id)) : '', ...(a ? { dot: a.color } : { icon: 'inbox' }), check: (MAIL.account || '') === id, run: () => R.pickAccount(id || null) });
+  openMenu(b, [row('', 'All'), ...S.accounts.map((a) => row(a.id, acctName(a), a))], { left: true });
 }
-// The view's name, the accounts and search share one line wherever they fit; in a narrower window the accounts take
-// a line of their own, in the same header.
-const SEARCH_MIN = 190, NAME_W = 124;
-function fitAccts() {
-  const tb = $('#toolbar'), box = tb && tb.querySelector('.ab'); if (!box || box.hidden) { tb && tb.classList.remove('one'); return; }
-  tb.classList.add('one');
-  const tabs = [...box.children].reduce((w, x) => w + x.offsetWidth + 4, 0), tools = tb.querySelector('.tb-right');
-  tb.classList.toggle('one', innerWidth > 860 && NAME_W + tabs + (tools && tools.firstElementChild ? tools.offsetWidth + 16 : 0) + SEARCH_MIN + 72 <= tb.clientWidth);
+function catsHtml() {
+  if (!R.P3 || S.cfg.categories === false || !S.accounts.length) return '';
+  const here = tabsOn(), c = here && MAIL.filter !== 'all' ? Object.fromEntries(CATS.map(([k]) => ['c:' + k, (MAIL.catCounts || {})[k]])) : S.counts || {};
+  return CATS.map(([k, l]) => { const n = c['c:' + k] || 0, on = here && MAIL.cat === k; return `<button class="ht" data-m="cat" data-v="${k}" aria-pressed="${on}" aria-label="${l}, ${n} in Inbox">${tabWord(l)}${tabNum(n)}</button>`; }).join('');
 }
-new ResizeObserver(() => { if (R.route && R.route.name === 'mail') fitAccts(); }).observe($('#toolbar'));
-// The one row above the list: select all, the categories, then check for mail. Accounts are in the bar above.
+function paintHead() {
+  const tb = $('#toolbar'), ab = tb && tb.querySelector('.ab'), cats = tb && tb.querySelector('.tb-cats'); if (!ab || !cats) return;
+  setHtml(ab, acctBarHtml()); setHtml(cats, catsHtml());
+  tb.classList.toggle('away', !tabsOn()); tb.classList.toggle('seek', !!MAIL.q);
+  paintSync(); fitHead();
+  const on = cats.querySelector('[aria-pressed="true"]'), key = on && on.dataset.v;
+  if (on && cats._on !== key && cats.scrollWidth > cats.clientWidth) cats.scrollLeft = Math.max(0, on.offsetLeft - cats.offsetLeft - 24);
+  cats._on = key;
+}
+// The names fold into one only when a line can't hold them; the categories count whether or not they are showing, so
+// the header is the same from view to view.
+function fitHead() {
+  const tb = $('#toolbar'), ab = tb && tb.querySelector('.ab'); if (!ab) return;
+  // In one window the spacing is settled once, so a count that comes or goes from view to view moves nothing.
+  const at = `${innerWidth <= 860}|${tb.clientWidth}|${S.accounts.length}`, steps = ['', 'snug', 'tight']; if (tb._at !== at) { tb._at = at; tb._step = innerWidth <= 860 ? 2 : 0; }
+  const set = () => steps.forEach((c) => c && tb.classList.toggle(c, c === steps[tb._step]));
+  const wide = () => { const tabs = [...ab.children].filter((x) => !x.classList.contains('ab-one')); return tb._step < 2 && tabs.length && tabs[tabs.length - 1].getBoundingClientRect().right > ab.getBoundingClientRect().right + 1; };
+  for (set(); wide(); set()) tb._step++;
+}
+new ResizeObserver(() => { if (R.route && R.route.name === 'mail') fitHead(); }).observe($('#toolbar'));
+document.fonts && document.fonts.ready.then(() => { const tb = $('#toolbar'); tb._at = ''; if (R.route && R.route.name === 'mail') fitHead(); });
 const catName = (k) => (CATS.find((c) => c[0] === k) || CATS[0])[1];
-const scopeName = () => (tabsOn() ? catName(MAIL.cat) : MAIL.q ? 'results' : title());
-function toolsHtml() {
-  const shown = MAIL.threads.slice(0, MAIL.limit), all = shown.length && shown.every((t) => SEL.has(t.key));
-  const label = SEL.size && all ? 'Clear selection' : 'Select all in ' + scopeName();
-  // Nothing listed, nothing to select.
-  const box = !shown.length ? '' : `<button class="chk mx-all ${SEL.size ? 'on' : ''}" data-m="pick-all" role="checkbox" aria-checked="${all ? 'true' : SEL.size ? 'mixed' : 'false'}" aria-label="${esc(label)}" data-tip="${esc(label)}">${all ? ic('check', 'xs') : SEL.size ? ic('minus', 'xs') : ''}</button>`;
-  return `${box}${tabsHtml()}<span class="sp"></span><button class="icon-btn tb-sync ${S.syncing ? 'spinning' : ''}" data-m="sync" aria-label="Check for new mail" data-tip="Check for new mail">${ic('refresh', 'sm')}</button>`;
-}
-function paintTools(hide) {
-  const tb = $('#toolbar'); if (!tb || !tb.querySelector('#tb-q')) return toolbar();
-  paintSync();
+function paintTools() {
+  const tb = $('#toolbar'); if (!tb || !tb.querySelector('.ab')) return toolbar();
   const qi = tb.querySelector('#tb-q');
   setHtml(tb.querySelector('.tb-right'), folderTools());
   if (qi !== document.activeElement) { qi.placeholder = searchPh(); qi.setAttribute('aria-label', searchPh()); }
@@ -585,7 +598,7 @@ function paintTools(hide) {
     qi.value = MAIL.q || '';
     const x = tb.querySelector('[data-search-x]'), kb = tb.querySelector('.tb-search kbd'); if (x) x.hidden = !qi.value; if (kb) kb.hidden = !!qi.value;
   }
-  const t = $('#content .mx-head'); if (t) { setHtml(t, toolsHtml()); t.hidden = !!hide; }
+  paintHead();
 }
 const SEL = (MAIL.picked = new Set());
 let lastPick = null;
@@ -599,7 +612,7 @@ function bulkHtml() {
   if (ts.length && ts.every((t) => t.last._draft)) return `<div class="mx-bulk" role="toolbar" aria-label="Selected drafts"><span class="n">${n} selected</span>
     ${gone ? b('bulk-inbox', 'draft', 'Move back to Drafts') + b('bulk-forever', 'x', 'Delete forever') : b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'draft' : 'archive', inArch ? 'Move back to Drafts' : 'Archive') + b('bulk-trash', 'trash', 'Move to Trash')}
     <span class="sp"></span><button class="btn sm ghost" data-m="pick-none">Clear</button></div>`;
-  return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><span class="n">${n} selected</span>${moreToPick ? `<button class="link" data-m="pick-every">Select all${MAIL.threads.length > n && !moreOnServer() ? ' ' + MAIL.threads.length : ' matching'}</button>` : ''}
+  return `<div class="mx-bulk" role="toolbar" aria-label="Selected conversations"><span class="n">${n} selected</span>${!all ? '<button class="link" data-m="pick-all">Select all</button>' : moreToPick ? `<button class="link" data-m="pick-every">Select all${MAIL.threads.length > n && !moreOnServer() ? ' ' + MAIL.threads.length : ' matching'}</button>` : ''}
     ${gone ? (MAIL.folder === 'spam' ? b('bulk-notspam', 'shieldOk', 'Not spam') : b('bulk-inbox', 'inbox', 'Restore to Inbox')) + b('bulk-forever', 'x', 'Delete forever') : (sent ? '' : b('bulk-' + (inArch ? 'inbox' : 'archive'), inArch ? 'inbox' : 'archive', inArch ? 'Move to Inbox' : 'Archive')) + b('bulk-trash', 'trash', 'Move to Trash')}${b('bulk-read', anyUnread ? 'mailOpen' : 'unread', anyUnread ? 'Mark as read' : 'Mark as unread')}${gone ? '' : b('bulk-star', 'star', allStar ? 'Unstar' : 'Star') + (sent ? '' : b(asideAll ? 'bulk-unaside' : 'bulk-aside', 'aside', asideAll ? 'Move back to Inbox' : 'Set aside') + b('bulk-snooze', 'snooze', 'Snooze')) + b('bulk-move', 'moveTo', 'Move to') + b('bulk-more', 'more', 'More')}
     <span class="sp"></span><button class="btn sm ghost" data-m="pick-none">Clear</button></div>`;
 }
@@ -805,9 +818,8 @@ function rowHtml(t, i) {
   const dr = m._draft;
   const drChips = dr ? `${MAIL.folder !== 'drafts' ? '<span class="chip">Draft</span>' : ''}${dr.source === 'muse' ? `<span class="chip muse">${R.aiMark(dr.source_name || 'Muse')}Drafted by ${esc(dr.source_name || 'Muse')}</span>` : ''}${dr.status === 'scheduled' ? `<span class="chip snz">${ic('clock', 'xs')}Scheduled ${esc(dayTime(dr.send_at))}</span>` : ''}${dr.status === 'failed' ? `<span class="chip risk">${ic('warn', 'xs')}Not sent</span>` : ''}${dr.status === 'sending' ? `<span class="chip">Sending…</span>` : ''}` : '';
   // Named where the view itself doesn't already say it.
-  // It has a place of its own beside the date, so the preview below always starts and ends where the others do.
-  const state = t.aside && (MAIL.folder !== 'aside' || MAIL.q || MAIL.label) ? ['aside', 'Set Aside'] : t.reply && (MAIL.folder !== 'reply' || MAIL.q || MAIL.label) ? ['reply', 'Needs Reply'] : null;
-  const smart = state ? `<span class="r-state">${ic(state[0], 'xs')}<span>${state[1]}</span></span>` : '';
+  const state = t.aside && (MAIL.folder !== 'aside' || MAIL.q || MAIL.label) ? ['aside', 'Set Aside'] : t.reply && (MAIL.folder !== 'reply' || MAIL.q || MAIL.label) ? ['reply', 'Needs a reply'] : null;
+  const smart = state ? `<span class="r-state" role="img" title="${state[1]}" aria-label="${state[1]}">${ic(state[0], 'xs')}</span>` : '';
   const l3 = `${drChips}${woke ? `<span class="chip back">${ic('snooze', 'xs')}Back</span>` : ''}${risk}${snz}${labs}`;
   const at = viewFolder(t.folders || [m.folder]);
   const rb = (act, icon, tip) => `<button class="icon-btn" data-m="${act}" data-k="${k}" data-tip="${tip}" aria-label="${tip}">${ic(icon, 'sm')}</button>`;
@@ -833,9 +845,9 @@ function rowHtml(t, i) {
     <button class="hit" data-open="${k}" aria-label="${esc(who)}: ${esc(subj)}${t.unread ? ', unread' : ''}"></button>
     <span class="r-av">${av}${acc}<button class="r-chk" data-m="pick" data-k="${k}" role="checkbox" aria-checked="${picked}" aria-label="Select"><span class="bx">${ic('check', 'xs')}</span></button></span>
     <span class="r-main">
-      <span class="r-l1"><span class="r-who">${who ? `<span class="nm">${hi(who)}</span>` : (noteMissing(t.key, 'sender'), '<span class="sk sk-line nm-sk"></span>')}${tickFor(m)}${threadSize(t) > 1 ? `<span class="n">${threadSize(t)}</span>` : ''}</span><span class="r-icons">${t.att ? `<span title="Attachment">${ic('clip', 'xs')}</span>` : ''}</span>${later}${star}${smart}<span class="r-stamp"><span class="r-time" title="${esc(fullWhen(m.received_at))}">${esc(rowWhen(t.at || m.received_at))}</span></span></span>
-      <span class="r-l2"><span class="r-subj ${sj ? '' : 'none'}">${subj ? hi(subj) : '<span class="sk sk-line nm-sk"></span>'}</span>${smart}</span>
-      <span class="r-l3">${l3}<span class="r-snip">${snip ? hi(snip) : m.from_email ? '' : 'This message has no sender address.'}</span></span>
+      <span class="r-l1"><span class="r-who">${who ? `<span class="nm">${hi(who)}</span>` : (noteMissing(t.key, 'sender'), '<span class="sk sk-line nm-sk"></span>')}${threadSize(t) > 1 ? `<span class="n">${threadSize(t)}</span>` : ''}</span><span class="r-icons">${t.att ? `<span title="Attachment">${ic('clip', 'xs')}</span>` : ''}</span>${later}${star}${smart}<span class="r-stamp"><span class="r-time" title="${esc(fullWhen(m.received_at))}">${esc(rowWhen(t.at || m.received_at))}</span></span></span>
+      <span class="r-l2"><span class="r-subj ${sj ? '' : 'none'}">${subj ? hi(subj) : '<span class="sk sk-line nm-sk"></span>'}</span></span>
+      <span class="r-l3" style="--n:${hov.split('data-m=').length - 1}">${l3}<span class="r-snip">${snip ? hi(snip) : m.from_email ? '' : 'This message has no sender address.'}</span></span>
     </span>
     ${hov}
   </div>`;
@@ -866,7 +878,7 @@ function emptyCat() {
   const go = (attrs, label) => `<button class="btn sm outline" ${attrs}>${label}</button>`;
   if (rest.length) return [CAT_ICON[MAIL.cat], `Nothing in ${catName(MAIL.cat)}`, `${CAT_SAYS[MAIL.cat] ? CAT_SAYS[MAIL.cat] + ' ' : ''}${scoped() ? esc(scoped()) + ' has' : 'You have'} mail in:`, rest.map(([k, l]) => go(`data-m="cat" data-v="${k}"`, `${l} ${c['c:' + k]}`)).join('')];
   return MAIL.account && S.accounts.length > 1
-    ? ['check2', 'Inbox zero', `Nothing in the Inbox of ${esc(scoped())}.`, others ? go('data-m="acct" data-id=""', `All Accounts ${others + (c.all || 0)}`) : '']
+    ? ['check2', 'Inbox zero', `Nothing in the Inbox of ${esc(scoped())}.`, others ? go('data-m="acct" data-id=""', `All ${others + (c.all || 0)}`) : '']
     : MAIL.cat === 'primary' ? EMPTY.inbox : [CAT_ICON[MAIL.cat], `Nothing in ${catName(MAIL.cat)}`, CAT_SAYS[MAIL.cat]];
 }
 const EMPTY = {
@@ -893,23 +905,12 @@ function groupOf(iso) {
   if (d.getFullYear() === now.getFullYear()) return d.toLocaleString([], { month: 'long' });
   return String(d.getFullYear());
 }
-function tabsHtml() {
-  if (!tabsOn()) return '';
-  const c = MAIL.filter === 'all' ? (S.counts || {}) : (MAIL.catCounts || {});
-  const n = (k) => (MAIL.filter === 'all' ? c['c:' + k] : c[k]) || 0;
-  const tab = ([k, l]) => `<button class="mx-tab ${MAIL.cat === k ? 'on' : ''}" data-m="cat" data-v="${k}" aria-pressed="${MAIL.cat === k}" aria-label="${l}, ${n(k)}">${l}<span class="n">${n(k)}</span></button>`;
-  return `<div class="mx-tabs" role="group" aria-label="Category">${CATS.map(tab).join('')}</div>`;
-}
-function paintTabs() {
-  const box = $('#content .mx-head'); if (box) setHtml(box, toolsHtml());
-  paintAccts();
-}
 function paint(listOnly) {
   const c = $('#content'); if (!c || R.route.name !== 'mail') return;
   let shell = c.querySelector('.mx');
   const fresh = !shell;
   if (!shell) {
-    c.innerHTML = `<div class="mx"><div class="mx-list"><div class="mx-head lx"></div><div class="mx-notes"></div><div class="mx-scroll" role="listbox" aria-label="Conversations" aria-multiselectable="true"></div><div class="mx-bulkbox"></div></div><section class="mx-read" aria-label="Conversation"></section></div>`;
+    c.innerHTML = `<div class="mx"><div class="mx-list"><div class="mx-notes"></div><div class="mx-scroll" role="listbox" aria-label="Conversations" aria-multiselectable="true"></div><div class="mx-bulkbox"></div></div><section class="mx-read" aria-label="Conversation"></section></div>`;
     shell = c.querySelector('.mx');
     const sc = shell.querySelector('.mx-scroll');
     sc.addEventListener('scroll', () => { if (sc.scrollTop + sc.clientHeight < sc.scrollHeight - 600) return; if (MAIL.threads.length > MAIL.limit) { MAIL.limit += PAGE; paint(true); } else readOlder(); }, { passive: true });
@@ -920,8 +921,8 @@ function paint(listOnly) {
   for (const k of [...SEL]) if (!MAIL.threads.some((t) => t.key === k)) SEL.delete(k);
   shell.querySelector('.mx-bulkbox').innerHTML = SEL.size ? bulkHtml() : '';
   shell.classList.toggle('picking', SEL.size > 0);
-  paintAccts();
-  paintTools(!S.accounts.length);
+  shell.classList.toggle('none', !MAIL.open && !MAIL.threads.length && !(MAIL.loading && !MAIL.have));
+  paintTools();
   setHtml(shell.querySelector('.mx-notes'), searchNote() + trashNote() + spamNote() + banners() + (R.listNotes ? R.listNotes() : ''));
   const list = shell.querySelector('.mx-scroll'), keep = list.scrollTop;
   setHtml(list, listHtml()); list.scrollTop = keep;
@@ -1133,7 +1134,7 @@ R.openHead = openHead;
 function loadingHtml(o) {
   const m = o.stub; if (!m) return `<div class="rd-scroll">${paneSkeleton()}</div>`;
   return `<div class="rd-scroll"><header class="rd-head"><div class="rd-col"><div class="rd-title"><h2>${esc(fixMoney(m.subject || '(no subject)', m.snippet))}</h2></div></div></header>
-    <div class="rd-col"><div class="rd-msgs"><article class="msg open">${headHtml(m, true)}<div class="m-body">${bodySk()}</div></article></div></div></div>`;
+    <div class="rd-col"><div class="rd-msgs"><article class="msg open">${headHtml(m)}<div class="m-body">${bodySk()}</div></article></div></div></div>`;
 }
 function paintReader() {
   R.updateTitle();
@@ -1147,7 +1148,7 @@ function paintReader() {
   const subj = head.subject || (msgs.find((x) => x.subject) || {}).subject || '(no subject)';
   const folder = viewFolder(msgs.map((x) => x.folder));
   const labels = [...new Set(msgs.flatMap((m) => m.labels || []))].map((pid) => S.labels.find((l) => l.account_id === o.account_id && l.provider_id === pid && l.kind === 'user')).filter(Boolean);
-  const meta = `${msgs.length > 1 ? `<span class="rd-count">${msgs.length} messages</span>` : ''}${folder !== 'inbox' ? `<span class="chip">${esc(FOLDER_NAME[folder] || folder)}</span>` : ''}${smartChips(msgs)}${labels.map((l) => `<span class="chip lab">${ic('folder', 'xs')}${esc(pathOf(l.name))}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Take out of ${esc(l.name)}" title="Take out of this folder">${ic('x', 'xs')}</button></span>`).join('')}${R.aiButton ? R.aiButton() : ''}${msgs.length > 2 ? `<button type="button" class="rd-jump" data-m="latest" hidden>${ic('chevD', 'xs')}Latest message</button>` : ''}`;
+  const meta = `${msgs.length > 1 ? `<span class="rd-count">${msgs.length} messages</span>` : ''}${labels.map((l) => `<span class="chip lab">${ic('folder', 'xs')}${esc(pathOf(l.name))}<button data-m="unlabel" data-name="${esc(l.name)}" aria-label="Take out of ${esc(l.name)}" title="Take out of this folder">${ic('x', 'xs')}</button></span>`).join('')}${R.aiButton ? R.aiButton() : ''}${msgs.length > 2 ? `<button type="button" class="rd-jump" data-m="latest" hidden>${ic('chevD', 'xs')}Latest message</button>` : ''}`;
   const html = `<div class="rd-scroll" data-key="${esc(o.key)}" data-look="${esc([document.documentElement.dataset.theme, S.cfg.darkMail, S.cfg.remoteImages].join())}">
     <header class="rd-head"><div class="rd-col">
       ${paneOn() ? '' : `<button class="icon-btn rd-back" data-m="close" aria-label="Back to the list" data-tip="Back">${ic('chevL')}</button>`}
@@ -1188,11 +1189,6 @@ function replyBar(msgs) {
   const to = msgs.length > 1 ? `<p class="rd-to">Replying to the latest message, from ${esc(mine ? 'you' : R.nameFor(last.from_email, last.from_name) || last.from_email)}</p>` : '';
   return `<div class="rd-reply">${to}<button class="btn primary" data-m="reply">${ic('reply', 'sm')}Reply</button>${many ? `<button class="btn outline" data-m="reply-all">${ic('replyAll', 'sm')}Reply all</button>` : ''}<button class="btn outline" data-m="forward">${ic('forward', 'sm')}Forward</button></div>`;
 }
-// What Letter has this conversation down as, with a way out of it.
-function smartChips(msgs) {
-  const chip = (icon, label, act, tip) => `<span class="chip lab ${act === 'no-reply' ? 'nr' : ''}">${ic(icon, 'xs')}${label}<button data-m="${act}" aria-label="${esc(tip)}" title="${esc(tip)}">${ic('x', 'xs')}</button></span>`;
-  return `${msgs.some(asksReply) ? chip('reply', 'Needs Reply', 'no-reply', tipKey('Doesn’t need a reply', 'y')) : ''}${msgs.some((m) => m.set_aside_at) ? chip('aside', 'Set Aside', 'unaside', backLabel(msgs.map((m) => m.folder))) : ''}`;
-}
 function refreshBar() {
   const o = MAIL.open, bar = $('#content .mx-read .rd-acts'); if (!o || !o.msgs || !bar) return paintReader();
   bar.innerHTML = barInner(o, viewFolder(o.msgs.map((x) => x.folder)));
@@ -1204,13 +1200,13 @@ function barInner(o, folder) {
   const main = folder === 'sent' ? '' : folder === 'spam' ? btn('not-spam', 'shieldOk', 'Not spam') + btn('forever', 'x', 'Delete forever') : folder === 'trash' ? btn('inbox', 'inbox', 'Restore to Inbox') + btn('forever', 'x', 'Delete forever') : folder === 'archive' ? btn('inbox', 'inbox', 'Move to Inbox', 'Move to Inbox  e') : btn('archive', 'archive', 'Archive', 'Archive  e');
   const gone = folder === 'trash' || folder === 'spam';
   const parked = o.msgs.some((m) => m.set_aside_at), back = backLabel(o.msgs.map((m) => m.folder));
-  const aside = gone || folder === 'sent' || folder === 'drafts' ? '' : parked ? btn('unaside', 'aside', back.split('  ')[0], back) : btn('aside', 'aside', 'Set aside', tipKey('Set aside', 'w'));
+  const aside = gone || folder === 'sent' || folder === 'drafts' ? '' : parked ? btn('unaside', 'aside', back.split('  ')[0], back).replace('icon-btn', 'icon-btn on') : btn('aside', 'aside', 'Set aside', tipKey('Set aside', 'w'));
   return `${main}${aside}${gone ? '' : btn('trash', 'trash', 'Move to Trash', 'Trash  #')}${btn('more', 'more', 'More actions', 'More')}${paneOn() ? btn('close', 'x', 'Close', 'Close  Esc') : ''}`;
 }
 const bodySk = () => `<div class="m-body-sk">${[92, 86, 95, 60, 0, 88, 72].map((w) => w ? `<span class="sk sk-line" style="width:${w}%"></span>` : '<span style="height:6px"></span>').join('')}</div>`;
 function addrList(list) { return (list || []).map((x) => esc(R.nameFor(x.email, x.name) || x.email)).join(', '); }
 // The sender block: who, their address (or the shop's, when a sending service's address stands in), when, Reply.
-function headHtml(m, latest) {
+function headHtml(m) {
   const who = senderName(m) || (noteMissing(m.thread_key, 'sender'), 'Sender');
   const mine = S.accounts.some((a) => a.email.toLowerCase() === String(m.from_email).toLowerCase());
   const via = viaOf(m.from_email);
@@ -1222,7 +1218,7 @@ function headHtml(m, latest) {
   return `<div class="m-head" data-m="collapse" data-id="${m.id}">${personAv(who, m.from_email, 's36', m)}
       <div class="m-who"><div class="m-from"><b>${esc(mine ? who + ' (me)' : who)}</b>${tickFor(m)}${via ? `<span class="chip" title="Sent from ${esc(m.from_email)} through ${esc(via)}, so Letter can’t verify who wrote it">via ${esc(via)}</span>` : ''}</div>
         <div class="m-to">${addr ? `<span class="em">${via ? 'replies go to ' : ''}${esc(addr)}</span> · ` : ''}to ${to} · <time datetime="${esc(m.received_at)}" title="${esc(fullWhen(m.received_at))}">${esc(headWhen(m.received_at))}</time></div></div>
-      <span class="m-tools">${latest ? `<button class="btn outline sm m-reply" data-m="reply-to" data-id="${m.id}" aria-label="Reply to this message">${ic('reply', 'sm')}<span>Reply</span></button>` : `<button class="icon-btn sm" data-m="reply-to" data-id="${m.id}" data-tip="Reply" aria-label="Reply to this message">${ic('reply', 'sm')}</button>`}<button class="icon-btn sm" data-m="msg-more" data-id="${m.id}" data-tip="More" aria-label="More for this message">${ic('more', 'sm')}</button></span></div>`;
+      <span class="m-tools"><button class="icon-btn sm" data-m="msg-more" data-id="${m.id}" data-tip="More" aria-label="More for this message">${ic('more', 'sm')}</button></span></div>`;
 }
 const threadSnip = (m) => {
   const all = cleanSnip(m, m.subject);
@@ -1243,7 +1239,7 @@ function msgHtml(m, o, latest) {
   if (!open) return `<article class="msg closed${fresh ? ' fresh' : ''}" data-m="expand" data-id="${m.id}" tabindex="0">${personAv(who, m.from_email, 's32', m)}<span class="who ell ${!fresh && (m.is_read || m.folder === 'sent' || mine) ? '' : 'unread'}">${esc(mine ? 'Me' : who)}</span><span class="snip"><span>${esc(threadSnip(m))}</span></span><span class="t">${esc(rowStamp(m.received_at))}</span></article>`;
   const atts = m.attachments && m.attachments.length ? m.attachments : null;
   return `<article class="msg open" data-id="${m.id}">
-    ${headHtml(m, latest)}
+    ${headHtml(m)}
     <div class="m-row" id="mr-${m.id}"></div>
     ${latest ? '<div class="rd-banners" id="rd-banners"></div>' : ''}
     <div class="m-body" id="b-${m.id}">${R.BRES.has(m.id) ? '' : bodySk()}</div>
@@ -1334,14 +1330,22 @@ const TR = new Map();   // message id -> { state, pct, words: original -> Englis
 function paintRow(m) {
   const el = $('#mr-' + m.id), res = R.BRES.get(m.id); if (!el || !res) return;
   const n = clean(res).found.length, mine = m.folder === 'sent' || m.folder === 'drafts', lang = mine ? null : langIn(res), t = TR.get(m.id) || {};
-  const say = !lang ? '' : t.state === 'getting' ? `Getting ${lang.name}…${t.pct ? ` ${t.pct}%` : ''}` : t.state === 'busy' ? 'Translating…' : '';
+  const to = t.to || EN, say = t.state === 'getting' ? `Getting ${lang ? lang.name : to.name}…${t.pct ? ` ${t.pct}%` : ''}` : t.state === 'busy' ? 'Translating…' : '';
   const b = (act, icon, label, more = '') => `<button type="button" class="m-act" data-m="${act}" data-id="${m.id}"${more}>${icon ? ic(icon, 'xs') : ''}${label}</button>`;
-  setHtml(el, `${n ? b('trackers', 'shield', `${n} tracker${n === 1 ? '' : 's'} blocked`, ' aria-haspopup="dialog"') : ''}${
-    !lang ? '' : say ? `<span class="m-act still" role="status"><span class="spin sm"></span>${say}</span>`
-    : t.state === 'on' ? b('original', 'translate', `Show original ${lang.name}`)
-    : b('translate', 'translate', 'Translate', ` aria-label="Translate from ${lang.name}"`)}${
-    R.X && R.X.canLeave(MAIL.open, m) ? b('unsubscribe', 'mailX', 'Unsubscribe') : ''}`);
+  const leave = R.X && R.X.canLeave(MAIL.open, m);
+  setHtml(el, [
+    n && b('trackers', 'shield', `${n} tracker${n === 1 ? '' : 's'} blocked`, ' aria-haspopup="dialog"'),
+    mine || !hasWords(res) ? '' : say ? `<span class="m-act still" role="status">${say}</span>`
+      : t.state === 'on' ? b('original', '', `Show original${lang ? ` ${lang.name}` : ''}`)
+      // Mail in another language goes straight to English. English mail asks which language you want.
+      : b('translate', '', 'Translate', lang ? ` aria-label="Translate from ${lang.name}"` : ' aria-haspopup="menu"'),
+    leave && b('unsubscribe', '', 'Unsubscribe', leave === 'forwarded' ? ' data-fwd="1"' : ''),
+  ].filter(Boolean).join('<i class="m-sep" aria-hidden="true">·</i>'));
 }
+const EN = { code: 'en', name: 'English' };
+const TO = [['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['hi', 'Hindi'], ['ar', 'Arabic']];
+const hasWords = (res) => !!String(res.text || '').trim() || /\p{L}{2}/u.test(String(res.html || '').replace(/<style[\s\S]*?<\/style>|<[^>]+>/gi, ' '));
+const translateMenu = (at, m) => openMenu(at, [{ head: 'Translate to' }, ...TO.map(([code, name]) => ({ label: name, run: () => translate(m, { code, name }) }))], { left: true });
 const SPY = new Set(['Mailtrack', 'Yesware', 'Streak', 'Litmus', 'Superhuman', 'Mixpanel']);   // made to report opens, not to send mail
 const SVC = { Google: 'Google', Meta: 'Meta', LinkedIn: 'LinkedIn', Discord: 'Discord', PayPal: 'PayPal' };
 function trackersPop(at, m) {
@@ -1383,16 +1387,16 @@ function swapWords(m, on) {
   if (on) for (const n of textNodes(d)) { const x = n.data.trim(), y = t.words.get(x); if (y == null || n._was != null) continue; n._was = n.data; n.data = n.data.replace(x, () => y); }
   else for (const n of textNodes(d)) if (n._was != null) { n.data = n._was; n._was = null; }
 }
-async function translate(m) {
-  const res = R.BRES.get(m.id), lang = res && langIn(res), d = frameOf(m); if (!lang || !d) return;
-  const had = TR.get(m.id); if (had && had.words) { had.state = 'on'; swapWords(m, true); return paintRow(m); }
+async function translate(m, to = EN) {
+  const res = R.BRES.get(m.id), d = frameOf(m), lang = (res && langIn(res)) || EN; if (!res || !d || lang.code === to.code) return;
+  const had = TR.get(m.id); if (had && had.words && had.to.code === to.code) { had.state = 'on'; swapWords(m, true); return paintRow(m); }
   const no = (why) => { TR.delete(m.id); paintRow(m); toast(why, { ms: 7000 }); };
   if (!('Translator' in window)) return no('This browser can’t translate. Open Letter in Chrome or Edge on a computer, or in the iPhone app.');
-  const pair = { sourceLanguage: lang.code, targetLanguage: 'en' }, t = { state: 'busy', pct: 0 }; TR.set(m.id, t);
+  const pair = { sourceLanguage: lang.code, targetLanguage: to.code }, t = { state: 'busy', pct: 0, to }; TR.set(m.id, t);
   let tr;
   try {
     const can = await Translator.availability(pair);
-    if (can === 'unavailable') return no(`This browser can’t translate ${lang.name} yet.`);
+    if (can === 'unavailable') return no(`This browser can’t translate ${lang.name} to ${to.name} yet.`);
     if (can !== 'available') t.state = 'getting'; paintRow(m);
     tr = await Translator.create({ ...pair, monitor: (x) => x.addEventListener('downloadprogress', (e) => { t.pct = Math.round((e.loaded || 0) * 100); if (t.state === 'getting') paintRow(m); }) });
     t.state = 'busy'; paintRow(m);
@@ -2048,6 +2052,7 @@ function moreMenu(b) {
     { label: anyUnread ? 'Mark as read' : 'Mark as unread', icon: anyUnread ? 'mailOpen' : 'unread', hint: anyUnread ? 'Shift+I' : 'Shift+U', run: () => anyUnread ? modify(ids, { read: true }) : (MAIL.open = null, modify(ids.slice(-1), { read: false })) },
     { label: t.msgs.some((m) => m.is_starred) ? 'Unstar' : 'Star', icon: 'star', hint: 's', run: () => { const on = t.msgs.some((m) => m.is_starred); modify(on ? ids : ids.slice(-1), { starred: !on }); } },
     !['trash', 'spam', 'sent'].includes(h.folder) && { label: 'Snooze…', icon: 'snooze', hint: 'b', run: () => snoozeMenu(b, ids) },
+    t.msgs.some(asksReply) && { label: 'Doesn’t need a reply', icon: 'x2', hint: 'y', run: () => noReply(ids) },
     { label: 'Print', icon: 'printer', hint: '⌘P', run: () => R.printThread() },
     { label: 'Move to…', icon: 'moveTo', hint: 'v', run: () => moveMenu(b, ids, () => moreMenu(b)) },
     { sep: 1 },
@@ -2099,13 +2104,14 @@ async function onClick(e) {
     if (act === 'unlabel') return takeOut(idsOf(MAIL.open.key), b.dataset.name);
     if (act === 'search-all') { MAIL.label = null; MAIL.folder = 'inbox'; const q0 = MAIL.q; MAIL.q = ''; return R.search(q0); }
     if (act === 'chip-filter') { MAIL.filter = b.dataset.v; MAIL.threads = threadsOf(MAIL.list); MAIL.sel = 0; return paint(true); }
+    if (act === 'acct-menu') return acctMenu(b);
     if (act === 'acct') return R.pickAccount(b.dataset.id);
     if (act === 'aside' || act === 'unaside') return setAside(idsOf(k || (MAIL.open && MAIL.open.key)), act === 'aside');
     if (act === 'no-reply') return noReply(idsOf(k || (MAIL.open && MAIL.open.key)));
     if (act === 'trackers' || act === 'translate' || act === 'original') {
       const m = MAIL.open && MAIL.open.msgs.find((x) => x.id === b.dataset.id); if (!m) return;
       if (act === 'trackers') return trackersPop(b, m);
-      if (act === 'translate') return translate(m);
+      if (act === 'translate') return b.getAttribute('aria-haspopup') ? translateMenu(b, m) : translate(m);
       swapWords(m, false); TR.get(m.id).state = 'off'; return paintRow(m);
     }
     if (act === 'inbox') return toInbox(idsOf(k || (MAIL.open && MAIL.open.key)));
@@ -2130,6 +2136,8 @@ async function onClick(e) {
     if (act === 'retry') return fetchList();
     if (act === 'more') return moreMenu(b);
     if (act === 'cat') {
+      // From anywhere else, a category is a way back to that part of the Inbox.
+      if (!tabsOn()) { MAIL.cat = b.dataset.v; return R.showMail({ folder: 'inbox', account: MAIL.account, label: null, q: '' }); }
       MAIL.cat = b.dataset.v; MAIL.sel = 0; MAIL.threads = threadsOf(MAIL.list);
       // What you were reading stays open beside the new list.
       return paint(true);
