@@ -290,6 +290,7 @@ export async function imapModify(db: SupabaseClient, a: Account, token: string, 
     const by = new Map<string, Msg[]>(); for (const m of list) { const k = m.provider_id.slice(0, m.provider_id.lastIndexOf('.')); by.set(k, [...(by.get(k) || []), m]) }
     const patch: Record<string, unknown> = {}; if (typeof b.read === 'boolean') patch.is_read = b.read; if (typeof b.starred === 'boolean') patch.is_starred = b.starred
     if (['inbox', 'archive', 'trash'].includes(b.move)) patch.snoozed_until = null
+    if (b.move) patch.set_aside_at = null
     if (b.move === 'inbox') patch.older = false
     for (const msgs of by.values()) {
       const from = placeOf(msgs[0].provider_id).box

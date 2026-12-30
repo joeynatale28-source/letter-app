@@ -213,6 +213,7 @@ async function modify(db: ReturnType<typeof admin>, uid: string, b: any) {
           }
         }
         if (b.move === 'inbox' || b.move === 'archive' || b.move === 'trash') patch.snoozed_until = null
+        if (b.move) patch.set_aside_at = null   // moved on purpose, so it is no longer set aside
         if (Object.keys(patch).length) await db.from('mail_messages').update(patch).eq('id', r.id)
         done.push(r.id)
       } catch (e) {

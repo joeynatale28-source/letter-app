@@ -69,6 +69,26 @@ export function classify(m: Msg, ctx: Ctx = {}): Category {
   return m.auth?.hint === 'promotions' ? 'promotions' : m.auth?.hint === 'updates' ? 'updates' : 'primary'
 }
 
+// ---------- Written by a person? ----------
+// Needs Reply only ever holds mail a person wrote. When unsure the answer is no: a missing chip is better than a newsletter
+// that asks for an answer. A person is somebody you have written to, a personal address, or a name that matches its address
+// ("Dana Lopez" at dana@…). Machines, mailing lists, receipts, notices and anything Letter warns about never count.
+export function isPerson(m: Msg, ctx: Ctx, category: Category, risky = false): boolean {
+  const email = String(m.from_email || '').toLowerCase(), { local, domain } = parts(email)
+  if (!email || risky || category !== 'primary' || ctx.own?.has(email) || isBulk(m, ctx) || isAutomated(email)) return false
+  if (SOCIAL.test(domain) || /(^|\.)muse\.ai$/.test(domain) || /^(auto(matic|mated)?[- ]?(reply|response)|out of (the )?office|undeliverable|delivery status notification)\b/i.test(String(m.subject || ''))) return false
+  if (FREEMAIL_DOMAIN.test(domain)) return true
+  // A service desk is not a person, even one you have written to.
+  if (/^(case|ticket|requests?|jira|zendesk|freshdesk)\b/i.test(local) || /\b(service ?desk|help ?desk|support|team|customer|assistant|bot|notifications?|no-?reply|management)\b/i.test(String(m.from_name || ''))) return false
+  if (isTransactional(m) && !/^re:/i.test(String(m.subject || ''))) return false
+  if (ctx.wroteTo?.has(email)) return true
+  // "Dana from Acme" and "Dana Lopez (Acme)" are Dana.
+  const words = String(m.from_name || '').replace(/["']/g, '').replace(/\s*(\(.*|\||,| (from|at|via|w\/) ).*$/i, '').trim().split(/\s+/)
+  if (!words[0] || words.length > 3 || !words.every((w) => /^\p{Lu}[\p{L}’.-]*$/u.test(w))) return false
+  const plain = (w: string) => w.toLowerCase().normalize('NFD').replace(/[^a-z]/g, ''), first = plain(words[0]), last = plain(words[words.length - 1])
+  return first.length > 1 && !orgDomain(domain).includes(first) && (local.includes(first) || (words.length > 1 && last.length > 2 && local.includes(last)))
+}
+
 // ---------- Warnings ----------
 const BRANDS = ['paypal', 'apple', 'amazon', 'microsoft', 'google', 'netflix', 'chase', 'wells fargo', 'irs', 'docusign', 'fedex', 'ups', 'usps', 'dhl', 'coinbase', 'venmo', 'zelle', 'instagram', 'facebook', 'meta']
 const URGENT = /\b(urgent|immediately|within 24 hours|account (will be )?(suspended|locked|closed)|verify your (account|identity)|unusual (sign[- ]in|activity)|final notice|act now|confirm your (password|details)|payment (failed|declined)|wire transfer|gift ?cards?|crypto|bitcoin|you('ve| have) won|claim your (prize|reward)|inheritance|lottery|will be (deleted|terminated)|action (needed|required))\b/i
