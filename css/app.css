@@ -1703,3 +1703,5 @@ button.m-chip:hover, .m-chip[aria-expanded="true"] { background: var(--press); c
   .ab:has(+ .mx.reading) { display: none; }
   .m-row { margin-left: 0; } .m-chip { height: 32px; }
 }
+/* the view's name is never cut short: a narrow window takes the room from search */
+@media (min-width: 861px) { .tb-left { min-width: 124px; } }
