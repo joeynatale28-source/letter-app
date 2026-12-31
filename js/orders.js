@@ -23,6 +23,15 @@ const whenText = (iso) => `${shortDay(iso)} at ${new Date(iso).toLocaleTimeStrin
 // Only what the mail said, with real dates (never "tomorrow", which goes stale and can argue with the stage).
 const STAGES = [['ordered', 'Ordered', 'receipt'], ['shipped', 'Shipped', 'package'], ['out', 'Out for delivery', 'truck'], ['delivered', 'Delivered', 'check']];
 const shortDay = (iso) => new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+// When each stage happened, as far as the mail about this order says. A stage nobody wrote about has no time.
+const mailOf = (id, msgs) => msgs.find((m) => m.id === id) || R.store.rows.get(id);
+function stageTimes(o, msgs) {
+  const all = (o.message_ids || []).map((id) => mailOf(id, msgs)).filter(Boolean).sort((a, b) => (a.received_at < b.received_at ? -1 : 1));
+  const saidOut = all.find((m) => /\bout for delivery\b/i.test(m.subject || '')), first = all[0];
+  return { ordered: first && (!o.shipped_at || first.received_at < o.shipped_at) && (o.status === 'ordered' || /\b(?:order|receipt|purchase|thank)/i.test(first.subject || '')) && !/\b(?:shipped|on (?:its|the) way|out for delivery|delivered)\b/i.test(first.subject || '') ? first.received_at : '',
+    shipped: o.shipped_at || (o.status === 'shipped' ? o.last_at : ''), out: saidOut ? saidOut.received_at : o.status === 'out' ? o.last_at : '', delivered: o.delivered_at || (o.status === 'delivered' ? o.last_at : '') };
+}
+const dayTime = (iso) => { const d = new Date(iso), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `Today, ${t}` : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 function words(o) {
   const note = o.eta_note ? ' ' + o.eta_note : '';
   const at = Math.max(0, STAGES.findIndex((s) => s[0] === o.status));
@@ -44,6 +53,11 @@ function card(o, msgs) {
   const hideImg = !o.image_url || (src && R.blockImages(src));
   const name = o.product || (o.merchant ? `Order from ${o.merchant}` : 'Your package');
   const merchant = o.merchant && o.merchant === o.merchant.toUpperCase() && /\s/.test(o.merchant) ? o.merchant.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase()) : o.merchant;
+  const times = stageTimes(o, msgs), when_ = times[o.status] || o.last_at, last = msgs[msgs.length - 1];
+  // Opened from an older email, the card says that what it shows is newer than what is written below it.
+  const from = mailOf(o.source_id, msgs), newer = !!when_ && !!last && Date.parse(when_) - Date.parse(last.received_at) > 6e5;
+  const teller = from ? from.from_name || from.from_email : CARRIER[o.carrier];
+  const said = teller && when_ ? `${teller}, ${dayTime(when_).replace(/^Today, /, 'today at ')}` : 'Based on your email';
   const answered = stored('letter.orderOk').includes(o.id);
   const logo = carrier ? `<img src="assets/carriers/${o.carrier}.svg" alt="">` : '';
   return `<div class="oc-wrap" data-bn="order" data-oid="${esc(o.id)}"><section class="oc${o.delayed ? ' late' : ''}" aria-label="Order status: ${esc(state)}">
@@ -59,7 +73,7 @@ function card(o, msgs) {
         <button type="button" class="oc-x" data-oc="more" aria-expanded="false">Details${ic('chevD', 'xs')}</button>
       </div>
     </div>
-    <ol class="oc-steps" style="--at:${at}" aria-label="${esc(state)}">${STAGES.map((s, i) => `<li class="${i < at || o.status === 'delivered' ? 'done' : i === at ? 'now' : ''}"><i>${ic(i < at || o.status === 'delivered' ? 'check' : s[2], 'xs')}</i><span>${s[1]}</span></li>`).join('')}</ol>
+    <ol class="oc-steps" style="--at:${at}" aria-label="${esc(state)}">${STAGES.map((s, i) => `<li class="${i < at || o.status === 'delivered' ? 'done' : i === at ? 'now' : ''}"><i>${ic(i < at || o.status === 'delivered' ? 'check' : s[2], 'xs')}</i><span>${s[1]}</span><em>${i <= at && times[s[0]] ? esc(dayTime(times[s[0]])) : ''}</em></li>`).join('')}</ol>
     <div class="oc-more"><div class="oc-inner">
       <div class="oc-grid">
         ${field('Order number', o.order_no)}${field('Tracking number', o.tracking, true)}
@@ -69,7 +83,7 @@ function card(o, msgs) {
       ${src ? `<button type="button" class="link oc-view" data-oc="show" data-id="${esc(src.id)}">View order email</button>` : ''}
     </div></div>
   </section>
-  <div class="oc-meta">${answered ? '' : `<span>Based on your email · Correct?</span><button type="button" class="icon-btn" data-oc="yes" aria-label="Yes, this is right">${ic('thumbUp', 'xs')}</button><button type="button" class="icon-btn" data-oc="no" aria-label="No, hide cards from this sender">${ic('thumbDown', 'xs')}</button>`}<button type="button" class="icon-btn" data-oc="close" aria-label="Dismiss card">${ic('x', 'xs')}</button></div></div>`;
+  <div class="oc-meta">${answered ? (newer ? `<span>Newer than this email: ${esc(said)}</span>` : '') : `<span>${newer ? 'Newer than this email: ' : ''}${esc(said)} · Correct?</span><button type="button" class="icon-btn" data-oc="yes" aria-label="Yes, this is right">${ic('thumbUp', 'xs')}</button><button type="button" class="icon-btn" data-oc="no" aria-label="No, hide cards from this sender">${ic('thumbDown', 'xs')}</button>`}<button type="button" class="icon-btn" data-oc="close" aria-label="Dismiss card">${ic('x', 'xs')}</button></div></div>`;
 }
 // The orders this conversation is about.
 R.ordersFor = (msgs) => {
@@ -93,7 +107,9 @@ function delivered(msgs, d) {
     product: '', items: 0, image_url: '', ship_to: '', message_ids: [head.id], source_id: head.id, delivered_at: at, last_at: at };
 }
 R.orderCards = (msgs, d) => {
-  const got = delivered(msgs, d), list = R.ordersFor(msgs).map((o) => (got && got.id === o.id ? got : o));
+  // The newest carrier email open here can be ahead of what the server has read into the order.
+  const head = msgs[msgs.length - 1], ahead = (o) => (head && d && d.status === 'Out for delivery' && ['ordered', 'shipped'].includes(o.status) && head.received_at >= (o.last_at || '') ? { ...o, status: 'out', last_at: head.received_at, source_id: head.id } : o);
+  const got = delivered(msgs, d), list = R.ordersFor(msgs).map((o) => (got && got.id === o.id ? got : ahead(o)));
   if (got && !list.includes(got)) list.unshift(got);
   return list.filter((o) => !muted(o) && !stored('letter.orderClosed').includes(o.id + ':' + o.status)).slice(0, 3).map((o) => { SEEN.set(o.id, o); return card(o, msgs); });
 };

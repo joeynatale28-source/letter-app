@@ -102,16 +102,18 @@ ST.fill = () => filling || (filling = (async () => {
     if (S.me.id !== uid || uidOf !== uid) return 0;
     const put = add(r.rows); n += put.length; floor = r.next; ST.complete = !r.next; keep(put, []);
   }
-  if (!ST.complete && floor && !meta.badges) {
+  if (!ST.complete && floor && !meta.badged) {
     for (let from = 0; from < 5000; from += 1000) {
-      const rows = await q(sb.from('mail_list').select('*').eq('older', false).lte('received_at', floor.at).or(`folder.eq.inbox,and(folder.in.(spam,trash),is_read.eq.false),is_starred.is.true,snoozed_until.gt.${new Date().toISOString()},and(labels.neq.{},is_read.eq.false)`).order('received_at', { ascending: false }).order('id').range(from, from + 999));
+      const rows = await q(sb.from('mail_list').select('*').eq('older', false).lte('received_at', floor.at).or(`folder.in.(inbox,spam),and(folder.eq.trash,is_read.eq.false),is_starred.is.true,snoozed_until.gt.${new Date().toISOString()},and(labels.neq.{},is_read.eq.false)`).order('received_at', { ascending: false }).order('id').range(from, from + 999));
       if (S.me.id !== uid || uidOf !== uid) return 0;
       const put = add(rows); n += put.length; keep(put, []); if (rows.length < 1000) break;
     }
-    meta.badges = true; keep([], []);
+    meta.badged = true; keep([], []);
   }
   return n;
 })().finally(() => { filling = null; }));
+// False on a first visit until the whole Inbox has been read, so a part of it is never shown as all of it.
+ST.filled = () => !ST.on || ST.complete || !!meta.badged;
 // Everything in the Inbox, Starred and Snoozed is always here; other mailboxes may continue on the server.
 const whole = (v) => ST.complete || ['inbox', 'starred', 'snoozed'].includes(v.folder) && !v.label;
 const keyOf = (v) => [v.folder, v.account || '', v.label || ''].join('|');

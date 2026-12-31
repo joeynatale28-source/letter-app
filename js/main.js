@@ -210,6 +210,9 @@ const rowIcon = (name) => ic(name).replace('<svg class="', '<svg width="18" heig
 // Collapsed, unread is a dot; waiting drafts show nothing there.
 const sideCount = (n, what) => `<span class="rail-hide side-num" aria-label="${n} ${what}">${num(n)}</span>${what === 'unread' ? '<b class="rail-badge" aria-hidden="true"></b>' : ''}`;
 let sideHtml = '';
+// The list fades out above the profile while there is more of it below.
+function sideEdge() { const s = $('#sidebar .side-scroll'); if (s) s.classList.toggle('more', s.scrollTop + s.clientHeight < s.scrollHeight - 4); }
+addEventListener('resize', sideEdge);
 const tabletRail = matchMedia('(min-width: 640px) and (max-width: 899px)');   // the width where the sidebar is only its icons
 tabletRail.addEventListener('change', () => { closeMenu(); if (S.me && $('#sidebar').firstElementChild) renderSide(); });
 function renderSide() {
@@ -220,12 +223,12 @@ function renderSide() {
   const curFolder = onMail && !M.q ? M.folder : '';
   const closed = closedSecs();
   const showCount = (R.lookOf ? R.lookOf('unreadCount') : S.cfg.unreadCount) !== 'hide';
-  // One rule for counts: unread mail on Inbox and each account, and how many drafts are waiting. Zero shows nothing.
-  const WHAT = { inbox: 'unread', drafts: 'saved' };
+  // One rule for counts: unread mail on Inbox, accounts and folders, and how much waits in Drafts and Spam. Zero shows nothing.
+  const WHAT = { inbox: 'unread', drafts: 'saved', spam: 'in Spam' };
   const sideRow = (attrs, icon, label, on, extra = '') => `<button class="side-row${on ? ' active' : ''}" ${attrs} title="${esc(label)}" aria-current="${!!on}">${rowIcon(icon)}<span class="rail-hide">${esc(label)}</span>${extra}</button>`;
   const nav = ([key, label, icon]) => {
     const n = WHAT[key] ? (S.counts[key] || 0) : 0;
-    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && (key !== 'inbox' || showCount) ? sideCount(n, WHAT[key]) : '');
+    return sideRow(`data-act="folder" data-f="${key}"`, icon, label, curFolder === key && !M.label, n && showCount ? sideCount(n, WHAT[key]) : '');
   };
   // Accounts and folders use Daylight's calendar rows: its section header with + and collapse, then one row each.
   const section = (k, title, addAct, addTitle, rows) => {
@@ -294,7 +297,7 @@ function renderSide() {
     const had = side.contains(document.activeElement) && document.activeElement.closest('[data-act],[data-go]');
     const key = had ? ['act', 'f', 'id', 'k', 'go', 'v'].filter((n) => had.dataset[n] != null).map((n) => `[data-${n}="${CSS.escape(had.dataset[n])}"]`).join('') : '';
     side.innerHTML = sideHtml = html;
-    side.querySelector('.side-scroll').scrollTop = top;
+    const sc = side.querySelector('.side-scroll'); sc.scrollTop = top; sc.onscroll = sideEdge; sideEdge();
     if (key) { const again = side.querySelector(key); if (again) again.focus({ preventScroll: true }); }
     // An open switcher stays tied to the redrawn brand block, so clicking it again still closes it.
     const am = R.menu.el, sw = am && am.classList.contains('app-menu') && side.querySelector('[data-act="apps"]');
@@ -303,16 +306,17 @@ function renderSide() {
   R.updateTitle();
 }
 R.renderSide = renderSide;
-// The three apps' marks, drawn in the text colour of the theme (#111 on light, white on dark).
+// The apps' marks, drawn in the text colour of the theme (#111 on light, white on dark).
 const APP_LOGOS = {
   letter: '<mask id="app-letter-m"><rect width="512" height="512" fill="white"/><path d="M112 176l144 104 144-104v36L256 316 112 212z" fill="black"/></mask><rect x="96" y="152" width="320" height="208" rx="12" mask="url(#app-letter-m)"/><rect x="64" y="392" width="384" height="24"/>',
+  vault: '<mask id="app-vault-m"><rect width="512" height="512" fill="white"/><circle cx="256" cy="216" r="104" fill="black"/><circle cx="256" cy="216" r="76" fill="white"/><circle cx="256" cy="204" r="22" fill="black"/><path d="M243 214h26l7 46h-40z" fill="black"/><circle cx="342.3" cy="302.3" r="11" fill="black"/><circle cx="169.7" cy="302.3" r="11" fill="black"/><circle cx="169.7" cy="129.7" r="11" fill="black"/><circle cx="342.3" cy="129.7" r="11" fill="black"/></mask><circle cx="256" cy="216" r="140" mask="url(#app-vault-m)"/><rect x="64" y="392" width="384" height="24"/>',
   daylight: '<path d="M96 336a160 160 0 0 1 320 0z"/><rect x="64" y="368" width="384" height="24"/>',
   shelf: '<path d="M96 120a8 8 0 0 1 8-8h64a8 8 0 0 1 8 8v216H96z"/><path d="M196 184a8 8 0 0 1 8-8h48a8 8 0 0 1 8 8v152h-64z"/><path d="M274 159a8 8 0 0 1 5-10l59-20a8 8 0 0 1 10 5l66 202h-81z"/><rect x="64" y="368" width="384" height="24"/>',
 };
 const appLogo = (app) => `<svg class="app-logo" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">${APP_LOGOS[app]}</svg>`;
 
 // ---------- Global actions ----------
-const APPS = [['daylight', 'Daylight', 'https://calendar.joeynatale.com/'], ['shelf', 'Shelf', 'https://drive.joeynatale.com/'], ['letter', 'Letter', '']];
+const APPS = [['daylight', 'Daylight', 'https://calendar.joeynatale.com/'], ['letter', 'Letter', ''], ['shelf', 'Shelf', 'https://drive.joeynatale.com/'], ['vault', 'Vault', 'https://finance.joeynatale.com/']];
 const ACT = {
   // The switcher beside the logo: a menu over the page, with the app you're in ticked.
   apps: (b) => {
@@ -524,7 +528,7 @@ function authArt() {
   return `<div class="auth-art"><div class="auth-art-float"><div class="auth-art-card">
       <div class="auth-art-top"><p class="auth-art-label">Inbox</p><span class="auth-art-count">2 new</span></div>${rowHtml}
       <p class="auth-art-label">Accounts</p><div class="auth-art-accts"><span><i style="background:#4C8DFF"></i>Gmail</span><span><i style="background:#E5534B"></i>Gmail</span><span><i style="background:#4DBDB3"></i>Outlook</span></div></div></div>
-    <p class="auth-art-tag"><b>Every inbox in one place.</b><span>Your Gmail and Outlook accounts in one calm inbox. One account with Daylight, Shelf and Recall.</span></p></div>`;
+    <p class="auth-art-tag"><b>Every inbox in one place.</b><span>Your Gmail and Outlook accounts in one calm inbox. One account with Daylight, Shelf and Vault.</span></p></div>`;
 }
 function authPill(id, label, input, eye) {
   return `<div class="auth-field"><div class="auth-pill" data-pill-for="${id}"><label class="auth-pill-label" for="${id}">${label}</label>${input}${eye ? `<button type="button" class="auth-eye" data-eye="${id}" aria-label="Show password" title="Show password">${ic('eye')}</button>` : ''}</div></div>`;
@@ -624,6 +628,7 @@ function showBoot() {
   document.body.appendChild(b);
 }
 function clearData() {
+  S.visited = false;
   R.stopProfileSync && R.stopProfileSync();
   Object.assign(S, { me: { id: null, email: '', name: '', avatarUrl: null }, meta: {}, accounts: [], labels: [], counts: {}, config: null, loaded: false });
   R.stopLive && R.stopLive();

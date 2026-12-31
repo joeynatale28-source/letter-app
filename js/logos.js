@@ -165,7 +165,8 @@ document.addEventListener('load', (e) => {
   if (!out) return box.classList.add('raw');
   done.set(url, out); keepFit(url); box.classList.add('full'); img.src = out;
 }, true);
-document.addEventListener('error', (e) => { const box = e.target && e.target.parentElement; if (e.target.tagName === 'IMG' && box && box.classList.contains('logo')) box.classList.add('raw'); }, true);
+// A picture that won't load becomes initials at once, wherever it is drawn. Not kept: the next visit tries it again.
+document.addEventListener('error', (e) => { const box = e.target && e.target.parentElement; if (e.target.tagName !== 'IMG' || !box || !box.classList.contains('logo')) return; done.set(e.target.getAttribute('src'), ''); box.classList.remove('logo', 'full', 'raw', 'muse'); box.textContent = box.dataset.l || ''; }, true);
 R.fitLogo = fit;
 
 // ---------- Logos kept in this browser ----------

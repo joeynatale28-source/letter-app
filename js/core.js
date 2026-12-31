@@ -273,7 +273,7 @@ function updateTitle() {
     const head = M.open && M.open.msgs && M.open.msgs.length ? M.open.msgs[M.open.msgs.length - 1] : null;
     let view;
     if (route === 'contacts') view = 'Contacts';
-    else if (route === 'mail' && head) view = head.subject || '(no subject)';
+    else if (route === 'mail' && head) view = R.listSubj(head) || '(no subject)';
     else if (M.q) view = 'Search: ' + M.q;
     else if (M.label) view = ((S.labels || []).find((l) => l.id === M.label) || {}).name || 'Label';
     else view = ((R.FOLDERS || []).find((f) => f[0] === M.folder) || [0, 'Inbox'])[1];
@@ -491,7 +491,7 @@ async function setAvatar(file) {
     const r = await sb.auth.updateUser({ data: { avatar_url: url } }); if (r.error) throw r.error;
     S.meta = (r.data && r.data.user && r.data.user.user_metadata) || { ...S.meta, avatar_url: url };
     applyProfile(); R.renderSide && R.renderSide(); R.rerender && R.rerender();
-    toast('Profile photo updated in Letter, Daylight, Shelf and Recall');
+    toast('Profile photo updated in Daylight, Letter, Shelf and Vault');
   } catch (e) { fail(e, 'Couldn’t update your photo'); }
 }
 async function removeAvatar() {

@@ -79,6 +79,29 @@ function findCode(subject, body) {
 }
 // The patterns above ignore case for the words around a code; the code itself is digits or capitals.
 function tokenOk(t) { return /\d/.test(t) ? !/[a-z]/.test(t) : /^[A-Z]{4}-[A-Z]{4}$/.test(t); }
+// The code in a message, for hiding it in a preview. A preview is one flat line, so a code that stood on its own line is
+// looked for with its line breaks put back.
+const SPLIT = /(^|\s)((?:[A-Z]{1,3}-)?\d{4,8}|\d{3,4}[ -]\d{3,4}|(?=[A-Z0-9-]*\d)[A-Z0-9]{3,8}(?:-[A-Z0-9]{3,4})?|[A-Z]{4}-[A-Z]{4}|(?:\d ){3,7}\d)(?=\s|$)/g;
+const PROMO = /\b(?:promo\w*|coupon|discount|voucher|redeem|checkout)\b|% off/i;
+const KEPT = new Map();
+const spaced = (code) => new RegExp('(?<![A-Za-z0-9])' + [...code.replace(/[^A-Za-z0-9]/g, '')].join('[ -]?') + '(?![A-Za-z0-9])', 'g');
+function codeIn(subject, snippet) {
+  const k = (subject || '') + '\n' + (snippet || ''); if (KEPT.has(k)) return KEPT.get(k);
+  const s = String(snippet || ''), sub = String(subject || '');
+  let code = findCode(sub, s);
+  if (!code && !PROMO.test(`${sub} ${s}`)) code = findCode(sub, s.replace(/([.!?]) (?=[A-Z©])/g, '$1\n'));
+  if (!code && !PROMO.test(`${sub} ${s}`)) {
+    const c = findCode(sub, s.replace(SPLIT, '$1\n$2\n')) || findCode(sub.replace(SPLIT, '$1\n$2\n'), '');
+    const flat = `${sub} ${s}`, i = c ? flat.search(spaced(c)) : -1;
+    if (i >= 0 && PROOF.test(flat) && !OTHER.test(sub) && !OTHER.test(flat.slice(Math.max(0, i - 60), i) + ' ' + flat.slice(i + c.length, i + c.length + 25))) code = c;
+  }
+  if (KEPT.size > 4000) KEPT.clear(); KEPT.set(k, code); return code;
+}
+// The same text with that code as dots. Every other number stays.
+function maskCode(text, m) {
+  const code = codeIn(m.subject, m.snippet); if (!code) return String(text || '');
+  return String(text || '').replace(spaced(code), (x) => '•'.repeat(x.replace(/[ -]/g, '').length));
+}
 // How long the message says its code lasts, in minutes. 0 when it doesn't say.
 function findTtl(text) {
   const t = String(text || '').replace(/[*_`]/g, '').replace(/\s+/g, ' ');
@@ -103,5 +126,5 @@ function findPurpose(subject, body) {
   return at(String(subject || '')) || at(text) || 'Verification code';
 }
 const out = typeof window !== 'undefined' ? window.R : globalThis;
-out.findCode = findCode; out.findTtl = findTtl; out.findPurpose = findPurpose;
+out.findCode = findCode; out.codeIn = codeIn; out.maskCode = maskCode; out.findTtl = findTtl; out.findPurpose = findPurpose;
 })();

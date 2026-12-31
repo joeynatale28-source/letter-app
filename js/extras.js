@@ -374,13 +374,6 @@ R.paintBanners = () => {
 let COPIED = '', expiry = 0;
 // One timer, so a code turns red the moment its time runs out.
 function expireAt(t) { clearTimeout(expiry); expiry = setTimeout(() => R.paintBanners(), Math.min(t - Date.now() + 500, 2e9)); }
-// ---------- Notes above the list ----------
-R.listNotes = () => {
-  const M = R.MAIL;
-  if (M.folder === 'spam' && !M.q && M.threads.length) return `<div class="note"><span class="n-ic">${ic('shieldOk', 'sm')}</span><span class="t">Letter never deletes spam on its own. Open a message and choose <b>Not spam</b> to move it back and trust the sender.</span></div>`;
-  return '';
-};
-
 // ---------- Contacts view ----------
 const CX = { q: '', sel: null, auto: false, tab: 'all', limit: 60 };
 // Automated senders are hidden until asked for; companies are listed apart from people.
@@ -412,9 +405,9 @@ function entries(list) {
   for (const x of [...list].sort((a, b) => (b.messages || 0) - (a.messages || 0))) {
     const company = isCompany(x), key = company && !FREE_RE.test(x.email) ? 'co:' + orgKey(x.email) : x.email.toLowerCase();
     const e = map.get(key);
-    if (e) { e.more.push(x.email); e.messages += x.messages || 0; e.favorite = e.favorite || x.favorite; e.vip = e.vip || x.vip; continue; }
+    if (e) { e.more.push(x.email, ...(x.also || [])); e.messages += x.messages || 0; e.favorite = e.favorite || x.favorite; e.vip = e.vip || x.vip; continue; }
     const o = company ? orgKey(x.email) : '';
-    map.set(key, { x, more: [], messages: x.messages || 0, company, favorite: !!x.favorite, vip: !!x.vip, name: company && !x.custom_name && !FREE_RE.test(x.email) ? BRAND_NAME[o] || o.charAt(0).toUpperCase() + o.slice(1) : nameOf(x) });
+    map.set(key, { x, more: [...(x.also || [])], messages: x.messages || 0, company, favorite: !!x.favorite, vip: !!x.vip, name: company && !x.custom_name && !FREE_RE.test(x.email) ? BRAND_NAME[o] || o.charAt(0).toUpperCase() + o.slice(1) : nameOf(x) });
   }
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
@@ -474,7 +467,7 @@ async function contactsView(c) {
   const draw = () => {
     if (R.route.name !== 'contacts') return;
     const all = (S.contacts || []).filter((x) => !x.hidden && (!only || only.has(x.email)));
-    const match = all.filter((x) => !CX.q || (x.email + ' ' + (x.custom_name || '') + ' ' + (x.name || '') + ' ' + (x.groups || []).join(' ')).toLowerCase().includes(CX.q));
+    const match = all.filter((x) => !CX.q || (x.email + ' ' + (x.also || []).join(' ') + ' ' + (x.custom_name || '') + ' ' + (x.name || '') + ' ' + (x.groups || []).join(' ')).toLowerCase().includes(CX.q));
     const autos = match.filter(isAuto);
     const every = entries(CX.auto || CX.q ? match : match.filter((x) => !isAuto(x)));
     const groups = [...new Set(all.flatMap((x) => x.groups || []))].sort();
@@ -484,12 +477,12 @@ async function contactsView(c) {
     const head = c.querySelector('.cx-head'), box = c.querySelector('.cx-scroll'); if (!box) return;
     const chip = (k, l) => `<button class="ai-chip ${CX.tab === k ? 'on' : ''}" data-cx="tab" data-v="${esc(k)}" aria-pressed="${CX.tab === k}">${esc(l)}</button>`;
     head.innerHTML = `<div class="ai-chips">${chip('all', 'All') + chip('fav', 'Favorites') + chip('vip', 'VIP') + groups.map((g) => chip('g:' + g, g)).join('')}</div>
-      <p class="cx-count">${every.filter((e) => !e.company).length} people and ${every.filter((e) => e.company).length} companies. A company’s addresses are combined.${autos.length && !CX.q ? ` ${autos.length} automated addresses (no-reply, alerts) are ${CX.auto ? 'included' : 'left out'} · <button class="link" data-cx="auto">${CX.auto ? 'Hide' : 'Show'} them</button>` : ''}</p>`;
-    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(e.name, e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(e.name)}</b>${tick(e.x.email, e.name)}${e.vip ? '<i class="cx-vip">VIP</i>' : ''}${e.favorite ? `<i class="on-star">${ic('star', 'xs filled')}</i>` : ''}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` · ${e.more.length} more` : ''}</span></span></button>`;
+      <p class="cx-count">${plural(every.filter((e) => !e.company).length, 'person', 'people')} · ${plural(every.filter((e) => e.company).length, 'company', 'companies')}${autos.length && !CX.q ? ` · ${plural(autos.length, 'automated sender', 'automated senders')} ${CX.auto ? 'shown' : 'hidden'} <button class="link" data-cx="auto">${CX.auto ? 'Hide' : 'Show'}</button>` : ''}</p>`;
+    const rowOf = (e) => `<button class="cx-row ${CX.sel === e.x.email ? 'sel' : ''}" data-cx-open="${esc(e.x.email)}">${R.personAv(e.name, e.x.email, 's36')}<span class="t"><span class="nm"><b>${esc(e.name)}</b>${tick(e.x.email, e.name)}${e.vip ? '<i class="cx-vip">VIP</i>' : ''}${e.favorite ? `<i class="on-star">${ic('star', 'xs filled')}</i>` : ''}</span><span class="em">${esc(e.x.email)}${e.more.length ? ` · ${e.more.length + 1} addresses` : ''}</span></span></button>`;
     const group = (title, xs, n) => xs.length ? `<div class="grp">${title} <span>${n}</span></div>${xs.map(rowOf).join('')}` : '';
     const dups = CX.tab === 'all' && !CX.q ? duplicates(people) : [];
     const shown = people.slice(0, CX.limit), rest = companies.slice(0, Math.max(0, CX.limit - shown.length));
-    box.innerHTML = (dups.length ? `<div class="grp">Possible duplicates <span>${dups.length}</span></div>${dups.slice(0, 5).map((g) => `<div class="cx-dup"><span class="t"><b>${esc(g[0].name)}</b><span>${esc(g.map((e) => e.x.email).join(', '))}</span></span><button class="btn sm outline" data-cx="dedupe" data-v="${esc(g.map((e) => e.x.email).join(' '))}">Merge</button></div>`).join('')}` : '')
+    box.innerHTML = (dups.length ? `<div class="grp">Same person? <span>${dups.length}</span></div>${dups.slice(0, 5).map((g) => `<div class="cx-dup"><span class="t"><b>${esc(g[0].name)}</b><span>${esc(g.map((e) => e.x.email).join(', '))}</span></span><button class="btn sm outline" data-cx="dedupe" data-v="${esc(g.map((e) => e.x.email).join(' '))}">Merge</button></div>`).join('')}` : '')
       + (list.length ? group('People', shown, people.length) + group('Companies', rest, companies.length) + (list.length > CX.limit ? `<div class="mx-more"><button class="link" data-cx="more">Show more (${list.length - CX.limit} more)</button></div>` : '')
         : `<div class="mx-empty">${R.emptyHtml('contact', CX.q ? 'No matches' : CX.tab === 'fav' ? 'No favorites yet' : CX.tab === 'vip' ? 'No VIPs yet' : CX.tab !== 'all' ? 'Nobody in this group yet' : 'No contacts yet', CX.q ? 'Try another name or address.' : CX.tab === 'fav' ? 'Open a contact and press the star.' : CX.tab === 'vip' ? 'Open a contact and press VIP.' : CX.tab !== 'all' ? 'Open a contact to add it here.' : 'People you email with appear here, with the names their providers send.')}</div>`);
     c.querySelector('.cx').classList.toggle('open', !!CX.sel);
@@ -511,7 +504,7 @@ async function contactsView(c) {
       const inAcct = (qy) => (acct ? qy.eq('account_id', acct.id) : qy);
       const rows = R.demo ? R.MAIL.list.filter((m) => emails.includes(m.from_email) || (m.to_addrs || []).some((t) => emails.includes(t.email))).slice(0, 12) : await q(inAcct(sb.from('mail_messages').select('id,subject,received_at,folder,from_email')).or(emails.slice(0, 20).flatMap((a) => [`from_email.eq.${JSON.stringify(a)}`, `to_addrs.cs.${JSON.stringify(JSON.stringify([{ email: a }]))}`]).join(',')).neq('folder', 'trash').order('received_at', { ascending: false }).limit(12));
       const tb = box.querySelector('[data-cx-threads]'); if (!tb || box._k !== key) return;
-      tb.innerHTML = rows.length ? rows.map((m) => `<button class="cx-th" data-cx-msg="${m.id}" data-folder="${m.folder}">${ic(m.folder === 'sent' ? 'send' : 'mail', 'sm')}<span class="s">${esc(m.subject || '(no subject)')}</span><time>${esc(R.when(m.received_at))}</time></button>`).join('') : '<p class="muted" style="font-size:13px">No conversations in the last 60 days.</p>';
+      tb.innerHTML = rows.length ? rows.map((m) => `<button class="cx-th" data-cx-msg="${m.id}" data-folder="${m.folder}">${ic(m.folder === 'sent' ? 'send' : 'mail', 'sm')}<span class="s">${esc(R.listSubj(m) || '(no subject)')}</span><time>${esc(R.when(m.received_at))}</time></button>`).join('') : '<p class="muted" style="font-size:13px">No conversations in the last 60 days.</p>';
     } catch (er) { const tb = box.querySelector('[data-cx-threads]'); if (tb) tb.innerHTML = `<p class="muted">${esc(errMsg(er))}</p>`; }
   };
   const save = async (x, patch, said) => {

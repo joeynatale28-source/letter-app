@@ -72,4 +72,9 @@ for (const [subject, body, want] of [
   ['Your code', 'Your verification code is 482913.', 'Verification code'],
 ]) { const got = globalThis.findPurpose(subject, body); if (got !== want) { console.error('purpose', subject, 'got', got, 'want', want); bad++; } }
 
+// A preview is one flat line of about 200 characters: the code must not show in it, and other numbers must.
+const flat = (x) => x.replace(/\s+/g, ' ').slice(0, 200), bare = (x) => x.replace(/[ -]/g, '');
+for (const [n, subject, b, code] of YES) { const m = { subject, snippet: flat(b) }, out = maskCode(m.subject, m) + '|' + maskCode(m.snippet, m); if (bare(out).includes(bare(code))) { console.error('preview shows the code:', n, out); bad++; } }
+for (const [n, subject, b] of NO) { const m = { subject, snippet: flat(b) }; if (maskCode(m.subject + m.snippet, m) !== m.subject + m.snippet) { console.error('preview hides a plain number:', n); bad++; } }
+
 console.log(`${YES.length + NO.length - bad}/${YES.length + NO.length} passed`); process.exit(bad ? 1 : 0);
