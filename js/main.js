@@ -493,8 +493,6 @@ R.otherAssistants = async () => {
 const G_COLOR = '<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.2 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5l-3.9 3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4l-3.9-3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l3.9-3z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.6l3.9 3c.9-2.8 3.6-4.9 6.8-4.9z"/></svg>';
 const AUTH_MARK = '<span class="auth-mark-img" aria-hidden="true"><img class="mk-d" src="assets/letter-dark.svg" alt=""><img class="mk-l" src="assets/letter-light.svg" alt=""></span>';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-// Accounts that can also sign in with a short name. The sign-in service itself only knows emails.
-const SIGNIN_NAMES = { testletter: 'testletter@joeynatale.com' };
 const OAUTH_PENDING = 'letter.oauthPending';
 const appUrl = () => location.origin + BASE;
 let AUTH = null, authFlash = '';
@@ -538,7 +536,7 @@ function authPill(id, label, input, eye) {
 function authInner(mode, note) {
   const flash = (txt, kind = 'error') => txt ? `<div class="auth-msg is-${kind}" role="${kind === 'error' ? 'alert' : 'status'}"><span class="m-ic">${ic(kind === 'error' ? 'info' : 'check')}</span><span>${esc(txt)}</span></div>` : '';
   const head = (h, sub) => `<div class="auth-mark">${AUTH_MARK}</div><h1 class="auth-headline">${h}</h1>${sub ? `<p class="auth-subline">${esc(sub)}</p>` : ''}`;
-  const email = authPill('au-email', 'Email', '<input class="auth-pill-input" id="au-email" type="text" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Email address" required>');
+  const email = authPill('au-email', 'Email', '<input class="auth-pill-input" id="au-email" type="email" autocomplete="email" inputmode="email" placeholder="Email address" required>');
   if (mode === 'sent') return head('Check your email') + `<div class="auth-sent"><span class="auth-sent-ic">${ic('check')}</span><p>${esc(note)}</p></div><button type="button" class="auth-primary" data-mode="in">Back to sign in</button>`;
   if (mode === 'reset') return head('Forgot password?', 'Enter the email for your account and we’ll send you a link to reset it.') + `<div class="auth-fields">${email}</div><div class="auth-err" id="au-err" role="alert"></div><button type="submit" class="auth-primary">Send reset link</button><div class="auth-back-row"><button type="button" class="auth-back" data-mode="in">Back to sign in</button></div>`;
   if (mode === 'newpw') return head('Set a new password', 'At least 8 characters.') + `<div class="auth-fields">${authPill('au-pw', 'New password', '<input class="auth-pill-input" id="au-pw" type="password" autocomplete="new-password" minlength="8" placeholder="Create a new password" required>', true)}</div><div class="auth-err" id="au-err" role="alert">${esc(note)}</div><button type="submit" class="auth-primary">Save password</button>`;
@@ -597,7 +595,7 @@ function showAuth(mode = 'in', note = '') {
   f.onsubmit = async (e) => {
     e.preventDefault(); err.textContent = '';
     if (mode === 'sent') return;
-    const typed = ((AUTH.querySelector('#au-email') || {}).value || '').trim().toLowerCase(), email = (mode === 'in' && Object.hasOwn(SIGNIN_NAMES, typed) && SIGNIN_NAMES[typed]) || typed, pw = (AUTH.querySelector('#au-pw') || {}).value || '';
+    const email = ((AUTH.querySelector('#au-email') || {}).value || '').trim().toLowerCase(), pw = (AUTH.querySelector('#au-pw') || {}).value || '';
     if (mode !== 'newpw' && !EMAIL_RE.test(email)) { err.textContent = 'Enter a valid email address'; return; }
     if (mode === 'newpw' && pw.length < 8) { err.textContent = 'Use at least 8 characters'; return; }
     if (mode === 'in' && !pw) { err.textContent = 'Enter your password'; return; }
